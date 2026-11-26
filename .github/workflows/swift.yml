@@ -46,8 +46,8 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v2
-    - name: Setup Swift
-      uses: swift-actions/setup-swift@v2
+    - name: Show Swift version
+      run: swift --version
     - name: Configure locale
       run: |
         sudo locale-gen "${{ matrix.setup_locale }}"
