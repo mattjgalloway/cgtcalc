@@ -135,43 +135,15 @@ final class CLITests: XCTestCase {
   }
 
   private func cliBinaryURL() throws -> URL {
-    let fileManager = FileManager.default
-    var current = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
-
-    for _ in 0 ..< 12 {
-      let candidate = current.appendingPathComponent("cgtcalc")
-      if fileManager.isExecutableFile(atPath: candidate.path) {
-        return candidate
-      }
-      current = current.deletingLastPathComponent()
-    }
-
-    let repoRoot = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent() // cgtcalcTests
-      .deletingLastPathComponent() // Tests
-      .deletingLastPathComponent() // repo root
-
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["swift", "build", "--show-bin-path"]
-    process.currentDirectoryURL = repoRoot
-    let outputPipe = Pipe()
-    process.standardOutput = outputPipe
-    try process.run()
-    process.waitUntilExit()
-
-    guard process.terminationStatus == 0 else {
-      throw XCTSkip("Unable to locate cgtcalc executable.")
-    }
-
-    let output = String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-    let binPath = output.trimmingCharacters(in: .whitespacesAndNewlines)
-    let candidate = URL(fileURLWithPath: binPath).appendingPathComponent("cgtcalc")
-    guard fileManager.isExecutableFile(atPath: candidate.path) else {
-      throw XCTSkip("Unable to locate cgtcalc executable.")
-    }
-
-    return candidate
+    #if os(macOS)
+      let testExecutable = Bundle(for: CLITests.self).bundleURL
+    #else
+      let testExecutable = URL(fileURLWithPath: CommandLine.arguments[0])
+    #endif
+    let candidate = testExecutable.deletingLastPathComponent().appendingPathComponent("cgtcalc")
+    return try XCTUnwrap(
+      FileManager.default.isExecutableFile(atPath: candidate.path) ? candidate : nil,
+      "Expected cgtcalc executable beside test bundle at \(candidate.path)")
   }
 
   private func writeTempInputFile(contents: String) throws -> URL {
