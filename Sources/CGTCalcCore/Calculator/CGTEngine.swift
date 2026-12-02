@@ -9,17 +9,31 @@ public enum CGTEngine {
     inputData: [InputData],
     taxRateProvider: any TaxRateProvider) throws -> CalculationResult
   {
+    try self.calculate(inputData: inputData, roundingMode: .perDisposal, taxRateProvider: taxRateProvider)
+  }
+
+  /// Calculates parsed input with the chosen annual reporting policy.
+  public static func calculate(
+    inputData: [InputData],
+    roundingMode: RoundingMode,
+    taxRateProvider: any TaxRateProvider = BuiltInTaxRateProvider()) throws -> CalculationResult
+  {
     let transactions = inputData.compactMap { data -> Transaction? in
-      if case .transaction(let transaction) = data { return transaction }
+      if case .transaction(let transaction) = data {
+        return transaction
+      }
       return nil
     }
     let assetEvents = inputData.compactMap { data -> AssetEvent? in
-      if case .assetEvent(let event) = data { return event }
+      if case .assetEvent(let event) = data {
+        return event
+      }
       return nil
     }
     return try self.calculate(
       transactions: transactions,
       assetEvents: assetEvents,
+      roundingMode: roundingMode,
       taxRateProvider: taxRateProvider)
   }
 
@@ -34,6 +48,20 @@ public enum CGTEngine {
     transactions: [Transaction],
     assetEvents: [AssetEvent],
     taxRateProvider: any TaxRateProvider) throws -> CalculationResult
+  {
+    try self.calculate(
+      transactions: transactions,
+      assetEvents: assetEvents,
+      roundingMode: .perDisposal,
+      taxRateProvider: taxRateProvider)
+  }
+
+  /// Calculates structured input with the chosen annual reporting policy.
+  public static func calculate(
+    transactions: [Transaction],
+    assetEvents: [AssetEvent],
+    roundingMode: RoundingMode,
+    taxRateProvider: any TaxRateProvider = BuiltInTaxRateProvider()) throws -> CalculationResult
   {
     try CalculationInputValidator.validate(transactions: transactions, assetEvents: assetEvents)
     try self.validateSupportedDateScope(transactions: transactions, assetEvents: assetEvents)
@@ -51,7 +79,8 @@ public enum CGTEngine {
     let sessionOutput = try session.run()
     let summaryResult = try TaxYearSummarizer.summarize(
       disposals: sessionOutput.disposals,
-      taxRateProvider: taxRateProvider)
+      taxRateProvider: taxRateProvider,
+      roundingMode: roundingMode)
 
     return CalculationResult(
       taxYearSummaries: summaryResult.summaries,
@@ -59,7 +88,8 @@ public enum CGTEngine {
       assetEvents: normalizedEvents,
       lossCarryForward: summaryResult.lossCarryForward,
       holdings: sessionOutput.holdings,
-      spouseTransfersOut: sessionOutput.spouseTransfersOut)
+      spouseTransfersOut: sessionOutput.spouseTransfersOut,
+      roundingMode: roundingMode)
   }
 
   private static func calculationEvents(

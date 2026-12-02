@@ -24,6 +24,18 @@ struct CGTCalcCommand: ParsableCommand {
     #endif
   }
 
+  enum RoundingOption: String, ExpressibleByArgument {
+    case perDisposal = "per-disposal"
+    case aggregate
+
+    var mode: RoundingMode {
+      switch self {
+      case .perDisposal: .perDisposal
+      case .aggregate: .aggregate
+      }
+    }
+  }
+
   static let VERSION = "0.2.0"
 
   static let configuration = CommandConfiguration(
@@ -39,6 +51,9 @@ struct CGTCalcCommand: ParsableCommand {
 
   @Option(name: .shortAndLong, help: "Output format")
   var format: OutputFormat = .text
+
+  @Option(help: "Rounding policy: per-disposal or aggregate")
+  var rounding: RoundingOption = .perDisposal
 
   /// Parses input, runs the calculator, and writes the formatted report to stdout or a file.
   mutating func run() throws {
@@ -64,7 +79,7 @@ struct CGTCalcCommand: ParsableCommand {
     // Calculate
     let result: CalculationResult
     do {
-      result = try CGTEngine.calculate(inputData: inputData)
+      result = try CGTEngine.calculate(inputData: inputData, roundingMode: self.rounding.mode)
     } catch {
       writeStderr("Error calculating CGT: \(formatError(error))")
       throw ExitCode(1)

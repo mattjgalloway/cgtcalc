@@ -176,8 +176,6 @@ final class ModelCoverageTests: XCTestCase {
       taxableGain: 0,
       lossCarryForward: 0)
 
-    XCTAssertEqual(summary.summaryReportedProceeds, 25)
-
     let taxReturn = summary.taxReturnMath
     XCTAssertEqual(taxReturn.disposalsCount, 3)
     XCTAssertEqual(taxReturn.proceeds, 25)

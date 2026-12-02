@@ -6,6 +6,7 @@ final class CLITests: XCTestCase {
     let result = try self.runCLI(arguments: ["-h"])
     XCTAssertEqual(result.status, 0)
     XCTAssertTrue(result.stdout.contains("USAGE: cgtcalc"))
+    XCTAssertTrue(result.stdout.contains("--rounding"))
   }
 
   func testCLIReadsFromStdin() throws {
@@ -18,6 +19,54 @@ final class CLITests: XCTestCase {
     XCTAssertEqual(result.status, 0)
     XCTAssertTrue(result.stdout.contains("# SUMMARY"))
     XCTAssertTrue(result.stdout.contains("# TRANSACTIONS"))
+  }
+
+  func testCLIReportsBothRoundingPoliciesForThePublicIssueExamples() throws {
+    let examples = [
+      (
+        input: """
+        BUY 15/05/2022 A 100 9.8 0.23
+        SELL 16/08/2022 A 100 12.8 1.54
+        BUY 15/05/2022 B 100 10.2 2.45
+        SELL 16/08/2022 B 100 11.8 4.97
+        BUY 15/05/2022 C 100 53.2 1.67
+        SELL 16/08/2022 C 100 49.3 2.86
+        BUY 15/05/2022 D 100 100.5 3.98
+        SELL 16/08/2022 D 100 111.2 5.02
+        """,
+        perDisposal: "Disposals = 4, proceeds = 18510, allowable costs = 17391, total gains = 1511, total losses = 395",
+        aggregate: "Disposals = 4, proceeds = 18510, allowable costs = 17393, total gains = 1511, total losses = 395",
+        unrounded: "Unrounded totals: proceeds 18510, allowable costs 17392.72, gains 1511.81, losses 394.53."),
+      (
+        input: """
+        BUY 15/05/2023 A 100 10.004 0
+        SELL 16/08/2023 A 100 12.001 0
+        BUY 15/05/2023 B 100 20.004 0
+        SELL 16/08/2023 B 100 22.001 0
+        BUY 15/05/2023 C 100 30.004 0
+        SELL 16/08/2023 C 100 32.001 0
+        """,
+        perDisposal: "Disposals = 3, proceeds = 6600, allowable costs = 6000, total gains = 597, total losses = 0",
+        aggregate: "Disposals = 3, proceeds = 6600, allowable costs = 6002, total gains = 599, total losses = 0",
+        unrounded: "Unrounded totals: proceeds 6600.3, allowable costs 6001.2, gains 599.1, losses 0.")
+    ]
+
+    for example in examples {
+      let defaultReport = try self.runCLI(arguments: ["-"], stdin: example.input)
+      let perDisposal = try self.runCLI(arguments: ["-", "--rounding", "per-disposal"], stdin: example.input)
+      let aggregate = try self.runCLI(arguments: ["-", "--rounding", "aggregate"], stdin: example.input)
+
+      XCTAssertEqual(defaultReport.status, 0)
+      XCTAssertEqual(perDisposal.status, 0)
+      XCTAssertEqual(aggregate.status, 0)
+      XCTAssertEqual(defaultReport.stdout, perDisposal.stdout)
+      XCTAssertTrue(perDisposal.stdout.contains("Rounding: per-disposal"))
+      XCTAssertTrue(perDisposal.stdout.contains(example.perDisposal))
+      XCTAssertTrue(aggregate.stdout.contains("Rounding: aggregate"))
+      XCTAssertTrue(aggregate.stdout.contains("Allowable costs"))
+      XCTAssertTrue(aggregate.stdout.contains(example.aggregate))
+      XCTAssertTrue(aggregate.stdout.contains(example.unrounded))
+    }
   }
 
   func testCLIReportsParseErrors() throws {

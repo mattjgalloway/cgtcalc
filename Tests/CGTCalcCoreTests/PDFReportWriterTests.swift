@@ -43,8 +43,16 @@ import XCTest
 
       XCTAssertEqual(
         entry.rows.map(\.label),
-        ["Disposals", "Proceeds", "Allowable costs", "Total gains", "Total losses"])
-      XCTAssertEqual(entry.rows.map(\.value), ["1", "1200", "802", "395", "0"])
+        [
+          "Disposals",
+          "Proceeds",
+          "Allowable costs",
+          "Total gains",
+          "Total losses",
+          "Brought-forward losses used",
+          "Losses to carry forward"
+        ])
+      XCTAssertEqual(entry.rows.map(\.value), ["1", "1200", "805", "395", "0", "0", "0"])
       XCTAssertNil(entry.specialLine)
     }
 
@@ -77,14 +85,33 @@ import XCTest
         lossCarryForward: 0)
 
       let entry = PDFReportFormatter().taxReturnEntry(for: summary)
-      XCTAssertEqual(entry.rows.map(\.value), ["2", "2", "2", "0", "0"])
+      XCTAssertEqual(entry.rows.map(\.value), ["2", "2", "2", "0", "0", "0", "0"])
+    }
+
+    func testAggregatePDFShowsExactWorkingAndWholePoundFilingFigures() throws {
+      let input = try InputParser.parse(content: """
+      BUY 20/05/2024 A 1 10 0
+      SELL 29/10/2024 A 1 8.90 0
+      BUY 20/05/2025 A 1 1000 0
+      SELL 10/07/2025 A 1 4001.40 0
+      """)
+      let result = try CGTEngine.calculate(inputData: input, roundingMode: .aggregate)
+      let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+
+      XCTAssertTrue(snapshot.contains("Rounding: aggregate"))
+      XCTAssertTrue(snapshot.contains("Allowable costs"))
+      XCTAssertTrue(snapshot.contains("LOSS £1.1"))
+      XCTAssertTrue(snapshot.contains("Unrounded totals: proceeds 8.9, allowable costs 10, gains 0, losses 1.1."))
+      let lastYear = try XCTUnwrap(result.taxYearSummaries.last)
+      let filingRows = PDFReportFormatter().taxReturnEntry(for: lastYear).rows
+      XCTAssertEqual(filingRows.map(\.value), ["1", "4001", "1000", "3001", "0", "1", "1"])
     }
 
     func testPDFDetailedCalculationLineIncludesCostComponents() throws {
       let result = ReportFormatterFixtureFactory.makeResult()
       let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
       let line = PDFReportFormatter().detailedCalculationLine(for: DisposalReportEntry(disposal: disposal))
-      XCTAssertEqual(line, "Calculation: (100 * 12 - 3) - ( (100 * 8) ) = 395")
+      XCTAssertEqual(line, "Calculation: (100 * 12 - 5) - ( (100 * 8) ) = 395")
     }
 
     func testPDFDetailedCalculationLineIncludesBedAndBreakfastComponents() {

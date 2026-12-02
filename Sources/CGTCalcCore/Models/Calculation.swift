@@ -189,9 +189,11 @@ public struct Disposal: Identifiable {
   ///   - sellTransaction: The effective disposal transaction.
   ///   - taxYear: Tax year containing the disposal.
   ///   - gain: Rounded gain or loss.
-  ///   - rawGain: Raw gain or loss before whole-pound rounding.
+  ///   - rawGain: Raw gain or loss before whole-pound rounding. If omitted, uses the raw costs when supplied or falls
+  /// back to `gain`.
   ///   - rawProceeds: Raw disposal proceeds before whole-pound rounding.
-  ///   - rawAllowableCosts: Raw disposal allowable costs before whole-pound rounding.
+  ///   - rawAllowableCosts: Raw allowable costs including sale expenses. If omitted, derived from gross proceeds and
+  /// gain.
   ///   - section104Matches: Section 104 matches used for pricing.
   ///   - bedAndBreakfastMatches: Same-day and 30-day rebuy matches used for pricing.
   public init(
@@ -209,9 +211,10 @@ public struct Disposal: Identifiable {
     self.sellTransaction = sellTransaction
     self.taxYear = taxYear
     self.gain = gain
-    self.rawGain = rawGain ?? gain
-    self.rawProceeds = rawProceeds ?? sellTransaction.proceeds
-    self.rawAllowableCosts = rawAllowableCosts ?? (sellTransaction.proceeds - sellTransaction.expenses - self.rawGain)
+    let proceeds = rawProceeds ?? sellTransaction.proceeds
+    self.rawGain = rawGain ?? rawAllowableCosts.map { proceeds - $0 } ?? gain
+    self.rawProceeds = proceeds
+    self.rawAllowableCosts = rawAllowableCosts ?? (proceeds - self.rawGain)
     self.section104Matches = section104Matches
     self.bedAndBreakfastMatches = bedAndBreakfastMatches
   }
@@ -228,6 +231,16 @@ public struct Disposal: Identifiable {
 // MARK: - Tax Year Summary
 
 public struct TaxYearSummary {
+  struct LossRelief {
+    let openingBalance: Decimal
+    let used: Decimal
+    let newlyAvailable: Decimal
+
+    var closingBalance: Decimal {
+      self.openingBalance - self.used + self.newlyAvailable
+    }
+  }
+
   public let taxYear: TaxYear
   public let disposals: [Disposal]
   public let totalGain: Decimal
@@ -236,6 +249,18 @@ public struct TaxYearSummary {
   public let exemption: Decimal
   public let taxableGain: Decimal
   public let lossCarryForward: Decimal
+  let taxReturnMath: TaxReturnMath
+  let lossRelief: LossRelief?
+
+  /// The policy used to calculate the year's return figures.
+  public var roundingMode: RoundingMode {
+    self.taxReturnMath.roundingMode
+  }
+
+  /// Brought-forward losses used against gains above this year's exemption.
+  public var broughtForwardLossesUsed: Decimal {
+    self.lossRelief?.used ?? max(0, max(0, self.netGain - self.exemption) - self.taxableGain)
+  }
 
   /// Creates a tax-year summary from completed disposals.
   /// - Parameters:
@@ -257,6 +282,32 @@ public struct TaxYearSummary {
     taxableGain: Decimal,
     lossCarryForward: Decimal)
   {
+    self.init(
+      taxYear: taxYear,
+      disposals: disposals,
+      totalGain: totalGain,
+      totalLoss: totalLoss,
+      netGain: netGain,
+      exemption: exemption,
+      taxableGain: taxableGain,
+      lossCarryForward: lossCarryForward,
+      taxReturnMath: TaxReturnMath(taxYear: taxYear, disposals: disposals, roundingMode: .perDisposal),
+      lossRelief: nil)
+  }
+
+  /// Creates an annual summary with the filing figures calculated by the engine.
+  init(
+    taxYear: TaxYear,
+    disposals: [Disposal],
+    totalGain: Decimal,
+    totalLoss: Decimal,
+    netGain: Decimal,
+    exemption: Decimal,
+    taxableGain: Decimal,
+    lossCarryForward: Decimal,
+    taxReturnMath: TaxReturnMath,
+    lossRelief: LossRelief?)
+  {
     self.taxYear = taxYear
     self.disposals = disposals
     self.totalGain = totalGain
@@ -265,6 +316,8 @@ public struct TaxYearSummary {
     self.exemption = exemption
     self.taxableGain = taxableGain
     self.lossCarryForward = lossCarryForward
+    self.taxReturnMath = taxReturnMath
+    self.lossRelief = lossRelief
   }
 }
 
@@ -305,6 +358,7 @@ public struct CalculationResult {
   public let lossCarryForward: Decimal
   public let holdings: [String: Section104Holding]
   public let spouseTransfersOut: [SpouseTransferOut]
+  public let roundingMode: RoundingMode
 
   /// Creates the full calculator output model.
   /// - Parameters:
@@ -321,11 +375,32 @@ public struct CalculationResult {
     holdings: [String: Section104Holding] = [:],
     spouseTransfersOut: [SpouseTransferOut] = [])
   {
+    self.init(
+      taxYearSummaries: taxYearSummaries,
+      transactions: transactions,
+      assetEvents: assetEvents,
+      lossCarryForward: lossCarryForward,
+      holdings: holdings,
+      spouseTransfersOut: spouseTransfersOut,
+      roundingMode: taxYearSummaries.first?.roundingMode ?? .perDisposal)
+  }
+
+  /// Creates the calculator output with the policy used to calculate it.
+  init(
+    taxYearSummaries: [TaxYearSummary],
+    transactions: [Transaction],
+    assetEvents: [AssetEvent],
+    lossCarryForward: Decimal,
+    holdings: [String: Section104Holding],
+    spouseTransfersOut: [SpouseTransferOut],
+    roundingMode: RoundingMode)
+  {
     self.taxYearSummaries = taxYearSummaries
     self.transactions = transactions
     self.assetEvents = assetEvents
     self.lossCarryForward = lossCarryForward
     self.holdings = holdings
     self.spouseTransfersOut = spouseTransfersOut
+    self.roundingMode = roundingMode
   }
 }

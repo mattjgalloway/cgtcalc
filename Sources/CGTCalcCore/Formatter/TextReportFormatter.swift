@@ -21,6 +21,7 @@ public struct TextReportFormatter {
 
     // Tax return information
     output += "\n# TAX RETURN INFORMATION\n\n"
+    output += "\(document.taxReturnNote)\n\n"
     output += self.formatTaxReturnInfo(document.taxYears.map(\.summary))
 
     // Holdings
@@ -55,7 +56,8 @@ public struct TextReportFormatter {
     let rows = summaries
       .reduce(into: [[String]]()) { output, summary in
         let gain = self.formatCurrency(summary.netGain)
-        let proceeds = self.formatProceeds(summary)
+        let proceeds = self.formatCurrency(summary.taxReturnMath.proceeds)
+        let allowableCosts = self.formatCurrency(summary.taxReturnMath.allowableCosts)
         let exemption = self.formatCurrency(summary.exemption)
         let lossCarry = self.formatCurrency(summary.lossCarryForward)
         let taxable = self.formatCurrency(summary.taxableGain)
@@ -63,6 +65,7 @@ public struct TextReportFormatter {
           summary.taxYear.label,
           gain,
           proceeds,
+          allowableCosts,
           exemption,
           lossCarry,
           taxable
@@ -74,6 +77,7 @@ public struct TextReportFormatter {
       "Tax year",
       "Gain",
       "Proceeds",
+      "Allowable costs",
       "Exemption",
       "Loss carry",
       "Taxable gain"
@@ -86,27 +90,20 @@ public struct TextReportFormatter {
     }
 
     let builder = { (input: [String]) -> String in
-      var out: [String] = []
-      for (i, column) in input.enumerated() {
-        out.append(column.padding(toLength: maxWidths[i], withPad: " ", startingAt: 0))
+      let leadingColumns = input.dropLast().enumerated().map { index, column in
+        column.padding(toLength: maxWidths[index], withPad: " ", startingAt: 0)
       }
-      return out.joined(separator: "   ")
+      return (leadingColumns + [input.last ?? ""]).joined(separator: "   ")
     }
 
     let header = builder(headerRow)
     output += header + "\n"
-    output += String(repeating: "=", count: header.count) + "\n"
+    let tableWidth = maxWidths.reduce(0, +) + (headerRow.count - 1) * 3
+    output += String(repeating: "=", count: tableWidth) + "\n"
     for row in rows {
       output += builder(row) + "\n"
     }
     return output
-  }
-
-  /// Formats total disposal proceeds for a tax year.
-  /// - Parameter summary: The tax-year summary to inspect.
-  /// - Returns: Rounded proceeds as a currency string.
-  private func formatProceeds(_ summary: TaxYearSummary) -> String {
-    "\(self.formatCurrency(summary.summaryReportedProceeds))"
   }
 
   // MARK: - Tax Year Details
@@ -130,8 +127,8 @@ public struct TextReportFormatter {
 
       for (index, entry) in section.disposals.enumerated() {
         let disposal = entry.disposal
-        let gainStr = self.formatDecimal(abs(disposal.gain))
-        let gainLabel = disposal.gain >= 0 ? "GAIN" : "LOSS"
+        let gainStr = self.formatDecimal(abs(entry.gain))
+        let gainLabel = entry.gain >= 0 ? "GAIN" : "LOSS"
 
         output += "\(index + 1)) SOLD \(self.formatDecimal(disposal.sellTransaction.quantity)) of \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) for \(gainLabel) of £\(gainStr)\n"
 
@@ -154,6 +151,11 @@ public struct TextReportFormatter {
 
         if let section104 = entry.section104 {
           output += "  - SECTION 104: \(self.formatDecimal(section104.poolQuantity)) at cost basis of £\(section104.averageCost.rounded(to: 5).string)\n"
+        }
+
+        if let calculation = entry.exactCalculationLine {
+          output += "\(calculation)\n\n"
+          continue
         }
 
         let saleExpenses = disposal.sellTransaction.expenses
@@ -180,7 +182,7 @@ public struct TextReportFormatter {
 
         costStr += " )"
 
-        output += "Calculation: (\(self.formatDecimal(disposal.sellTransaction.quantity)) * \(self.formatDecimal(disposal.sellTransaction.price)) - \(self.formatDecimal(saleExpenses))) - \(costStr) = \(self.formatDecimal(disposal.gain))\n"
+        output += "Calculation: (\(self.formatDecimal(disposal.sellTransaction.quantity)) * \(self.formatDecimal(disposal.sellTransaction.price)) - \(self.formatDecimal(saleExpenses))) - \(costStr) = \(self.formatDecimal(entry.gain))\n"
 
         output += "\n"
       }
@@ -199,10 +201,17 @@ public struct TextReportFormatter {
 
     for summary in summaries.sorted(by: { $0.taxYear < $1.taxYear }) {
       let taxReturn = summary.taxReturnMath
-      output += "\(summary.taxYear.label): Disposals = \(taxReturn.disposalsCount), proceeds = \(self.formatDecimal(taxReturn.proceeds)), allowable costs = \(self.formatDecimal(TaxMethods.roundedGain(taxReturn.allowableCosts))), total gains = \(self.formatDecimal(taxReturn.totalGains)), total losses = \(self.formatDecimal(taxReturn.totalLosses))\n"
+      output += "\(summary.taxYear.label): Disposals = \(taxReturn.disposalsCount), proceeds = \(self.formatDecimal(taxReturn.proceeds)), allowable costs = \(self.formatDecimal(taxReturn.allowableCosts)), total gains = \(self.formatDecimal(taxReturn.totalGains)), total losses = \(self.formatDecimal(taxReturn.totalLosses))\n"
+      output += "    > Brought-forward losses used = \(self.formatDecimal(summary.broughtForwardLossesUsed)), losses to carry forward = \(self.formatDecimal(summary.lossCarryForward))\n"
+
+      if let exactTotals = taxReturn.exactTotalsLine {
+        output += "    > \(exactTotals)\n"
+      }
 
       if let split = taxReturn.specialRateSplit {
-        output += "    > Gains to (and inc.) \(split.label) = \(self.formatDecimal(split.gainsToAndIncludingLabelDate)), gains after \(split.label) = \(self.formatDecimal(split.gainsAfterLabelDate))\n"
+        let label = summary
+          .roundingMode == .aggregate ? "Rate-adjustment workings (before losses and exemption): gains" : "Gains"
+        output += "    > \(label) to (and inc.) \(split.label) = \(self.formatDecimal(split.gainsToAndIncludingLabelDate)), gains after \(split.label) = \(self.formatDecimal(split.gainsAfterLabelDate))\n"
       }
     }
 

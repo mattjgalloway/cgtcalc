@@ -4,14 +4,14 @@ import Foundation
 enum ReportFormatterFixtureFactory {
   static func makeResult(transactionCount: Int = 2) -> CalculationResult {
     let taxYear = TaxYear(startYear: 2023)
-    let buy = Transaction(type: .buy, date: self.date("01/05/2023"), asset: "FOO", quantity: 200, price: 8, expenses: 2)
+    let buy = Transaction(type: .buy, date: self.date("01/05/2023"), asset: "FOO", quantity: 200, price: 8, expenses: 0)
     let sell = Transaction(
       type: .sell,
       date: self.date("01/06/2023"),
       asset: "FOO",
       quantity: 100,
       price: 12,
-      expenses: 3)
+      expenses: 5)
     let disposal = Disposal(
       sellTransaction: sell,
       taxYear: taxYear,
