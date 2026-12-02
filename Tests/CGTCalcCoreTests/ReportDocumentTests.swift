@@ -63,4 +63,50 @@ final class ReportDocumentTests: XCTestCase {
     XCTAssertEqual(section.totalGains, 10)
     XCTAssertEqual(section.totalLosses, 4)
   }
+
+  func testGroupsBuyMatchesByDayAndKeepsSpouseTransfersSeparate() throws {
+    let sell = TestSupport.sell("01/06/2024", "FOO", 10, 20, 0)
+    let firstBuy = TestSupport.buy("07/06/2024", "FOO", 8, 3, 2)
+    let secondBuy = TestSupport.buy("07/06/2024", "FOO", 12, 5, 6)
+    let spouseIn = TestSupport.spouseIn("07/06/2024", "FOO", 2, 8)
+    let laterBuy = TestSupport.buy("10/06/2024", "FOO", 8, 7, 0)
+    let disposal = Disposal(
+      sellTransaction: sell,
+      taxYear: TaxYear(startYear: 2024),
+      gain: 81,
+      section104Matches: [],
+      bedAndBreakfastMatches: [
+        BedAndBreakfastMatch(buyTransaction: firstBuy, quantity: 2, buyDateQuantity: 4, eventAdjustment: 2, cost: 15),
+        BedAndBreakfastMatch(buyTransaction: spouseIn, quantity: 1, buyDateQuantity: 2, eventAdjustment: 0, cost: 16),
+        BedAndBreakfastMatch(buyTransaction: secondBuy, quantity: 3, buyDateQuantity: 6, eventAdjustment: -1, cost: 32),
+        BedAndBreakfastMatch(buyTransaction: laterBuy, quantity: 4, buyDateQuantity: 8, eventAdjustment: 0, cost: 56)
+      ])
+
+    let entry = DisposalReportEntry(disposal: disposal)
+    let rows = entry.acquisitionMatches
+    let grouped = try XCTUnwrap(rows.first)
+    let averagePrice = try XCTUnwrap(Decimal.parse("4.2"))
+    XCTAssertEqual(rows.map(\.quantity), [10, 2, 8])
+    XCTAssertEqual(rows.map(\.date), [firstBuy.date, spouseIn.date, laterBuy.date])
+    XCTAssertEqual(rows.map(\.purchasePrice), [averagePrice, 8, 7])
+    XCTAssertEqual(grouped.kind, .bedAndBreakfast)
+    XCTAssertEqual(grouped.purchaseExpenses, 4)
+    XCTAssertEqual(grouped.restructureMultiplier, 2)
+    XCTAssertEqual(grouped.eventAdjustment, 1)
+    XCTAssertEqual(grouped.cost, 47)
+  }
+
+  func testGroupedMatchesRetainFractionalShares() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/06/2024 FOO 0.5 3 0
+    BUY 01/06/2024 FOO 0.5 5 0
+    SELL 01/06/2024 FOO 0.9999999999 20 0
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+    let entry = DisposalReportEntry(disposal: disposal)
+    let fractionalQuantity = try XCTUnwrap(Decimal.parse("0.9999999999"))
+
+    XCTAssertEqual(entry.acquisitionMatches.map(\.quantity), [fractionalQuantity])
+  }
 }

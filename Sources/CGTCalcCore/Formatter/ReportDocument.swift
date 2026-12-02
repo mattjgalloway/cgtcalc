@@ -87,25 +87,12 @@ struct DisposalReportEntry {
   init(disposal: Disposal, roundingMode: RoundingMode = .perDisposal) {
     self.disposal = disposal
     self.roundingMode = roundingMode
-    self.acquisitionMatches = disposal.bedAndBreakfastMatches.map { match in
-      let purchaseExpenses = match.buyTransaction.expenses * match.buyDateQuantity / match.buyTransaction.quantity
-      return AcquisitionMatch(
-        kind: UTC.calendar.isDate(match.buyTransaction.date, inSameDayAs: disposal.sellTransaction.date)
-          ? .sameDay
-          : .bedAndBreakfast,
-        quantity: match.buyDateQuantity,
-        date: match.buyTransaction.date,
-        purchasePrice: match.buyTransaction.price,
-        purchaseExpenses: purchaseExpenses,
-        restructureMultiplier: QuantityMaths.isArithmeticDust(match.restructureMultiplier - 1)
-          ? 1
-          : match.restructureMultiplier,
-        eventAdjustment: match.eventAdjustment,
-        cost: match.cost)
-    }
+    self.acquisitionMatches = Self.projectAcquisitionMatches(
+      disposal.bedAndBreakfastMatches,
+      sellDate: disposal.sellTransaction.date)
 
     if let firstMatch = disposal.section104Matches.first {
-      let acquisitionQuantity = self.acquisitionMatches.reduce(Decimal(0)) { $0 + $1.quantity }
+      let acquisitionQuantity = disposal.bedAndBreakfastMatches.reduce(Decimal(0)) { $0 + $1.buyDateQuantity }
       let rawMatchedQuantity = disposal.section104Matches.reduce(Decimal(0)) { $0 + $1.quantity }
       let expectedMatchedQuantity = disposal.sellTransaction.quantity - acquisitionQuantity
       let poolQuantity = QuantityMaths.isArithmeticDust(firstMatch.poolQuantity - expectedMatchedQuantity)
@@ -123,5 +110,65 @@ struct DisposalReportEntry {
     } else {
       self.section104 = nil
     }
+  }
+
+  private static func projectAcquisitionMatches(
+    _ matches: [BedAndBreakfastMatch],
+    sellDate: Date) -> [AcquisitionMatch]
+  {
+    var groups: [[BedAndBreakfastMatch]] = []
+    var buyGroupIndices: [CalculationTimeline.DayKey: Int] = [:]
+    for match in matches {
+      let buy = match.buyTransaction
+      guard buy.type == .buy else {
+        groups.append([match])
+        continue
+      }
+      let key = CalculationTimeline.dayKey(asset: buy.asset, date: buy.date)
+      if let index = buyGroupIndices[key] {
+        groups[index].append(match)
+      } else {
+        buyGroupIndices[key] = groups.count
+        groups.append([match])
+      }
+    }
+
+    return groups.map { group in
+      let first = group[0].buyTransaction
+      var buyDateQuantity: Decimal = 0
+      var sellDateQuantity: Decimal = 0
+      var purchaseValue: Decimal = 0
+      var purchaseExpenses: Decimal = 0
+      var eventAdjustment: Decimal = 0
+      var cost: Decimal = 0
+      for match in group {
+        let buy = match.buyTransaction
+        buyDateQuantity += match.buyDateQuantity
+        sellDateQuantity += match.quantity
+        purchaseValue += match.buyDateQuantity * buy.price
+        purchaseExpenses += buy.expenses * match.buyDateQuantity / buy.quantity
+        eventAdjustment += match.eventAdjustment
+        cost += match.cost
+      }
+      let purchasePrice = group.count > 1 && buyDateQuantity > 0 ? purchaseValue / buyDateQuantity : first.price
+      let multiplier = sellDateQuantity == 0 ? 1 : buyDateQuantity / sellDateQuantity
+      let quantity = group.count > 1 ? Self.displayQuantity(buyDateQuantity) : buyDateQuantity
+      return AcquisitionMatch(
+        kind: UTC.calendar.isDate(first.date, inSameDayAs: sellDate) ? .sameDay : .bedAndBreakfast,
+        quantity: quantity,
+        date: first.date,
+        purchasePrice: purchasePrice,
+        purchaseExpenses: purchaseExpenses,
+        restructureMultiplier: QuantityMaths.isArithmeticDust(multiplier - 1) ? 1 : multiplier,
+        eventAdjustment: eventAdjustment,
+        cost: cost)
+    }
+  }
+
+  private static func displayQuantity(_ quantity: Decimal) -> Decimal {
+    let wholeQuantity = quantity.rounded(to: 0)
+    // Pro-rata match quantities can accumulate noise in the last digits of Decimal precision.
+    let decimalNoise = wholeQuantity * Decimal(sign: .plus, exponent: -32, significand: 1)
+    return abs(quantity - wholeQuantity) <= decimalNoise ? wholeQuantity : quantity
   }
 }
