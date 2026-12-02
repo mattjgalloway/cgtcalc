@@ -53,6 +53,20 @@ final class PublicAPITaxRateProviderTests: XCTestCase {
     XCTAssertEqual(second.taxYearSummaries.first?.taxableGain, 8000)
   }
 
+  func testAggregateModeSupportsDirectTransactionsAndCustomTaxRates() throws {
+    let provider = FixedProvider(identifier: "fractional exemption", startYear: 2030, exemption: 1000.25)
+    let result = try CGTEngine.calculate(
+      transactions: self.futureTransactions(),
+      assetEvents: [],
+      roundingMode: .aggregate,
+      taxRateProvider: provider)
+
+    XCTAssertEqual(result.roundingMode, .aggregate)
+    XCTAssertEqual(result.taxYearSummaries.first?.exemption, 1001)
+    XCTAssertEqual(result.taxYearSummaries.first?.taxableGain, 8999)
+    XCTAssertEqual(result.taxYearSummaries.first?.broughtForwardLossesUsed, 0)
+  }
+
   private func futureTransactions() throws -> [Transaction] {
     try [
       Transaction(

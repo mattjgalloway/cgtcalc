@@ -287,7 +287,7 @@ The stages are deliberately separate:
    - A partial Section 104 disposal uses the full `Decimal` proportional pooled cost. Full pool consumption uses the exact remaining pooled cost.
    - Same-day merged sells retain exact aggregate proceeds separately from the weighted per-unit price used for display.
 4. **Tax reporting precision**
-   - Whole-pound tax rounding is applied only at the agreed disposal/reporting boundary described below.
+   - The selected reporting policy rounds at the disposal or tax-year boundary described below.
    - Tax reporting rounding must not be reused as an intermediate calculation or allocation rule.
 5. **Display precision**
    - Text and PDF rounding exists only to render values for a person.
@@ -318,48 +318,19 @@ Tests:
 - `Tests/CGTCalcCoreTests/Section104ProcessorTests.swift` `testSellingEntireRepeatingAveragePoolConsumesExactCost`
 - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSameDateTransactionPermutationsProduceIdenticalEconomics`
 
-### Gain/loss rounding happens per disposal before annual aggregation
+### Per-disposal rounding remains the default
 
-- Decision: each disposal gain or loss is rounded down to whole pounds before tax-year totals are aggregated.
-- Why: the project chooses to mirror HMRC-style per-disposal working and examples, where each disposal computation is treated as its own rounded figure before summarizing.
-- Status: explicit project policy.
-- Code:
-  - `Sources/CGTCalcCore/Models/TaxMethods.swift`
-  - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
-  - `Sources/CGTCalcCore/Calculator/TaxYearSummarizer.swift`
-- Note:
-  - this is an implementation policy choice and should be preserved unless the project deliberately decides to move to raw-amount annual aggregation instead
+Disposal proceeds, allowable costs and signed gains are rounded down individually and then summed. Losses are reported as positive magnitudes after signed rounding. For example, a signed loss of −£5.79 rounds down to −£6 and contributes £6 to total losses. The summary and return section use the same annual proceeds and allowable costs. The March 2026 reporting handover describes this default.
 
-### Summary proceeds are the sum of disposal-level rounded proceeds
+### Aggregate rounding is opt-in
 
-- Decision: the summary section reports proceeds as the sum of each disposal's rounded proceeds.
-- Why: this keeps the summary on the same per-disposal-rounded basis as the disposal workings and tax-return reporting.
-- Code:
-  - `Sources/CGTCalcCore/Formatter/TaxReturnMath.swift`
-  - `Sources/CGTCalcCore/Formatter/TextReportFormatter.swift`
+Sum exact gross proceeds, allowable costs, positive gains and loss magnitudes separately for the year. Round total proceeds and gains down and total allowable costs and loss magnitudes up. Allowable costs include eligible disposal fees once. Reports use the same annual values and show the unrounded workings. The current input identifies assets by name, so the report displays totals for all supplied disposals. Use the figures for the relevant category and tax year when filling in a specific section of SA108. The two net figures can differ by £1 from rounding when the exact totals for a category reconcile. [SA100 paper instructions](https://assets.publishing.service.gov.uk/media/69c14d07cfa346b9d4704a8d/SA100-2026.pdf#page=3) · [SA108 forms and notes](https://www.gov.uk/government/publications/self-assessment-capital-gains-summary-sa108) · [TCGA 1992 section 38](https://www.legislation.gov.uk/ukpga/1992/12/section/38)
 
-### Tax-return figures use per-disposal rounded values
+The filing calculation offsets current-year losses first, then the annual exemption, then brought-forward losses up to the remaining gain. A fractional exemption from a custom rate provider is rounded up for this whole-pound calculation. New losses available to carry are the positive excess of exact current-year loss magnitudes over exact gains, rounded up once. An exact offset adds zero, even if the rounded gain and loss boxes differ. The closing whole-pound balance becomes the next year's opening balance within the calculation. Upward rounding of a positive fractional unused loss for box 47 is a project policy. The report derives its balance from the supplied history, so reconcile it with any prior balance already reported or agreed with HMRC. [TCGA 1992 section 1K](https://www.legislation.gov.uk/ukpga/1992/12/section/1K) · [HMRC loss guidance](https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg15800) · [HMRC technical specifications](https://www.gov.uk/government/publications/self-assessment-technical-specifications-2026-for-individual-returns)
 
-- Decision:
-  - `proceeds` are the sum of rounded per-disposal proceeds
-  - `allowable costs` are the sum of rounded per-disposal allowable costs
-  - `total gains` are the sum of rounded positive per-disposal gains
-  - `total losses` are the sum of the absolute values of signed, rounded per-disposal losses
-  - for losses, apply `TaxMethods.roundedGain(rawGain)` before `abs`; for example, `-£5.79` rounds to `-£6` and contributes `£6` to `total losses`
-- Why:
-  - the project keeps the disposal workings, top summary, and tax-return section on one coherent per-disposal rounding basis
-  - signed-first rounding is intentional because rounding down is not symmetric: `abs(roundDown(-5.79))` is `6`, whereas `roundDown(abs(-5.79))` is `5`
-  - this ensures `total losses` agrees with the individual disposal `LOSS` figures shown in the report
-  - this avoids introducing a separate raw-total box-rounding regime that would create broader visible output changes and make the report harder to follow
-- Status: explicit project reporting policy.
-- Code:
-  - `Sources/CGTCalcCore/Formatter/TaxReturnMath.swift`
-  - `Sources/CGTCalcCore/Models/Calculation.swift`
-  - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
-- Tests:
-  - `Tests/CGTCalcCoreTests/TaxReturnMathTests.swift`
-  - `Tests/CGTCalcCoreTests/PDFReportWriterTests.swift`
-  - `Tests/CGTCalcCoreTests/TestData/Examples/Outputs/TaxReturnTotalsPenceRounding.txt`
+In aggregate mode, the 2024/25 rate split shows unrounded positive gains through 29 October and from 30 October. These are workings for the separate rate adjustment. Calculating that adjustment also requires allocation of losses, the exemption and any available basic-rate band. [HMRC 2024/25 adjustment guidance](https://www.gov.uk/guidance/work-out-your-capital-gains-tax-adjustment-for-the-2024-to-2025-tax-year)
+
+The annual calculation lives in `TaxReturnMath` and `TaxYearSummarizer`. The calculator and CLI test suites cover both policies.
 
 ## Restructures
 

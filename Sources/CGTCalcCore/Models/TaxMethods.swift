@@ -7,4 +7,9 @@ class TaxMethods {
   static func roundedGain(_ gain: Decimal) -> Decimal {
     gain.rounded(to: 0, roundingMode: .down)
   }
+
+  /// Rounds an aggregate cost or loss magnitude up to whole pounds.
+  static func roundedUpToWholePounds(_ amount: Decimal) -> Decimal {
+    amount.rounded(to: 0, roundingMode: .up)
+  }
 }

@@ -4,11 +4,26 @@ struct ReportDocument {
   let result: CalculationResult
   let taxYears: [TaxYearReportSection]
 
+  var taxReturnNote: String {
+    let scope = "Rounding: \(self.result.roundingMode.rawValue). These totals cover all supplied disposals. Use figures for the relevant asset category when completing an SA108 section."
+    if self.result.roundingMode == .aggregate {
+      return "\(scope) The return figures are rounded independently from the exact workings."
+    }
+    return scope
+  }
+
   init(result: CalculationResult) {
     self.result = result
     self.taxYears = result.taxYearSummaries
       .sorted(by: { $0.taxYear < $1.taxYear })
       .map(TaxYearReportSection.init)
+  }
+}
+
+extension TaxReturnMath {
+  var exactTotalsLine: String? {
+    guard self.roundingMode == .aggregate else { return nil }
+    return "Unrounded totals: proceeds \(self.exact.proceeds.string), allowable costs \(self.exact.allowableCosts.string), gains \(self.exact.gains.string), losses \(self.exact.losses.string)."
   }
 }
 
@@ -22,11 +37,11 @@ struct TaxYearReportSection {
 
   init(summary: TaxYearSummary) {
     self.summary = summary
-    self.gainsCount = summary.disposals.filter { $0.gain >= 0 }.count
-    self.lossesCount = summary.disposals.filter { $0.gain < 0 }.count
-    self.totalGains = summary.disposals.filter { $0.gain > 0 }.reduce(0) { $0 + $1.gain }
-    self.totalLosses = summary.disposals.filter { $0.gain < 0 }.reduce(0) { $0 + abs($1.gain) }
-    self.disposals = summary.disposals.map(DisposalReportEntry.init)
+    self.disposals = summary.disposals.map { DisposalReportEntry(disposal: $0, roundingMode: summary.roundingMode) }
+    self.lossesCount = self.disposals.filter { $0.gain < 0 }.count
+    self.gainsCount = self.disposals.count - self.lossesCount
+    self.totalGains = self.disposals.reduce(0) { $0 + max(0, $1.gain) }
+    self.totalLosses = self.disposals.reduce(0) { $0 + max(0, -$1.gain) }
   }
 }
 
@@ -56,11 +71,22 @@ struct DisposalReportEntry {
   }
 
   let disposal: Disposal
+  let roundingMode: RoundingMode
   let acquisitionMatches: [AcquisitionMatch]
   let section104: Section104Component?
 
-  init(disposal: Disposal) {
+  var gain: Decimal {
+    self.roundingMode == .aggregate ? self.disposal.rawGain : self.disposal.gain
+  }
+
+  var exactCalculationLine: String? {
+    guard self.roundingMode == .aggregate else { return nil }
+    return "Calculation: \(self.disposal.rawProceeds.string) gross proceeds - \(self.disposal.rawAllowableCosts.string) allowable costs = \(self.gain.string)"
+  }
+
+  init(disposal: Disposal, roundingMode: RoundingMode = .perDisposal) {
     self.disposal = disposal
+    self.roundingMode = roundingMode
     self.acquisitionMatches = disposal.bedAndBreakfastMatches.map { match in
       let purchaseExpenses = match.buyTransaction.expenses * match.buyDateQuantity / match.buyTransaction.quantity
       return AcquisitionMatch(

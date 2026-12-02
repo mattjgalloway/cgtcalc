@@ -130,6 +130,36 @@ final class TaxReturnMathTests: XCTestCase {
     XCTAssertEqual(summary.taxReturnMath.allowableCosts, 2)
   }
 
+  func testAggregateRateSplitPreservesFractionalGainsOnEitherSideOfCutoff() throws {
+    let input = try InputParser.parse(content: """
+    BUY 20/05/2024 A 1 10 0
+    SELL 29/10/2024 A 1 10.60 0
+    BUY 20/05/2024 B 1 10 0
+    SELL 29/10/2024 B 1 10.60 0
+    BUY 20/05/2024 C 1 10 0
+    SELL 30/10/2024 C 1 10.70 0
+    """)
+
+    let result = try CGTEngine.calculate(inputData: input, roundingMode: .aggregate)
+    let summary = try XCTUnwrap(result.taxYearSummaries.first)
+    let split = try XCTUnwrap(summary.taxReturnMath.specialRateSplit)
+
+    XCTAssertEqual(split.gainsToAndIncludingLabelDate, Decimal.parse("1.20"))
+    XCTAssertEqual(split.gainsAfterLabelDate, Decimal.parse("0.70"))
+    XCTAssertEqual(split.gainsToAndIncludingLabelDate + split.gainsAfterLabelDate, summary.taxReturnMath.exact.gains)
+    XCTAssertEqual(summary.totalGain, 1)
+  }
+
+  func testDisposalInfersMissingRawGainOrCostsWithoutDeductingFeesTwice() {
+    let costFromGain = TestSupport.disposal(
+      date: "01/06/2025", price: 10, expenses: 1, gain: 2, rawGain: 2.50, rawProceeds: 10.50)
+    let gainFromCost = TestSupport.disposal(
+      date: "01/06/2025", price: 10, expenses: 1, gain: 2, rawProceeds: 10.50, rawAllowableCosts: 8)
+
+    XCTAssertEqual(costFromGain.rawAllowableCosts, 8)
+    XCTAssertEqual(gainFromCost.rawGain, 2.50)
+  }
+
   private func summary(for input: String, taxYearStart: Int) throws -> TaxYearSummary {
     let data = try InputParser.parse(content: input)
     let result = try CGTEngine.calculate(inputData: data)

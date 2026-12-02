@@ -1,9 +1,9 @@
 # SUMMARY
 
-Tax year    Gain    Proceeds   Exemption   Loss carry   Taxable gain
-====================================================================
-2018/2019   £1084   £19422     £11700      £0           £0          
-2019/2020   £-6     £7884      £12000      £6           £0          
+Tax year    Gain    Proceeds   Allowable costs   Exemption   Loss carry   Taxable gain
+======================================================================================
+2018/2019   £1084   £19422     £18337            £11700      £0           £0
+2019/2020   £-6     £7884      £7890             £12000      £6           £0
 
 
 # TAX YEAR DETAILS
@@ -31,8 +31,12 @@ Calculation: (40 * 197.12 - 12.5) - ( (40 * 196.95225) ) = -6
 
 # TAX RETURN INFORMATION
 
+Rounding: per-disposal. These totals cover all supplied disposals. Use figures for the relevant asset category when completing an SA108 section.
+
 2018/2019: Disposals = 1, proceeds = 19422, allowable costs = 18337, total gains = 1084, total losses = 0
+    > Brought-forward losses used = 0, losses to carry forward = 0
 2019/2020: Disposals = 1, proceeds = 7884, allowable costs = 7890, total gains = 0, total losses = 6
+    > Brought-forward losses used = 0, losses to carry forward = 6
 
 
 # HOLDINGS

@@ -1,9 +1,9 @@
 # SUMMARY
 
-Tax year    Gain   Proceeds   Exemption   Loss carry   Taxable gain
-===================================================================
-2024/2025   £100   £200       £3000       £0           £0          
-2025/2026   £100   £200       £3000       £0           £0          
+Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable gain
+=====================================================================================
+2024/2025   £100   £200       £100              £3000       £0           £0
+2025/2026   £100   £200       £100              £3000       £0           £0
 
 
 # TAX YEAR DETAILS
@@ -31,9 +31,13 @@ Calculation: (0.0001 * 2000000 - 0) - ( (0.0001 * 500000 + 0 + 50) ) = 100
 
 # TAX RETURN INFORMATION
 
+Rounding: per-disposal. These totals cover all supplied disposals. Use figures for the relevant asset category when completing an SA108 section.
+
 2024/2025: Disposals = 1, proceeds = 200, allowable costs = 100, total gains = 100, total losses = 0
+    > Brought-forward losses used = 0, losses to carry forward = 0
     > Gains to (and inc.) 29th October = 0, gains after 29th October = 100
 2025/2026: Disposals = 1, proceeds = 200, allowable costs = 100, total gains = 100, total losses = 0
+    > Brought-forward losses used = 0, losses to carry forward = 0
 
 
 # HOLDINGS

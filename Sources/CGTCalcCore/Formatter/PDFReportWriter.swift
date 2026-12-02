@@ -17,6 +17,7 @@
   public struct PDFReportFormatter: ReportFormatter {
     struct TaxReturnEntry {
       let rows: [(label: String, value: String)]
+      let exactTotalsLine: String?
       let specialLine: String?
     }
 
@@ -68,7 +69,7 @@
       self.drawTitle(&layout)
       self.drawSummary(document.taxYears.map(\.summary), layout: &layout)
       self.drawTaxYearDetails(document.taxYears, layout: &layout)
-      self.drawTaxReturnInformation(document.taxYears.map(\.summary), layout: &layout)
+      self.drawTaxReturnInformation(document, layout: &layout)
       self.drawHoldings(result.holdings, layout: &layout)
       self.drawSpouseTransfersOut(result.spouseTransfersOut, layout: &layout)
       self.drawTransactions(result.transactions, layout: &layout)
@@ -97,21 +98,22 @@
     private func drawSummary(_ summaries: [TaxYearSummary], layout: inout PDFLayout) {
       self.drawSectionHeader("Summary", layout: &layout)
 
-      let header = ["Tax year", "Gain", "Proceeds", "Exemption", "Loss carry", "Taxable gain"]
-      let widths: [CGFloat] = [0.16, 0.14, 0.16, 0.16, 0.16, 0.22]
+      let header = ["Tax year", "Gain", "Proceeds", "Allowable costs", "Exemption", "Loss carry", "Taxable gain"]
+      let widths: [CGFloat] = [0.14, 0.13, 0.14, 0.17, 0.13, 0.13, 0.16]
       var rows: [[String]] = []
       for summary in summaries {
         rows.append([
           summary.taxYear.label,
           self.currency(summary.netGain),
-          self.currency(summary.summaryReportedProceeds),
+          self.currency(summary.taxReturnMath.proceeds),
+          self.currency(summary.taxReturnMath.allowableCosts),
           self.currency(summary.exemption),
           self.currency(summary.lossCarryForward),
           self.currency(summary.taxableGain)
         ])
       }
       if rows.isEmpty {
-        rows = [["-", "-", "-", "-", "-", "-"]]
+        rows = [Array(repeating: "-", count: header.count)]
       }
       self.drawTable(header: header, rows: rows, widthRatios: widths, layout: &layout)
     }
@@ -126,6 +128,7 @@
 
       for section in sections {
         let summary = section.summary
+        let aggregate = summary.roundingMode == .aggregate
         layout.ensureSpace(56)
         layout.drawText(
           "Tax Year \(summary.taxYear.label)",
@@ -135,8 +138,10 @@
           color: self.colorPrimary)
         layout.y += 15
 
+        let gainsTotal = aggregate ? "£\(section.totalGains.string)" : self.currency(section.totalGains)
+        let lossesTotal = aggregate ? "£\(section.totalLosses.string)" : self.currency(section.totalLosses)
         let summaryHeight = layout.drawWrappedText(
-          "\(section.gainsCount) gains with total \(self.currency(section.totalGains)); \(section.lossesCount) losses with total \(self.currency(section.totalLosses)).",
+          "\(section.gainsCount) gains with total \(gainsTotal); \(section.lossesCount) losses with total \(lossesTotal).",
           x: self.margin,
           y: layout.y,
           width: self.contentWidth,
@@ -147,8 +152,9 @@
 
         for (index, entry) in section.disposals.enumerated() {
           let disposal = entry.disposal
-          let prefix = disposal.gain >= 0 ? "GAIN" : "LOSS"
-          let title = "\(index + 1). SOLD \(disposal.sellTransaction.quantity) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(prefix) \(self.currency(abs(disposal.gain)))"
+          let prefix = entry.gain >= 0 ? "GAIN" : "LOSS"
+          let amount = aggregate ? "£\(abs(entry.gain).string)" : self.currency(abs(entry.gain))
+          let title = "\(index + 1). SOLD \(disposal.sellTransaction.quantity) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(prefix) \(amount)"
           var detailLines: [String] = []
           for match in entry.acquisitionMatches {
             let label = match.kind == .sameDay ? "Same day" : "Bed & breakfast"
@@ -229,17 +235,10 @@
       }
     }
 
-    private func drawTaxReturnInformation(_ summaries: [TaxYearSummary], layout: inout PDFLayout) {
+    private func drawTaxReturnInformation(_ document: ReportDocument, layout: inout PDFLayout) {
       self.drawSectionHeader("Tax Return Information", layout: &layout)
-      let ordered = summaries.sorted { $0.taxYear < $1.taxYear }
-      if ordered.isEmpty {
-        layout.drawText("None.", x: self.margin, y: layout.y, font: self.bodyFont, color: self.colorMuted)
-        layout.y += self.sectionSpacing
-        return
-      }
-
       let introHeight = layout.drawWrappedText(
-        "Values below are laid out for HMRC Self Assessment entry.",
+        document.taxReturnNote,
         x: self.margin,
         y: layout.y,
         width: self.contentWidth,
@@ -248,19 +247,24 @@
         color: self.colorMuted)
       layout.y += introHeight + 8
 
-      for summary in ordered {
-        let disposalsCount = summary.disposals.count
-        let entry = self.taxReturnEntry(for: summary, disposalsCount: disposalsCount)
+      if document.taxYears.isEmpty {
+        layout.drawText("None.", x: self.margin, y: layout.y, font: self.bodyFont, color: self.colorMuted)
+        layout.y += self.sectionSpacing
+        return
+      }
+
+      for year in document.taxYears {
+        let summary = year.summary
+        let entry = self.taxReturnEntry(for: summary)
         let rows = entry.rows
-        let specialLine = entry.specialLine
+        let notes = [entry.exactTotalsLine, entry.specialLine].compactMap(\.self)
 
         let rowHeight: CGFloat = 18
         let headerHeight: CGFloat = 20
-        let specialHeight: CGFloat = specialLine.map { layout.measureWrappedTextHeight(
-          $0,
-          width: self.contentWidth - 20,
-          lineHeight: 11) + 8 } ?? 0
-        let cardHeight = headerHeight + (CGFloat(rows.count) * rowHeight) + specialHeight + 8
+        let notesHeight = notes.reduce(CGFloat(0)) { height, note in
+          height + layout.measureWrappedTextHeight(note, width: self.contentWidth - 20, lineHeight: 11) + 8
+        }
+        let cardHeight = headerHeight + (CGFloat(rows.count) * rowHeight) + notesHeight + 8
         layout.ensureSpace(cardHeight + 8)
 
         let cardX = self.margin
@@ -303,9 +307,9 @@
           rowY += rowHeight
         }
 
-        if let specialLine {
+        for note in notes {
           let noteHeight = layout.drawWrappedText(
-            specialLine,
+            note,
             x: cardX + 10,
             y: rowY + 4,
             width: self.contentWidth - 20,
@@ -530,6 +534,9 @@
     }
 
     func detailedCalculationLine(for entry: DisposalReportEntry) -> String {
+      if let calculation = entry.exactCalculationLine {
+        return calculation
+      }
       let disposal = entry.disposal
       let saleExpenses = disposal.sellTransaction.expenses
       var costParts: [String] = []
@@ -551,26 +558,28 @@
       }
 
       let costExpression = "( " + costParts.joined(separator: " + ") + " )"
-      return "Calculation: (\(self.decimalString(disposal.sellTransaction.quantity)) * \(self.decimalString(disposal.sellTransaction.price)) - \(self.decimalString(saleExpenses))) - \(costExpression) = \(self.decimalString(disposal.gain))"
+      return "Calculation: (\(self.decimalString(disposal.sellTransaction.quantity)) * \(self.decimalString(disposal.sellTransaction.price)) - \(self.decimalString(saleExpenses))) - \(costExpression) = \(self.decimalString(entry.gain))"
     }
 
-    func taxReturnEntry(for summary: TaxYearSummary, disposalsCount: Int? = nil) -> TaxReturnEntry {
+    func taxReturnEntry(for summary: TaxYearSummary) -> TaxReturnEntry {
       let taxReturn = summary.taxReturnMath
-      let count = disposalsCount ?? taxReturn.disposalsCount
 
       let rows: [(label: String, value: String)] = [
-        ("Disposals", String(count)),
+        ("Disposals", String(taxReturn.disposalsCount)),
         ("Proceeds", self.decimalString(taxReturn.proceeds)),
         ("Allowable costs", self.decimalString(taxReturn.allowableCosts)),
         ("Total gains", self.decimalString(taxReturn.totalGains)),
-        ("Total losses", self.decimalString(taxReturn.totalLosses))
+        ("Total losses", self.decimalString(taxReturn.totalLosses)),
+        ("Brought-forward losses used", self.decimalString(summary.broughtForwardLossesUsed)),
+        ("Losses to carry forward", self.decimalString(summary.lossCarryForward))
       ]
 
+      let splitLabel = summary.roundingMode == .aggregate ? "Rate-adjustment workings (before losses and exemption)" : "Rate-change split"
       let specialLine = taxReturn.specialRateSplit.map { split in
-        "Rate-change split: gains to \(split.label) = \(self.decimalString(split.gainsToAndIncludingLabelDate)); gains after \(split.label) = \(self.decimalString(split.gainsAfterLabelDate))."
+        "\(splitLabel): gains to \(split.label) = \(self.decimalString(split.gainsToAndIncludingLabelDate)); gains after \(split.label) = \(self.decimalString(split.gainsAfterLabelDate))."
       }
 
-      return TaxReturnEntry(rows: rows, specialLine: specialLine)
+      return TaxReturnEntry(rows: rows, exactTotalsLine: taxReturn.exactTotalsLine, specialLine: specialLine)
     }
 
     private func drawMonospaceLines(_ lines: [String], sectionTitle: String, layout: inout PDFLayout) {

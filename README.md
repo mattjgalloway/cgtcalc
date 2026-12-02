@@ -82,7 +82,7 @@ For PDF output, use `--format pdf --output-file report.pdf` (available on macOS 
 
 Full usage can be found by running with `-h`:
 ```
-USAGE: cgtcalc <filename> [--output-file <output-file>] [--format <format>]
+USAGE: cgtcalc <filename> [--output-file <output-file>] [--format <format>] [--rounding <rounding>]
 
 ARGUMENTS:
   <filename>              The input data filename (use '-' for stdin)
@@ -91,9 +91,20 @@ OPTIONS:
   -o, --output-file <output-file>
                           Output file
   -f, --format <format>   Output format (text or pdf on macOS, text only on Linux)
+  --rounding <rounding>   Rounding policy: per-disposal or aggregate (default: per-disposal)
   --version               Show the version.
   -h, --help              Show help information.
 ```
+
+### Rounding for tax returns
+
+`per-disposal` keeps the existing whole-pound calculation for each disposal and remains the default. Use `swift run cgtcalc data.txt --rounding aggregate` to sum exact amounts for each tax year before rounding. With the library, call `CGTEngine.calculate(inputData: data, roundingMode: .aggregate)` and pass that result to either formatter.
+
+Aggregate mode rounds gross proceeds and gains down and rounds allowable costs and loss magnitudes up. Allowable costs include eligible dealing fees once. Text and PDF show those costs in the summary, along with exact workings and rounded return figures. The four boxes are rounded independently and can differ by £1 when both sides reconcile exactly for a single asset category. A mixed report covers all supplied disposals. Use figures for the relevant category on the SA108 for that tax year.
+
+The annual calculation uses current-year losses first, then the annual exemption, then eligible brought-forward losses. The new loss available to carry is the exact unused current-year loss rounded up once under this project's aggregate policy. The resulting whole-pound closing balance feeds the next year within the run. When switching rounding modes, reconcile the opening balance with the prior balance already reported or agreed with HMRC. The report derives its opening balance from the history supplied to the calculator. See the [rounding and reporting decisions](TAX_DECISIONS.md#rounding-and-reporting).
+
+The 2024/25 rate-period subtotals in aggregate mode are unrounded workings for the [HMRC rate adjustment](https://www.gov.uk/guidance/work-out-your-capital-gains-tax-adjustment-for-the-2024-to-2025-tax-year).
 
 ### Input data
 
@@ -195,7 +206,7 @@ Important semantics:
 - The summed `CAPRETURN` amount must match the Group II tranche for that distribution period, i.e. the units bought since the last distribution date and still held at the event date.
 - Asset-event amount validation allows a small tolerance for broker/fund rounding dust: the summed amount must match the expected units within `max(0.0001, expected units * 0.00001)`.
 - When a mismatch is accepted within that tolerance, cost-basis adjustments are apportioned using the calculator's eligible holding quantity, not the broker-rounded reported amount.
-- Proportional event values are normalized using nearest rounding at 10 decimal places before being applied to allowable cost. Whole-pound tax rounding still happens later at disposal level.
+- Proportional event values are normalized using nearest rounding at 10 decimal places before being applied to allowable cost. Whole-pound reporting uses the selected rounding mode later.
 - Same-day same-asset sells are merged into one effective disposal for calculation and rounding.
 
 ### Excess Reportable Income (ERI) on reporting offshore funds
