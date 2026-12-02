@@ -602,6 +602,23 @@ final class CalculatorTests: XCTestCase {
     XCTAssertThrowsError(try CGTEngine.calculate(inputData: input))
   }
 
+  func testCapitalReturnUsesRemainingLotCostAfterSameDayBuys() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2020 TEST 100 10 0
+    BUY 01/01/2020 TEST 100 1 0
+    SELL 01/03/2020 TEST 100 8 0
+    CAPRETURN 15/03/2020 TEST 100 300
+    """)
+
+    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
+      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let availableCost) = error else {
+        return XCTFail("Unexpected error: \(error)")
+      }
+      XCTAssertEqual(value, 300)
+      XCTAssertEqual(availableCost, 100)
+    }
+  }
+
   func testRejectsExcessResidualCapitalReturnAfterPartialThirtyDayAllocation() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 100 0.5 0
