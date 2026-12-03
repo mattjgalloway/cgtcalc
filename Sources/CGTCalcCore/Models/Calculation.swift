@@ -257,6 +257,16 @@ public struct TaxYearSummary {
     self.taxReturnMath.roundingMode
   }
 
+  /// Gross proceeds reported for this tax year under the selected rounding mode.
+  public var reportedProceeds: Decimal {
+    self.taxReturnMath.proceeds
+  }
+
+  /// Allowable costs reported for this tax year under the selected rounding mode.
+  public var reportedAllowableCosts: Decimal {
+    self.taxReturnMath.allowableCosts
+  }
+
   /// Brought-forward losses used against gains above this year's exemption.
   public var broughtForwardLossesUsed: Decimal {
     self.lossRelief?.used ?? max(0, max(0, self.netGain - self.exemption) - self.taxableGain)

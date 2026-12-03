@@ -67,6 +67,23 @@ final class PublicAPITaxRateProviderTests: XCTestCase {
     XCTAssertEqual(result.taxYearSummaries.first?.broughtForwardLossesUsed, 0)
   }
 
+  func testReportedAnnualAmountsFollowRoundingMode() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2020 ABC 2 0.2 0
+    SELL 01/02/2020 ABC 1 1.8 0
+    SELL 01/03/2020 ABC 1 1.8 0
+    """)
+
+    let perDisposal = try XCTUnwrap(CGTEngine.calculate(inputData: input).taxYearSummaries.first)
+    let aggregate = try XCTUnwrap(CGTEngine.calculate(inputData: input, roundingMode: .aggregate).taxYearSummaries
+      .first)
+
+    XCTAssertEqual(perDisposal.reportedProceeds, 2)
+    XCTAssertEqual(perDisposal.reportedAllowableCosts, 0)
+    XCTAssertEqual(aggregate.reportedProceeds, 3)
+    XCTAssertEqual(aggregate.reportedAllowableCosts, 1)
+  }
+
   private func futureTransactions() throws -> [Transaction] {
     try [
       Transaction(
