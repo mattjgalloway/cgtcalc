@@ -10,8 +10,7 @@ struct CalculationSession {
   struct AssetLedger {
     var holding = Section104Holding()
     var usedBuyQuantities: [UUID: Decimal] = [:]
-    var allocatedEventValues: [UUID: Decimal] = [:]
-    var allocatedEventQuantities: [UUID: Decimal] = [:]
+    var allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:]
     var previousOutboundDate = Date.distantPast
   }
 
@@ -63,8 +62,7 @@ struct CalculationSession {
         actions,
         into: ledger.holding,
         usedBuyQuantities: ledger.usedBuyQuantities,
-        allocatedEventValues: ledger.allocatedEventValues,
-        allocatedEventQuantities: ledger.allocatedEventQuantities)
+        allocatedCapitalReturns: ledger.allocatedCapitalReturns)
       self.ledgers[asset] = ledger
       finalHoldings[asset] = ledger.holding
     }
@@ -157,8 +155,7 @@ struct CalculationSession {
       usedBuyQuantities: ledger.usedBuyQuantities,
       sortedEvents: assetEvents,
       allOutbounds: assetOutbounds,
-      allocatedEventValues: &ledger.allocatedEventValues,
-      allocatedEventQuantities: &ledger.allocatedEventQuantities)
+      allocatedCapitalReturns: &ledger.allocatedCapitalReturns)
 
     for match in bnbMatches {
       ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity
@@ -173,8 +170,7 @@ struct CalculationSession {
       actions,
       into: ledger.holding,
       usedBuyQuantities: ledger.usedBuyQuantities,
-      allocatedEventValues: ledger.allocatedEventValues,
-      allocatedEventQuantities: ledger.allocatedEventQuantities)
+      allocatedCapitalReturns: ledger.allocatedCapitalReturns)
     let section104QuantityNeeded = groupedQuantity - bnbQuantityUsed
     let section104Matches = section104QuantityNeeded > 0
       ? Section104Processor.makeMatches(quantityNeeded: section104QuantityNeeded, holding: processedHolding)

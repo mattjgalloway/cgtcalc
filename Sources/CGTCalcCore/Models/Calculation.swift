@@ -146,7 +146,7 @@ public struct BedAndBreakfastMatch: Identifiable {
   ///   - buyTransaction: The matched rebuy transaction.
   ///   - quantity: Quantity matched on the sell-date basis.
   ///   - buyDateQuantity: Quantity on the rebuy's own basis after restructure adjustment.
-  ///   - eventAdjustment: Net post-buy CAPRETURN and DIVIDEND adjustment.
+  ///   - eventAdjustment: Post-buy equalisation adjustment to the matched acquisition cost.
   ///   - cost: Final allowable cost for the matched quantity.
   public init(
     id: UUID = UUID(),

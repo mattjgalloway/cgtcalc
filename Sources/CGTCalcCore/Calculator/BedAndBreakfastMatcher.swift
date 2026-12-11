@@ -3,6 +3,19 @@ import Foundation
 // MARK: - Bed and Breakfast Matcher
 
 enum BedAndBreakfastMatcher {
+  struct CapitalReturnAllocation {
+    var quantity: Decimal = 0
+    var attributedValue: Decimal = 0
+    var matchedCostReduction: Decimal = 0
+
+    static func adding(_ lhs: Self, _ rhs: Self) -> Self {
+      Self(
+        quantity: lhs.quantity + rhs.quantity,
+        attributedValue: lhs.attributedValue + rhs.attributedValue,
+        matchedCostReduction: lhs.matchedCostReduction + rhs.matchedCostReduction)
+    }
+  }
+
   /// Returns same-day and 30-day rebuy matches for a sell, plus the total sell-date quantity matched.
   /// - Parameters:
   ///   - sell: The disposal being matched.
@@ -18,16 +31,14 @@ enum BedAndBreakfastMatcher {
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction]) throws -> ([BedAndBreakfastMatch], Decimal)
   {
-    var allocatedEventValues: [UUID: Decimal] = [:]
-    var allocatedEventQuantities: [UUID: Decimal] = [:]
+    var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
     return try self.findMatches(
       for: sell,
       from: buys,
       usedBuyQuantities: usedBuyQuantities,
       sortedEvents: sortedEvents,
       allOutbounds: allOutbounds,
-      allocatedEventValues: &allocatedEventValues,
-      allocatedEventQuantities: &allocatedEventQuantities)
+      allocatedCapitalReturns: &allocatedCapitalReturns)
   }
 
   static func findMatches(
@@ -36,8 +47,7 @@ enum BedAndBreakfastMatcher {
     usedBuyQuantities: [UUID: Decimal],
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction],
-    allocatedEventValues: inout [UUID: Decimal],
-    allocatedEventQuantities: inout [UUID: Decimal]) throws -> ([BedAndBreakfastMatch], Decimal)
+    allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation]) throws -> ([BedAndBreakfastMatch], Decimal)
   {
     var bnbMatches: [BedAndBreakfastMatch] = []
     var totalQuantityMatched: Decimal = 0
@@ -64,12 +74,12 @@ enum BedAndBreakfastMatcher {
         sellDate: sellDate,
         sortedEvents: sortedEvents,
         allOutbounds: allOutbounds,
-        previouslyAllocatedEventValues: allocatedEventValues,
-        previouslyAllocatedEventQuantities: allocatedEventQuantities)
+        previouslyAllocated: allocatedCapitalReturns)
       guard groupResult.quantityMatched > 0 else { continue }
       bnbMatches.append(contentsOf: groupResult.matches)
-      self.merge(groupResult.allocatedEventValues, into: &allocatedEventValues)
-      self.merge(groupResult.allocatedEventQuantities, into: &allocatedEventQuantities)
+      allocatedCapitalReturns.merge(
+        groupResult.allocatedCapitalReturns,
+        uniquingKeysWith: CapitalReturnAllocation.adding)
       totalQuantityMatched += groupResult.quantityMatched
       remainingToMatch -= groupResult.quantityMatched
     }
@@ -102,12 +112,12 @@ enum BedAndBreakfastMatcher {
         sellDate: sellDate,
         sortedEvents: sortedEvents,
         allOutbounds: allOutbounds,
-        previouslyAllocatedEventValues: allocatedEventValues,
-        previouslyAllocatedEventQuantities: allocatedEventQuantities)
+        previouslyAllocated: allocatedCapitalReturns)
       guard groupResult.quantityMatched > 0 else { continue }
       bnbMatches.append(contentsOf: groupResult.matches)
-      self.merge(groupResult.allocatedEventValues, into: &allocatedEventValues)
-      self.merge(groupResult.allocatedEventQuantities, into: &allocatedEventQuantities)
+      allocatedCapitalReturns.merge(
+        groupResult.allocatedCapitalReturns,
+        uniquingKeysWith: CapitalReturnAllocation.adding)
       totalQuantityMatched += groupResult.quantityMatched
       remainingToMatch -= groupResult.quantityMatched
     }
@@ -150,7 +160,7 @@ enum BedAndBreakfastMatcher {
     return adjustedQuantity
   }
 
-  /// Calculates post-buy CAPRETURN and DIVIDEND adjustments attributable to a matched rebuy quantity.
+  /// Calculates the equalisation adjustment to a matched rebuy's acquisition cost.
   /// - Parameters:
   ///   - buy: The rebuy transaction.
   ///   - endDate: Optional last date to include when scanning later events.
@@ -167,7 +177,8 @@ enum BedAndBreakfastMatcher {
       for: buy,
       through: endDate,
       sortedEvents: sortedEvents,
-      matchedBuyQuantity: matchedBuyQuantity).adjustment
+      matchedBuyQuantity: matchedBuyQuantity,
+      acquisitionCost: buy.totalCost * matchedBuyQuantity / buy.quantity).adjustment
   }
 
   private static func eventAdjustmentAllocation(
@@ -175,13 +186,11 @@ enum BedAndBreakfastMatcher {
     through endDate: Date?,
     sortedEvents: [AssetEvent],
     matchedBuyQuantity: Decimal,
-    previouslyAllocatedEventValues: [UUID: Decimal] = [:],
-    previouslyAllocatedEventQuantities: [UUID: Decimal] = [:]) throws -> (
-    adjustment: Decimal,
-    allocatedEventValues: [UUID: Decimal],
-    allocatedEventQuantities: [UUID: Decimal])
+    acquisitionCost: Decimal,
+    previouslyAllocated: [UUID: CapitalReturnAllocation] = [:]) throws -> (
+    adjustment: Decimal, allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
-    guard matchedBuyQuantity > 0 else { return (0, [:], [:]) }
+    guard matchedBuyQuantity > 0 else { return (0, [:]) }
 
     let relevantEvents = sortedEvents.filter { event in
       guard event.asset == buy.asset, event.date > buy.date else { return false }
@@ -196,10 +205,9 @@ enum BedAndBreakfastMatcher {
       }
     }
 
-    var adjustment: Decimal = 0
-    var attributableCost = buy.totalCost * matchedBuyQuantity / buy.quantity
-    var allocatedEventValues: [UUID: Decimal] = [:]
-    var allocatedEventQuantities: [UUID: Decimal] = [:]
+    var remainingMatchedCost = acquisitionCost
+    var attributableCost = acquisitionCost
+    var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
     for event in relevantEvents {
       let matchedQuantityOnEventDateBasis = self.quantityOnDateBasis(
         buyDateQuantity: matchedBuyQuantity,
@@ -208,15 +216,13 @@ enum BedAndBreakfastMatcher {
         sortedEvents: sortedEvents)
       switch event.kind {
       case .capitalReturn(let amount, let value):
-        let remainingEventValue = max(
-          0,
-          value - previouslyAllocatedEventValues[event.id, default: 0] - allocatedEventValues[event.id, default: 0])
+        let previous = previouslyAllocated[event.id, default: CapitalReturnAllocation()]
+        let remainingEventValue = max(0, value - previous.attributedValue)
         let proportionalValue = EventAllocationMath.proportionalValue(
           eventValue: value,
           destinationQuantity: matchedQuantityOnEventDateBasis,
           eligibleQuantity: amount)
-        let cumulativeQuantity = previouslyAllocatedEventQuantities[event.id, default: 0] +
-          allocatedEventQuantities[event.id, default: 0] + matchedQuantityOnEventDateBasis
+        let cumulativeQuantity = previous.quantity + matchedQuantityOnEventDateBasis
         let allocatedValue = cumulativeQuantity >= amount ? remainingEventValue : min(
           proportionalValue,
           remainingEventValue)
@@ -226,31 +232,23 @@ enum BedAndBreakfastMatcher {
           value: allocatedValue,
           availableCost: attributableCost)
         attributableCost = max(0, attributableCost - allocatedValue)
-        adjustment -= allocatedValue
-        allocatedEventValues[event.id, default: 0] += allocatedValue
-        allocatedEventQuantities[event.id, default: 0] += matchedQuantityOnEventDateBasis
+        let matchedCostReduction = min(allocatedValue, remainingMatchedCost)
+        remainingMatchedCost -= matchedCostReduction
+        allocatedCapitalReturns[event.id] = CapitalReturnAllocation(
+          quantity: matchedQuantityOnEventDateBasis,
+          attributedValue: allocatedValue,
+          matchedCostReduction: matchedCostReduction)
       case .dividend(let amount, let value):
-        let remainingEventValue = max(
-          0,
-          value - previouslyAllocatedEventValues[event.id, default: 0] - allocatedEventValues[event.id, default: 0])
-        let proportionalValue = EventAllocationMath.proportionalValue(
-          eventValue: value,
-          destinationQuantity: matchedQuantityOnEventDateBasis,
-          eligibleQuantity: amount)
-        let cumulativeQuantity = previouslyAllocatedEventQuantities[event.id, default: 0] +
-          allocatedEventQuantities[event.id, default: 0] + matchedQuantityOnEventDateBasis
-        let allocatedValue = cumulativeQuantity >= amount ? remainingEventValue : min(
-          proportionalValue,
-          remainingEventValue)
-        attributableCost += allocatedValue
-        adjustment += allocatedValue
-        allocatedEventValues[event.id, default: 0] += allocatedValue
-        allocatedEventQuantities[event.id, default: 0] += matchedQuantityOnEventDateBasis
+        // This uplift belongs to the pool. It still supports equalisation cost-floor validation for these units.
+        attributableCost += EventAllocationMath.cumulativeValue(
+          totalValue: value,
+          allocatedQuantity: matchedQuantityOnEventDateBasis,
+          totalQuantity: amount)
       case .split, .unsplit, .restruct:
         continue
       }
     }
-    return (adjustment, allocatedEventValues, allocatedEventQuantities)
+    return (remainingMatchedCost - acquisitionCost, allocatedCapitalReturns)
   }
 
   /// Filters restructure events between two dates for quantity-basis adjustment.
@@ -323,12 +321,10 @@ enum BedAndBreakfastMatcher {
     sellDate: Date,
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction],
-    previouslyAllocatedEventValues: [UUID: Decimal],
-    previouslyAllocatedEventQuantities: [UUID: Decimal]) throws -> (
+    previouslyAllocated: [UUID: CapitalReturnAllocation]) throws -> (
     matches: [BedAndBreakfastMatch],
     quantityMatched: Decimal,
-    allocatedEventValues: [UUID: Decimal],
-    allocatedEventQuantities: [UUID: Decimal])
+    allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
     struct AvailableBuy {
       let buy: Transaction
@@ -357,12 +353,11 @@ enum BedAndBreakfastMatcher {
 
     let totalAdjustedQuantity = availableBuys.reduce(Decimal(0)) { $0 + $1.adjustedRemainingQuantity }
     guard totalAdjustedQuantity > 0 else {
-      return ([], 0, [:], [:])
+      return ([], 0, [:])
     }
 
     let actualMatchQty = min(remainingToMatch, totalAdjustedQuantity)
-    var allocatedEventValues: [UUID: Decimal] = [:]
-    var allocatedEventQuantities: [UUID: Decimal] = [:]
+    var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
     let matches = try availableBuys.compactMap { availableBuy -> BedAndBreakfastMatch? in
       let matchQuantity = actualMatchQty * availableBuy.adjustedRemainingQuantity / totalAdjustedQuantity
       guard matchQuantity > 0 else { return nil }
@@ -388,11 +383,13 @@ enum BedAndBreakfastMatcher {
         through: nextOutboundDate,
         sortedEvents: sortedEvents,
         matchedBuyQuantity: buyDateMatchQty,
-        previouslyAllocatedEventValues: previouslyAllocatedEventValues.merging(allocatedEventValues) { $0 + $1 },
-        previouslyAllocatedEventQuantities: previouslyAllocatedEventQuantities
-          .merging(allocatedEventQuantities) { $0 + $1 })
-      self.merge(eventAllocation.allocatedEventValues, into: &allocatedEventValues)
-      self.merge(eventAllocation.allocatedEventQuantities, into: &allocatedEventQuantities)
+        acquisitionCost: acquisitionCost,
+        previouslyAllocated: previouslyAllocated.merging(
+          allocatedCapitalReturns,
+          uniquingKeysWith: CapitalReturnAllocation.adding))
+      allocatedCapitalReturns.merge(
+        eventAllocation.allocatedCapitalReturns,
+        uniquingKeysWith: CapitalReturnAllocation.adding)
       let eventAdjustment = eventAllocation.adjustment
       let actualCost = acquisitionCost + eventAdjustment
 
@@ -404,13 +401,7 @@ enum BedAndBreakfastMatcher {
         cost: actualCost)
     }
 
-    return (matches, actualMatchQty, allocatedEventValues, allocatedEventQuantities)
-  }
-
-  private static func merge(_ values: [UUID: Decimal], into totals: inout [UUID: Decimal]) {
-    for (eventID, value) in values {
-      totals[eventID, default: 0] += value
-    }
+    return (matches, actualMatchQty, allocatedCapitalReturns)
   }
 
   /// Reserves a pro-rata portion of buys on a day for that day's same-day disposal before earlier disposals can use

@@ -2,34 +2,34 @@
 
 Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable gain
 =====================================================================================
-2019/2020   £265   £7768      £7503             £12000      £0           £0
+2019/2020   £376   £7768      £7392             £12000      £0           £0
 
 
 # TAX YEAR DETAILS
 
 ## TAX YEAR 2019/2020
 
-1 gains with total of 265.
+1 gains with total of 376.
 0 losses with total of 0.
 
-1) SOLD 40 of GB00B3TYHH97 on 05/11/2019 for GAIN of £265
+1) SOLD 40 of GB00B3TYHH97 on 05/11/2019 for GAIN of £376
 Matches with:
-  - BED & BREAKFAST: 20 bought on 10/11/2019 at £190.19 with offset of £15.81
+  - BED & BREAKFAST: 20 bought on 10/11/2019 at £190.19 with offset of £95.12
   - SECTION 104: 40 at cost basis of £183.47975
-Calculation: (40 * 194.22 - 12.5) - ( (20 * 190.19 + 2 + 15.81) + (20 * 183.47975) ) = 265
+Calculation: (40 * 194.22 - 12.5) - ( (20 * 190.19 + 2 + -95.12) + (20 * 183.47975) ) = 376
 
 
 # TAX RETURN INFORMATION
 
 Rounding: per-disposal. These totals cover all supplied disposals. Use figures for the relevant asset category when completing an SA108 section.
 
-2019/2020: Disposals = 1, proceeds = 7768, allowable costs = 7503, total gains = 265, total losses = 0
+2019/2020: Disposals = 1, proceeds = 7768, allowable costs = 7392, total gains = 376, total losses = 0
     > Brought-forward losses used = 0, losses to carry forward = 0
 
 
 # HOLDINGS
 
-GB00B3TYHH97: 20 units acquired at £183.47975 cost basis
+GB00B3TYHH97: 20 units acquired at £189.02625 cost basis
 
 
 # TRANSACTIONS

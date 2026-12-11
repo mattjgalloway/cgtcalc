@@ -233,36 +233,34 @@ Regression standard:
 
 ## Post-Buy Event Handling On Bed-And-Breakfast Matches
 
-### Later fund events can adjust matched rebuy cost
+### Accumulation distributions increase the pool cost on their effective date
 
-- Decision: later `DIVIDEND` and `CAPRETURN` events can affect the allowable cost of a same-day or 30-day matched rebuy.
-- Any event value allocated to an identified rebuy is deducted before the residual event value is applied to the Section 104 holding. The event value therefore affects allowable cost exactly once across matches and the pool.
-- Why: the rebuy remains the relevant holding for those later events unless and until later outbound use means otherwise.
-- Status: intended tax behavior in the current model.
+- Decision: credit `DIVIDEND` to Section 104 on the effective date. The same-day and 30-day rules identify the acquisition and its cost for a disposal. Income earned later on units still held increases the pool for subsequent disposals.
+- The units actually held determine entitlement. If an event falls between a sale and its matched rebuy, the actual holding can be smaller than the Section 104 holding.
+- Sources: [HMRC share identification guidance](https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg51560), [HMRC reporting fund guidance](https://www.gov.uk/government/publications/offshore-funds-self-assessment-helpsheet-hs265/hs265-offshore-funds), [issue #38](https://github.com/mattjgalloway/cgtcalc/issues/38)
+- Tests: `testIssue38ERIOnRebuyDoesNotReduceEarlierTaxYearGain` and `testIssue38ERIBetweenSaleAndRebuyUsesUnitsActuallyHeld` in `CGTEngineRuleIntegrationTests.swift`.
 
-### Post-buy event offsets stop at the next outbound date
+### Equalisation can adjust matched rebuy cost through the next outbound date
 
-- Decision: later `DIVIDEND` / `CAPRETURN` offsets on a matched rebuy are only included through the next outbound date for that asset.
-- Why: this avoids double-counting later fund events against an earlier bed-and-breakfast match once a later outbound changes which holding the event economically belongs to.
+- Decision: an attributable `CAPRETURN` reduces a matched rebuy's cost up to its acquisition cost. The matched portion uses its share of dividend uplift when validating the allowable cost floor. Any equalisation covered by that uplift reduces the dividend credit in the pool.
+- The matcher considers `CAPRETURN` through the next outbound date for that asset. The pool applies any capital return attributable to its own Group II units on the event date.
 - Status: project interpretation to avoid double-counting.
 - Code:
   - `Sources/CGTCalcCore/Calculator/BedAndBreakfastMatcher.swift`
 - Tests:
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testPostBuyDividendIsNotDoubleCountedAcrossThirtyDayAndLaterSection104Disposals`
-  - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/BBMultiplePostBuyEventsStopsAtNextOutbound.txt`
+  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSameDateDividendUpliftPrecedesCapitalReturnForMatchedRebuyRegardlessOfInputOrder`
+  - `Tests/CGTCalcCoreTests/BedAndBreakfastMatcherTests.swift` `testEventAdjustmentExcludesEventsAfterEndDate`
 
-### Post-buy event offsets are scaled on the event-date quantity basis
+### Equalisation uses the event-date quantity basis
 
-- Decision: if a `SPLIT`, `UNSPLIT`, or `RESTRUCT` occurs between the rebuy and a later `DIVIDEND` / `CAPRETURN`, the matched rebuy quantity is first converted onto the later event-date basis before the event is apportioned.
+- Decision: if a `SPLIT`, `UNSPLIT`, or `RESTRUCT` occurs between the rebuy and a later `CAPRETURN`, the matched rebuy quantity is first converted onto the event-date basis. The matched cost-floor validation uses the same basis for any dividend uplift.
 - Why: the event amount is expressed on the event-date quantity basis, so apportionment must use the same basis.
 - Status: intended tax behavior.
 - Code:
   - `Sources/CGTCalcCore/Calculator/BedAndBreakfastMatcher.swift`
 - Tests:
-  - `Tests/CGTCalcCoreTests/BedAndBreakfastMatcherTests.swift` `testEventAdjustmentScalesMatchedQuantityAcrossSplitBeforeDividend`
-  - `Tests/CGTCalcCoreTests/BedAndBreakfastMatcherTests.swift` `testEventAdjustmentScalesMatchedQuantityAcrossUnsplitBeforeDividend`
-  - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/BBDividendAfterSplitScalesMatchedQuantity.txt`
-  - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/BBDividendAfterUnsplitScalesMatchedQuantity.txt`
+  - `Tests/CGTCalcCoreTests/BedAndBreakfastMatcherTests.swift` `testEventAdjustmentScalesMatchedQuantityAcrossSplitBeforeCapitalReturn`
+  - `Tests/CGTCalcCoreTests/BedAndBreakfastMatcherTests.swift` `testEventAdjustmentScalesMatchedQuantityAcrossUnsplitBeforeCapitalReturn`
 
 ## Rounding And Reporting
 

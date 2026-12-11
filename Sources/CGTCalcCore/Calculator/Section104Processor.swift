@@ -48,8 +48,7 @@ enum Section104Processor {
     _ actions: [Action],
     into holding: Section104Holding,
     usedBuyQuantities: [UUID: Decimal],
-    allocatedEventValues: [UUID: Decimal] = [:],
-    allocatedEventQuantities: [UUID: Decimal] = [:]) throws -> Section104Holding
+    allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:]) throws -> Section104Holding
   {
     var updatedHolding = holding
 
@@ -84,13 +83,10 @@ enum Section104Processor {
             cost: remainingCost))
 
         case .event(let event):
-          let residualValue = max(0, event.distributionValue - allocatedEventValues[event.id, default: 0])
-          let residualQuantity = max(0, event.distributionAmount - allocatedEventQuantities[event.id, default: 0])
           updatedHolding = try self.applyAssetEvent(
             event,
-            value: residualValue,
-            eligibleQuantity: residualQuantity,
-            to: updatedHolding)
+            to: updatedHolding,
+            matchedCapitalReturn: allocatedCapitalReturns[event.id])
         }
       }
 
@@ -195,43 +191,40 @@ enum Section104Processor {
   /// - Parameters:
   ///   - event: The event to apply.
   ///   - holding: The holding to update.
+  ///   - matchedCapitalReturn: Any portion of equalisation already attributed to matched acquisitions.
   /// - Returns: The adjusted holding.
-  static func applyAssetEvent(_ event: AssetEvent, to holding: Section104Holding) throws -> Section104Holding {
-    try self.applyAssetEvent(
-      event,
-      value: event.distributionValue,
-      eligibleQuantity: event.distributionAmount,
-      to: holding)
-  }
-
-  private static func applyAssetEvent(
+  static func applyAssetEvent(
     _ event: AssetEvent,
-    value: Decimal,
-    eligibleQuantity: Decimal,
-    to holding: Section104Holding) throws -> Section104Holding
+    to holding: Section104Holding,
+    matchedCapitalReturn: BedAndBreakfastMatcher.CapitalReturnAllocation? = nil) throws -> Section104Holding
   {
     switch event.kind {
     case .split, .unsplit, .restruct:
       return self.applyRestructureEvents([event], to: holding)
-    case .capitalReturn:
+    case .capitalReturn(_, let value):
       var adjustedHolding = holding
+      let matchedReturn = matchedCapitalReturn ?? BedAndBreakfastMatcher.CapitalReturnAllocation()
+      let residualValue = max(0, value - matchedReturn.attributedValue)
       let availableCost = holding.groupIIEntries.reduce(Decimal(0)) { $0 + $1.cost }
       try CapitalReturnValidator.validate(
         asset: event.asset,
         date: event.date,
-        value: value,
+        value: residualValue,
         availableCost: availableCost)
-      adjustedHolding.costBasis = max(0, adjustedHolding.costBasis - value)
-      adjustedHolding.groupIIEntries = self.applyingGroupIIAdjustment(-value, to: holding.groupIIEntries)
+      // Any matched equalisation covered by a dividend reduces the uplift already credited to this pool.
+      let matchedDividendReduction = matchedReturn.attributedValue - matchedReturn.matchedCostReduction
+      adjustedHolding.costBasis = max(0, adjustedHolding.costBasis - residualValue - matchedDividendReduction)
+      adjustedHolding.groupIIEntries = self.applyingGroupIIAdjustment(-residualValue, to: holding.groupIIEntries)
       return adjustedHolding
-    case .dividend:
+    case .dividend(let amount, let value):
+      guard holding.quantity > 0 else { return holding }
       var adjustedHolding = holding
       adjustedHolding.costBasis += value
       let groupIIQuantity = holding.groupIIEntries.reduce(Decimal(0)) { $0 + $1.quantity }
       let groupIIAdjustment = EventAllocationMath.proportionalValue(
         eventValue: value,
         destinationQuantity: groupIIQuantity,
-        eligibleQuantity: eligibleQuantity)
+        eligibleQuantity: amount)
       adjustedHolding.groupIIEntries = self.applyingGroupIIAdjustment(
         groupIIAdjustment,
         to: holding.groupIIEntries)

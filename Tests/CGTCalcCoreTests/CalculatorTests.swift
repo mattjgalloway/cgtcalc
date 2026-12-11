@@ -39,10 +39,10 @@ final class CalculatorTests: XCTestCase {
       let result = try CGTEngine.calculate(inputData: input)
       let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
 
-      XCTAssertEqual(disposal.rawAllowableCosts, 50)
-      XCTAssertEqual(disposal.rawGain, 1950)
+      XCTAssertEqual(disposal.rawAllowableCosts, 0)
+      XCTAssertEqual(disposal.rawGain, 2000)
       XCTAssertEqual(result.holdings["TEST"]?.quantity, 100)
-      XCTAssertEqual(result.holdings["TEST"]?.costBasis, 1000)
+      XCTAssertEqual(result.holdings["TEST"]?.costBasis, 1050)
     }
   }
 
@@ -371,14 +371,14 @@ final class CalculatorTests: XCTestCase {
     }
   }
 
-  func testFinalMatchedDestinationReceivesRepeatingAllocationResidual() throws {
+  func testFinalMatchedDestinationReceivesRepeatingCapitalReturnResidual() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 0.0003 500000 0
     SELL 01/06/2020 TEST 0.0001 2000000 0
     SELL 02/06/2020 TEST 0.0001 2000000 0
     SELL 03/06/2020 TEST 0.0001 2000000 0
     BUY 10/06/2020 TEST 0.0003 500000 0
-    DIVIDEND 15/06/2020 TEST 0.0002 100
+    CAPRETURN 15/06/2020 TEST 0.0002 100
     """)
 
     let result = try CGTEngine.calculate(inputData: input)
@@ -388,11 +388,11 @@ final class CalculatorTests: XCTestCase {
       .compactMap { $0.bedAndBreakfastMatches.first?.eventAdjustment }
 
     XCTAssertEqual(adjustments, try [
-      XCTUnwrap(Decimal.parse("33.3333333333")),
-      XCTUnwrap(Decimal.parse("33.3333333333")),
-      XCTUnwrap(Decimal.parse("33.3333333334"))
+      XCTUnwrap(Decimal.parse("-33.3333333333")),
+      XCTUnwrap(Decimal.parse("-33.3333333333")),
+      XCTUnwrap(Decimal.parse("-33.3333333334"))
     ])
-    XCTAssertEqual(adjustments.reduce(Decimal(0), +), 100)
+    XCTAssertEqual(adjustments.reduce(Decimal(0), +), -100)
     XCTAssertEqual(result.holdings["TEST"]?.costBasis, 150)
   }
 
@@ -414,7 +414,7 @@ final class CalculatorTests: XCTestCase {
     XCTAssertEqual(result.holdings["TEST"]?.costBasis, 240)
   }
 
-  func testRepeatingOneThirdDividendUsesExactMonetaryAllocation() throws {
+  func testDividendValueStaysInPoolWithPartlyMatchedRebuy() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 0.0003 1000000 0
     SELL 01/06/2020 TEST 0.0001 2000000 0
@@ -425,11 +425,10 @@ final class CalculatorTests: XCTestCase {
     let result = try CGTEngine.calculate(inputData: input)
     let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
 
-    XCTAssertEqual(disposal.bedAndBreakfastMatches.first?.eventAdjustment, 30)
-    XCTAssertEqual(disposal.rawAllowableCosts, 130)
-    XCTAssertEqual(disposal.rawGain, 70)
-    XCTAssertEqual(disposal.gain, 70)
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 360)
+    XCTAssertEqual(disposal.bedAndBreakfastMatches.first?.eventAdjustment, 0)
+    XCTAssertEqual(disposal.rawAllowableCosts, 100)
+    XCTAssertEqual(disposal.rawGain, 100)
+    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 390)
   }
 
   func testAllocationPrecisionPreservesGenuineValuesAroundWholePoundBoundary() throws {
@@ -455,7 +454,7 @@ final class CalculatorTests: XCTestCase {
     XCTAssertEqual(above.gain, 130)
   }
 
-  func testToleratedEventAmountIsAllocatedProportionatelyAcrossTaxYears() throws {
+  func testToleratedDividendAmountStaysInPoolWithMatchesAcrossTaxYears() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2024 TEST 0.0002 500000 0
     SELL 20/03/2025 TEST 0.0001 2000000 0
@@ -470,17 +469,15 @@ final class CalculatorTests: XCTestCase {
       .sorted { $0.sellTransaction.date < $1.sellTransaction.date }
 
     XCTAssertEqual(disposals.count, 2)
-    XCTAssertEqual(disposals[0].bedAndBreakfastMatches.first?.eventAdjustment, 50)
-    XCTAssertEqual(disposals[0].rawGain, 100)
-    XCTAssertEqual(disposals[0].gain, 100)
-    XCTAssertEqual(disposals[1].bedAndBreakfastMatches.first?.eventAdjustment, 50)
-    XCTAssertEqual(disposals[1].rawGain, 100)
-    XCTAssertEqual(disposals[1].gain, 100)
+    XCTAssertEqual(disposals[0].bedAndBreakfastMatches.first?.eventAdjustment, 0)
+    XCTAssertEqual(disposals[0].rawGain, 150)
+    XCTAssertEqual(disposals[1].bedAndBreakfastMatches.first?.eventAdjustment, 0)
+    XCTAssertEqual(disposals[1].rawGain, 150)
     XCTAssertEqual(result.holdings["TEST"]?.quantity, Decimal.parse("0.0002"))
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 100)
+    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 200)
   }
 
-  func testToleratedTinyDividendAmountCannotAllocateMoreThanEventValue() throws {
+  func testToleratedTinyDividendAmountStillCreditsFullValueToPool() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 0.0001 1000000 0
     SELL 01/06/2020 TEST 0.0001 2000000 0
@@ -491,10 +488,10 @@ final class CalculatorTests: XCTestCase {
     let result = try CGTEngine.calculate(inputData: input)
     let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
 
-    XCTAssertEqual(disposal.rawGain, 0)
-    XCTAssertEqual(disposal.bedAndBreakfastMatches.first?.eventAdjustment, 100)
+    XCTAssertEqual(disposal.rawGain, 100)
+    XCTAssertEqual(disposal.bedAndBreakfastMatches.first?.eventAdjustment, 0)
     XCTAssertEqual(result.holdings["TEST"]?.quantity, Decimal.parse("0.0001"))
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 100)
+    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 200)
   }
 
   func testRelativeToleranceAboveEligibleQuantityConservesDividendValue() throws {
@@ -510,7 +507,8 @@ final class CalculatorTests: XCTestCase {
     let allocated = try XCTUnwrap(disposal.bedAndBreakfastMatches.first?.eventAdjustment)
     let poolIncrease = try XCTUnwrap(result.holdings["TEST"]?.costBasis) - 100000
 
-    XCTAssertEqual(allocated + poolIncrease, 100, accuracy: 0.0000001)
+    XCTAssertEqual(allocated, 0)
+    XCTAssertEqual(poolIncrease, 100)
   }
 
   func testRelativeToleranceBelowEligibleQuantityConservesCapitalReturnValue() throws {
@@ -529,7 +527,7 @@ final class CalculatorTests: XCTestCase {
     XCTAssertEqual(allocatedReduction + poolReduction, 100, accuracy: 0.0000001)
   }
 
-  func testMultipleMatchesCannotCollectMoreThanLogicalEventValue() throws {
+  func testMultipleMatchesCannotCollectAnyDividendValue() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 0.0002 500000 0
     SELL 01/06/2020 TEST 0.0001 2000000 0
@@ -544,8 +542,8 @@ final class CalculatorTests: XCTestCase {
       .flatMap(\.bedAndBreakfastMatches)
       .reduce(Decimal(0)) { $0 + $1.eventAdjustment }
 
-    XCTAssertEqual(allocated, 100)
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 100)
+    XCTAssertEqual(allocated, 0)
+    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 200)
   }
 
   func testRejectsCapitalReturnExceedingRemainingAllowableCost() throws {
@@ -673,10 +671,10 @@ final class CalculatorTests: XCTestCase {
     let splitDisposal = try XCTUnwrap(splitResult.taxYearSummaries.first?.disposals.first)
     let aggregatedDisposal = try XCTUnwrap(aggregatedResult.taxYearSummaries.first?.disposals.first)
 
-    XCTAssertEqual(splitDisposal.rawGain, 990)
+    XCTAssertEqual(splitDisposal.rawGain, 1000)
     XCTAssertEqual(splitDisposal.rawGain, aggregatedDisposal.rawGain)
-    XCTAssertEqual(splitDisposal.bedAndBreakfastMatches.first?.eventAdjustment, 10)
-    XCTAssertEqual(splitResult.holdings["TEST"]?.costBasis, 1000)
+    XCTAssertEqual(splitDisposal.bedAndBreakfastMatches.first?.eventAdjustment, 0)
+    XCTAssertEqual(splitResult.holdings["TEST"]?.costBasis, 1010)
     XCTAssertEqual(splitResult.holdings["TEST"]?.costBasis, aggregatedResult.holdings["TEST"]?.costBasis)
   }
 
@@ -697,7 +695,7 @@ final class CalculatorTests: XCTestCase {
     XCTAssertEqual(result.holdings["TEST"]?.costBasis, 1000)
   }
 
-  func testDistributionValueIsConservedAcrossThirtyDayMatchAndSection104() throws {
+  func testDividendValueIsConservedInSection104AfterThirtyDayMatch() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 100 10 0
     SELL 01/06/2020 TEST 50 20 0
@@ -711,11 +709,11 @@ final class CalculatorTests: XCTestCase {
       .sorted { $0.sellTransaction.date < $1.sellTransaction.date }
 
     XCTAssertEqual(disposals.count, 2)
-    XCTAssertEqual(disposals[0].rawGain, 350)
-    XCTAssertEqual(disposals[0].bedAndBreakfastMatches.first?.eventAdjustment, 50)
-    XCTAssertEqual(disposals[1].rawGain, 725)
+    XCTAssertEqual(disposals[0].rawGain, 400)
+    XCTAssertEqual(disposals[0].bedAndBreakfastMatches.first?.eventAdjustment, 0)
+    XCTAssertEqual(disposals[1].rawGain, 700)
     XCTAssertEqual(result.holdings["TEST"]?.quantity, 50)
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 525)
+    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 550)
   }
 
   func testCapitalReturnValueIsConservedAcrossThirtyDayMatchAndSection104() throws {

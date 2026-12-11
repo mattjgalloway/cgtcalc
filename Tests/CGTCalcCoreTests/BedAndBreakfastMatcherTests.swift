@@ -2,13 +2,12 @@
 import XCTest
 
 final class BedAndBreakfastMatcherTests: XCTestCase {
-  func testTracksEventValueAllocatedToMatchedRebuy() throws {
+  func testTracksCapitalReturnAllocatedToMatchedRebuy() throws {
     let sell = TestSupport.sell("01/06/2020", "TEST", 50, 20, 0)
     let buy = TestSupport.buy("10/06/2020", "TEST", 50, 12, 0)
-    let event = TestSupport.dividend("15/06/2020", "TEST", 100, 100)
+    let event = TestSupport.capReturn("15/06/2020", "TEST", 100, 100)
     let laterSell = TestSupport.sell("20/06/2020", "TEST", 50, 25, 0)
-    var allocatedEventValues: [UUID: Decimal] = [:]
-    var allocatedEventQuantities: [UUID: Decimal] = [:]
+    var allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:]
 
     _ = try BedAndBreakfastMatcher.findMatches(
       for: sell,
@@ -16,10 +15,10 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       usedBuyQuantities: [:],
       sortedEvents: [event],
       allOutbounds: [sell, laterSell],
-      allocatedEventValues: &allocatedEventValues,
-      allocatedEventQuantities: &allocatedEventQuantities)
+      allocatedCapitalReturns: &allocatedCapitalReturns)
 
-    XCTAssertEqual(allocatedEventValues[event.id], 50)
+    XCTAssertEqual(allocatedCapitalReturns[event.id]?.attributedValue, 50)
+    XCTAssertEqual(allocatedCapitalReturns[event.id]?.matchedCostReduction, 50)
   }
 
   func testMatchesSameDayBuyFirst() throws {
@@ -85,7 +84,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     XCTAssertEqual(adjustedQuantity, 100)
   }
 
-  func testIncludesPostBuyAssetEventOffsetsInMatchedCost() throws {
+  func testOnlyEqualisationOffsetsMatchedCost() throws {
     let sell = TestSupport.sell("05/11/2019", "TEST", 20, 20, 0)
     let rebuy = TestSupport.buy("10/11/2019", "TEST", 20, 19, 2)
     let events = [
@@ -102,15 +101,15 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 
     XCTAssertEqual(matches.count, 1)
     XCTAssertEqual(quantityUsed, 20)
-    XCTAssertEqual(matches[0].eventAdjustment, 15.81, accuracy: 0.00001)
-    XCTAssertEqual(matches[0].cost, 397.81, accuracy: 0.00001)
+    XCTAssertEqual(matches[0].eventAdjustment, -95.12, accuracy: 0.00001)
+    XCTAssertEqual(matches[0].cost, 286.88, accuracy: 0.00001)
   }
 
   func testUsesEventAmountWhenAllocatingPostBuyEventOffset() throws {
     let sell = TestSupport.sell("05/11/2019", "TEST", 20, 20, 0)
     let rebuy = TestSupport.buy("10/11/2019", "TEST", 20, 19, 2)
     let events = [
-      TestSupport.dividend("30/11/2019", "TEST", 40, 100)
+      TestSupport.capReturn("30/11/2019", "TEST", 40, 100)
     ]
 
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
@@ -122,15 +121,15 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 
     XCTAssertEqual(quantityUsed, 20)
     XCTAssertEqual(matches.count, 1)
-    XCTAssertEqual(matches[0].eventAdjustment, 50, accuracy: 0.00001)
-    XCTAssertEqual(matches[0].cost, 432, accuracy: 0.00001)
+    XCTAssertEqual(matches[0].eventAdjustment, -50, accuracy: 0.00001)
+    XCTAssertEqual(matches[0].cost, 332, accuracy: 0.00001)
   }
 
-  func testEventAdjustmentScalesMatchedQuantityAcrossSplitBeforeDividend() throws {
+  func testEventAdjustmentScalesMatchedQuantityAcrossSplitBeforeCapitalReturn() throws {
     let buy = TestSupport.buy("10/06/2020", "TEST", 100, 10, 0)
     let events: [AssetEvent] = try [
       AssetEvent(type: .split, date: TestSupport.date("20/06/2020"), asset: "TEST", multiplier: 2),
-      TestSupport.dividend("30/06/2020", "TEST", 200, 100)
+      TestSupport.capReturn("30/06/2020", "TEST", 200, 100)
     ]
 
     let adjustment = try BedAndBreakfastMatcher.eventAdjustment(
@@ -139,14 +138,14 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       sortedEvents: events,
       matchedBuyQuantity: 100)
 
-    XCTAssertEqual(adjustment, 100, accuracy: 0.00001)
+    XCTAssertEqual(adjustment, -100, accuracy: 0.00001)
   }
 
-  func testEventAdjustmentScalesMatchedQuantityAcrossUnsplitBeforeDividend() throws {
+  func testEventAdjustmentScalesMatchedQuantityAcrossUnsplitBeforeCapitalReturn() throws {
     let buy = TestSupport.buy("10/06/2020", "TEST", 100, 10, 0)
     let events: [AssetEvent] = try [
       AssetEvent(type: .unsplit, date: TestSupport.date("20/06/2020"), asset: "TEST", multiplier: 2),
-      TestSupport.dividend("30/06/2020", "TEST", 50, 100)
+      TestSupport.capReturn("30/06/2020", "TEST", 50, 100)
     ]
 
     let adjustment = try BedAndBreakfastMatcher.eventAdjustment(
@@ -155,7 +154,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       sortedEvents: events,
       matchedBuyQuantity: 50)
 
-    XCTAssertEqual(adjustment, 50, accuracy: 0.00001)
+    XCTAssertEqual(adjustment, -50, accuracy: 0.00001)
   }
 
   func testAllowsPartialReuseOfSingleRebuyAcrossMultipleEarlierSells() throws {
@@ -287,7 +286,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let buy = TestSupport.buy("01/06/2019", "TEST", 100, 10, 0)
     let endDate = TestSupport.date("15/06/2019")
     let events = [
-      TestSupport.dividend("10/06/2019", "TEST", 100, 20),
+      TestSupport.capReturn("10/06/2019", "TEST", 100, 20),
       TestSupport.capReturn("20/06/2019", "TEST", 100, 10)
     ]
 
@@ -297,7 +296,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       sortedEvents: events,
       matchedBuyQuantity: 100)
 
-    XCTAssertEqual(adjustment, 20, accuracy: 0.00001)
+    XCTAssertEqual(adjustment, -20, accuracy: 0.00001)
   }
 
   func testSameDayBuyOrderingUsesTimestampBeforeSourceOrder() throws {

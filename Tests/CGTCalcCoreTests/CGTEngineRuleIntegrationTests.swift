@@ -402,4 +402,59 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     XCTAssertEqual(holding.quantity, 50, accuracy: 0.00001)
     XCTAssertEqual(holding.costBasis, 600, accuracy: 0.00001)
   }
+
+  /// https://github.com/mattjgalloway/cgtcalc/issues/38
+  func testIssue38ERIOnRebuyDoesNotReduceEarlierTaxYearGain() throws {
+    let input = try InputParser.parse(content: """
+    BUY 12/02/2023 EQGB 150 210.45 5
+    BUY 18/03/2023 EQGB 100 247.8 5
+    SELL 04/04/2024 EQGB 120 305.6 5
+    BUY 20/04/2024 EQGB 50 299.2 5
+    SELL 15/03/2025 EQGB 80 318.4 5
+    BUY 15/01/2026 EQGB 80 318.4 5
+    DIVIDEND 30/09/2023 EQGB 250 272.6
+    DIVIDEND 30/09/2024 EQGB 180 270.27
+    """)
+
+    let result = try CGTEngine.calculate(inputData: input)
+    let disposals = result.taxYearSummaries.flatMap(\.disposals)
+    let aprilSale = try XCTUnwrap(disposals.first)
+    let marchSale = try XCTUnwrap(disposals.last)
+    let rebuy = try XCTUnwrap(aprilSale.bedAndBreakfastMatches.first)
+
+    XCTAssertEqual(disposals.count, 2)
+    XCTAssertEqual(rebuy.quantity, 50)
+    XCTAssertEqual(rebuy.cost, 14965)
+    XCTAssertEqual(rebuy.eventAdjustment, 0)
+    XCTAssertEqual(aprilSale.rawGain, Decimal.parse("5845.572"))
+    XCTAssertEqual(aprilSale.gain, 5845)
+    XCTAssertEqual(marchSale.rawGain, Decimal.parse("7225.248"))
+    XCTAssertEqual(marchSale.gain, 7225)
+  }
+
+  /// Also cover the entitlement date falling between the sale and buyback in issue #38.
+  func testIssue38ERIBetweenSaleAndRebuyUsesUnitsActuallyHeld() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/04/2024 FUND 100 10 0
+    SELL 20/09/2024 FUND 40 15 0
+    DIVIDEND 30/09/2024 FUND 60 60
+    BUY 05/10/2024 FUND 40 14 0
+    SELL 01/03/2025 FUND 20 15 0
+    """)
+
+    let result = try CGTEngine.calculate(inputData: input)
+    let disposals = result.taxYearSummaries.flatMap(\.disposals)
+    let septemberSale = try XCTUnwrap(disposals.first)
+    let marchSale = try XCTUnwrap(disposals.last)
+    let rebuy = try XCTUnwrap(septemberSale.bedAndBreakfastMatches.first)
+    let laterPoolMatch = try XCTUnwrap(marchSale.section104Matches.first)
+
+    XCTAssertEqual(disposals.count, 2)
+    XCTAssertEqual(rebuy.quantity, 40)
+    XCTAssertEqual(rebuy.eventAdjustment, 0)
+    XCTAssertEqual(septemberSale.rawGain, 40)
+    XCTAssertEqual(laterPoolMatch.poolQuantity, 100)
+    XCTAssertEqual(laterPoolMatch.poolCost, 1060)
+    XCTAssertEqual(marchSale.rawGain, 88)
+  }
 }

@@ -198,6 +198,7 @@ Important semantics:
 
 - `DIVIDEND` means an accumulation distribution. It does not mean an ordinary cash dividend.
 - `CAPRETURN` and `DIVIDEND` should be dated using the effective / entitlement date for the holding, not merely the later cash reporting date.
+- `DIVIDEND` adds allowable cost to the Section 104 pool on its effective date. Same-day and 30-day matches use the acquisition cost, including any applicable `CAPRETURN` adjustment.
 - `CAPRETURN` supports fund equalisation cost reductions, not general company capital distributions. A return exceeding the remaining allowable cost attributable to its units is rejected rather than treated as a part disposal.
 - Same-day rows for one asset/date/type form one logical event: both their amounts and values are summed before validation and cost-basis apportionment.
 - When both event types occur for one asset/date, `DIVIDEND` is applied before `CAPRETURN` cost-floor validation regardless of input row order.
@@ -222,7 +223,7 @@ Date the row using the holding entitlement / effective date for CGT cost basis (
 
 Why this matters:
 
-- in this tool, `DIVIDEND` increases allowable cost to prevent double taxation in CGT calculations
+- the total ERI for units held at period end increases the pooled cost available to later Section 104 matches
 - event-date holding validation uses the row date, so incorrect dating can fail validation or misallocate the adjustment
 
 Important: income-tax reporting of ERI (for example SA106 timing) is separate and follows HMRC offshore-fund rules; this section is only about the CGT cost-basis treatment in this calculator.

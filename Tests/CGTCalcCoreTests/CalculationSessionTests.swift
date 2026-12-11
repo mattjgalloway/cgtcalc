@@ -21,24 +21,24 @@ final class CalculationSessionTests: XCTestCase {
     XCTAssertEqual(output.holdings["BBB"]?.costBasis, 250)
   }
 
-  func testOwnsMatchedEventAllocationAndFinalHoldingTransition() throws {
+  func testLaterDividendUpdatesFinalHoldingAfterMatchedDisposal() throws {
     var session = CalculationSession(
       transactions: [
         TestSupport.buy("01/01/2020", "TEST", 100, 10, 0),
         TestSupport.sell("01/06/2020", "TEST", 50, 20, 0),
         TestSupport.buy("10/06/2020", "TEST", 50, 12, 0)
       ],
-      calculationEvents: [TestSupport.dividend("30/06/2020", "TEST", 50, 100)])
+      calculationEvents: [TestSupport.dividend("30/06/2020", "TEST", 100, 100)])
 
     let output = try session.run()
     let disposal = try XCTUnwrap(output.disposals.first)
     let match = try XCTUnwrap(disposal.bedAndBreakfastMatches.first)
 
-    XCTAssertEqual(match.cost, 700)
-    XCTAssertEqual(match.eventAdjustment, 100)
-    XCTAssertEqual(disposal.rawGain, 300)
+    XCTAssertEqual(match.cost, 600)
+    XCTAssertEqual(match.eventAdjustment, 0)
+    XCTAssertEqual(disposal.rawGain, 400)
     XCTAssertEqual(output.holdings["TEST"]?.quantity, 100)
-    XCTAssertEqual(output.holdings["TEST"]?.costBasis, 1000)
+    XCTAssertEqual(output.holdings["TEST"]?.costBasis, 1100)
   }
 
   func testProducesSpouseTransferAndUpdatesSameAssetLedgerTogether() throws {

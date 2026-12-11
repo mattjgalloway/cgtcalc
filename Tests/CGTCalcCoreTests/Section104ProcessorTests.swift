@@ -2,6 +2,15 @@
 import XCTest
 
 final class Section104ProcessorTests: XCTestCase {
+  func testDividendDoesNotCreateCostBasisInEmptyPool() throws {
+    let dividend = TestSupport.dividend("01/03/2020", "TEST", 100, 100)
+
+    let holding = try Section104Processor.applyAssetEvent(dividend, to: Section104Holding())
+
+    XCTAssertEqual(holding.quantity, 0)
+    XCTAssertEqual(holding.costBasis, 0)
+  }
+
   private let tolerance = QuantityMaths.arithmeticDustTolerance
 
   func testSellingEntireRepeatingAveragePoolConsumesExactCost() throws {
