@@ -9,7 +9,8 @@ enum BedAndBreakfastMatcher {
     schedule: AssetSchedule,
     usedBuyQuantities: [UUID: Decimal],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
-    unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws -> ([BedAndBreakfastMatch], Decimal)
+    unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws
+    -> (matches: [BedAndBreakfastMatch], saleUnits: Decimal)
   {
     var matches: [BedAndBreakfastMatch] = []
     var matched: Decimal = 0

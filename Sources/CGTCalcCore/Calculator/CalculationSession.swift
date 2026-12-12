@@ -143,25 +143,25 @@ struct CalculationSession {
       price: 0,
       expenses: 0)
 
-    let (bnbMatches, bnbQuantityUsed) = try BedAndBreakfastMatcher.findMatches(
+    let identification = try BedAndBreakfastMatcher.findMatches(
       for: groupedOutbound,
       schedule: schedule,
       usedBuyQuantities: ledger.usedBuyQuantities,
       allocatedCapitalReturns: &ledger.allocatedCapitalReturns,
       unavailableAtClose: self.distributions.unavailableAtClose)
 
-    for match in bnbMatches {
+    for match in identification.matches {
       ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity
     }
 
     try self.replay(schedule, through: outboundDate, ledger: &ledger)
     let processedHolding = ledger.holding
-    let section104QuantityNeeded = groupedQuantity - bnbQuantityUsed
+    let section104QuantityNeeded = groupedQuantity - identification.saleUnits
     let section104Matches = section104QuantityNeeded > 0
       ? Section104Processor.makeMatches(quantityNeeded: section104QuantityNeeded, holding: processedHolding)
       : []
 
-    let matchedQuantity = bnbQuantityUsed + section104Matches.reduce(0) { $0 + $1.quantity }
+    let matchedQuantity = identification.saleUnits + section104Matches.reduce(0) { $0 + $1.quantity }
     guard QuantityMaths.isReconciledMatch(requested: groupedQuantity, matched: matchedQuantity) else {
       if let laterDate = self.firstLaterAcquisitionDate(
         outboundDate: outboundDate,
@@ -183,7 +183,7 @@ struct CalculationSession {
 
     let allocationByOutbound = self.allocateMatchBreakdown(
       outbounds: outboundGroup,
-      bnbMatches: bnbMatches,
+      bnbMatches: identification.matches,
       section104Matches: section104Matches)
     ledger.holding = Section104Processor.applyMatches(section104Matches, to: processedHolding)
     return OutboundGroupProcessResult(

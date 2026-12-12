@@ -109,4 +109,18 @@ final class ReportDocumentTests: XCTestCase {
 
     XCTAssertEqual(entry.acquisitionMatches.map(\.quantity), [fractionalQuantity])
   }
+
+  func testSmallPartialPoolUsesItsActualAverageWithoutAbsoluteDustRounding() throws {
+    let data = try InputParser.parse(content: """
+    SPOUSEIN 01/01/2020 A 0.00000000000000000000000000002 TOTALCOST 10
+    SELL 01/02/2020 A 0.00000000000000000000000000001 0 0
+    """)
+    let result = try CGTEngine.calculate(inputData: data)
+    let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+    let pool = try XCTUnwrap(DisposalReportEntry(disposal: sale).section104)
+    XCTAssertEqual(pool.poolQuantity, 2 * pool.matchedQuantity)
+    XCTAssertEqual(pool.matchedQuantity * pool.averageCost, 5)
+    XCTAssertEqual(sale.rawGain, -5)
+    XCTAssertEqual(result.holdings["A"]?.costBasis, 5)
+  }
 }

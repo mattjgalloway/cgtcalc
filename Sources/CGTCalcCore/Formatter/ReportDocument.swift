@@ -150,15 +150,17 @@ struct DisposalReportEntry {
       let acquisitionQuantity = disposal.bedAndBreakfastMatches.reduce(Decimal(0)) { $0 + $1.quantity }
       let rawMatchedQuantity = disposal.section104Matches.reduce(Decimal(0)) { $0 + $1.quantity }
       let expectedMatchedQuantity = disposal.sellTransaction.quantity - acquisitionQuantity
-      let poolQuantity = QuantityMaths.isArithmeticDust(firstMatch.poolQuantity - expectedMatchedQuantity)
-        ? expectedMatchedQuantity
-        : firstMatch.poolQuantity
+      // The engine has already reconciled full exits, including rounded consolidations.
+      // A partial draw always uses the actual pool denominator, however small the holding.
+      let poolQuantity = firstMatch.poolQuantity
       let averageCost = poolQuantity > 0 ? firstMatch.poolCost / poolQuantity : 0
       self.section104 = Section104Component(
         poolQuantity: poolQuantity,
         poolCost: firstMatch.poolCost,
         averageCost: averageCost,
-        matchedQuantity: QuantityMaths.isArithmeticDust(rawMatchedQuantity - expectedMatchedQuantity)
+        matchedQuantity: QuantityMaths.isReconciledMatch(
+          requested: expectedMatchedQuantity,
+          matched: rawMatchedQuantity)
           ? expectedMatchedQuantity
           : rawMatchedQuantity,
         matchedCost: disposal.section104Matches.reduce(0) { $0 + $1.cost })
