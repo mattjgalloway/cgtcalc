@@ -154,7 +154,7 @@ enum CalculationTimeline {
     transaction.type.isAcquisition ? 0 : 5
   }
 
-  private static func dayKeySortsBefore(_ lhs: DayKey, _ rhs: DayKey) -> Bool {
+  static func dayKeySortsBefore(_ lhs: DayKey, _ rhs: DayKey) -> Bool {
     if lhs.day != rhs.day { return lhs.day < rhs.day }
     return lhs.asset < rhs.asset
   }

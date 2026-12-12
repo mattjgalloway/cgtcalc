@@ -3,7 +3,7 @@ import XCTest
 
 final class CalculationSessionTests: XCTestCase {
   func testKeepsAssetLedgersIsolated() throws {
-    var session = CalculationSession(
+    var session = try CalculationSession(
       transactions: [
         TestSupport.buy("01/01/2020", "AAA", 100, 10, 0),
         TestSupport.sell("01/06/2020", "AAA", 40, 20, 0),
@@ -22,7 +22,7 @@ final class CalculationSessionTests: XCTestCase {
   }
 
   func testLaterDividendUpdatesFinalHoldingAfterMatchedDisposal() throws {
-    var session = CalculationSession(
+    var session = try CalculationSession(
       transactions: [
         TestSupport.buy("01/01/2020", "TEST", 100, 10, 0),
         TestSupport.sell("01/06/2020", "TEST", 50, 20, 0),
@@ -42,7 +42,7 @@ final class CalculationSessionTests: XCTestCase {
   }
 
   func testProducesSpouseTransferAndUpdatesSameAssetLedgerTogether() throws {
-    var session = CalculationSession(
+    var session = try CalculationSession(
       transactions: [
         TestSupport.buy("01/01/2020", "TEST", 100, 10, 0),
         TestSupport.spouseOut("01/06/2020", "TEST", 40)

@@ -19,12 +19,14 @@ struct CalculationSession {
   private let spouseOutsByAsset: [String: [Transaction]]
   private let outboundsByAsset: [String: [Transaction]]
   private let eventsByAsset: [String: [AssetEvent]]
+  private let distributions: DistributionPlan
   private let allOutbounds: [Transaction]
   private var ledgers: [String: AssetLedger] = [:]
   private var disposals: [Disposal] = []
   private var spouseTransfersOut: [SpouseTransferOut] = []
 
-  init(transactions: [Transaction], calculationEvents: [AssetEvent]) {
+  init(transactions: [Transaction], calculationEvents: [AssetEvent]) throws {
+    self.distributions = try AssetEventValidator.plan(transactions: transactions, assetEvents: calculationEvents)
     let sortedTransactions = transactions.sorted(by: CalculationTimeline.transactionSortsBefore)
     let buys = sortedTransactions.filter(\.type.isAcquisition)
     let sells = SameDayDisposalMerger.merge(sortedTransactions.filter(\.type.isTaxableDisposal))
@@ -36,7 +38,7 @@ struct CalculationSession {
     self.spouseOutsByAsset = Dictionary(grouping: spouseOuts, by: \.asset)
     self.outboundsByAsset = Dictionary(grouping: outbounds, by: \.asset)
     self.eventsByAsset = Dictionary(
-      grouping: calculationEvents.sorted(by: CalculationTimeline.assetEventSortsBefore),
+      grouping: self.distributions.events,
       by: \.asset)
     self.allOutbounds = outbounds
   }
@@ -62,7 +64,7 @@ struct CalculationSession {
         actions,
         into: ledger.holding,
         usedBuyQuantities: ledger.usedBuyQuantities,
-        allocatedCapitalReturns: ledger.allocatedCapitalReturns)
+        allocatedCapitalReturns: ledger.allocatedCapitalReturns, groupIICost: self.distributions.groupIICost)
       self.ledgers[asset] = ledger
       finalHoldings[asset] = ledger.holding
     }
@@ -152,7 +154,8 @@ struct CalculationSession {
       usedBuyQuantities: ledger.usedBuyQuantities,
       sortedEvents: assetEvents,
       allOutbounds: assetOutbounds,
-      allocatedCapitalReturns: &ledger.allocatedCapitalReturns)
+      allocatedCapitalReturns: &ledger.allocatedCapitalReturns,
+      unavailableAtClose: self.distributions.unavailableAtClose)
 
     for match in bnbMatches {
       ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity
@@ -167,7 +170,7 @@ struct CalculationSession {
       actions,
       into: ledger.holding,
       usedBuyQuantities: ledger.usedBuyQuantities,
-      allocatedCapitalReturns: ledger.allocatedCapitalReturns)
+      allocatedCapitalReturns: ledger.allocatedCapitalReturns, groupIICost: self.distributions.groupIICost)
     let section104QuantityNeeded = groupedQuantity - bnbQuantityUsed
     let section104Matches = section104QuantityNeeded > 0
       ? Section104Processor.makeMatches(quantityNeeded: section104QuantityNeeded, holding: processedHolding)
@@ -199,10 +202,7 @@ struct CalculationSession {
       section104Matches: section104Matches)
     let poolAdjustedHolding = Section104Processor.applyMatches(section104Matches, to: processedHolding)
     return OutboundGroupProcessResult(
-      updatedHolding: Section104Processor.applyOutboundToGroupII(
-        quantity: groupedQuantity,
-        holdingQuantity: processedHolding.quantity,
-        to: poolAdjustedHolding),
+      updatedHolding: poolAdjustedHolding,
       allocationByOutbound: allocationByOutbound)
   }
 

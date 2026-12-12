@@ -48,7 +48,8 @@ enum Section104Processor {
     _ actions: [Action],
     into holding: Section104Holding,
     usedBuyQuantities: [UUID: Decimal],
-    allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:]) throws -> Section104Holding
+    allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:],
+    groupIICost: [UUID: Decimal] = [:]) throws -> Section104Holding
   {
     var updatedHolding = holding
 
@@ -79,21 +80,11 @@ enum Section104Processor {
         updatedHolding.pricingBasis = nil
         updatedHolding.pool.append(match)
       }
-      if let first = buys.first, day.remaining > 0 {
-        updatedHolding.groupIIEntries.append(GroupIICostEntry(
-          date: first.date,
-          quantity: day.remaining,
-          cost: day.pricing.share(from: day.used, to: day.pricing.quantity)))
-      }
       for case .event(let event) in actionsOnDate {
         updatedHolding = try self.applyAssetEvent(
           event,
           to: updatedHolding,
-          matchedCapitalReturn: allocatedCapitalReturns[event.id])
-      }
-
-      if actionsOnDate.contains(where: \.isDistributionEvent) {
-        updatedHolding.groupIIEntries = []
+          matchedCapitalReturn: allocatedCapitalReturns[event.id], groupIICost: groupIICost[event.id])
       }
     }
 
@@ -178,20 +169,6 @@ enum Section104Processor {
     return updatedHolding
   }
 
-  /// Removes physically outbound units from Group II provenance without changing the legal Section 104 pool.
-  static func applyOutboundToGroupII(
-    quantity: Decimal,
-    holdingQuantity: Decimal,
-    to holding: Section104Holding) -> Section104Holding
-  {
-    var updatedHolding = holding
-    updatedHolding.groupIIEntries = self.depletingGroupIIEntries(
-      holding.groupIIEntries,
-      holdingQuantity: holdingQuantity,
-      disposedQuantity: quantity)
-    return updatedHolding
-  }
-
   /// Applies a single asset event to a Section 104 holding.
   /// - Parameters:
   ///   - event: The event to apply.
@@ -201,7 +178,8 @@ enum Section104Processor {
   static func applyAssetEvent(
     _ event: AssetEvent,
     to holding: Section104Holding,
-    matchedCapitalReturn: BedAndBreakfastMatcher.CapitalReturnAllocation? = nil) throws -> Section104Holding
+    matchedCapitalReturn: BedAndBreakfastMatcher.CapitalReturnAllocation? = nil,
+    groupIICost: Decimal? = nil) throws -> Section104Holding
   {
     switch event.kind {
     case .split, .unsplit, .restruct:
@@ -210,7 +188,7 @@ enum Section104Processor {
       var adjustedHolding = holding
       let matchedReturn = matchedCapitalReturn ?? BedAndBreakfastMatcher.CapitalReturnAllocation()
       let residualValue = max(0, value - matchedReturn.attributedValue)
-      let availableCost = holding.groupIIEntries.reduce(Decimal(0)) { $0 + $1.cost }
+      let availableCost = max(0, (groupIICost ?? holding.costBasis) - matchedReturn.attributableCost)
       try CapitalReturnValidator.validate(
         asset: event.asset,
         date: event.date,
@@ -224,21 +202,12 @@ enum Section104Processor {
       // Only the documented monetary tolerance can reach this floor.
       if poolReduction > 0 { adjustedHolding.pricingBasis = nil }
       adjustedHolding.costBasis = max(0, holding.costBasis - poolReduction)
-      adjustedHolding.groupIIEntries = self.applyingGroupIIAdjustment(-residualValue, to: holding.groupIIEntries)
       return adjustedHolding
-    case .dividend(let amount, let value):
+    case .dividend(_, let value):
       guard holding.quantity > 0 else { return holding }
       var adjustedHolding = holding
       if value > 0 { adjustedHolding.pricingBasis = nil }
       adjustedHolding.costBasis += value
-      let groupIIQuantity = holding.groupIIEntries.reduce(Decimal(0)) { $0 + $1.quantity }
-      let groupIIAdjustment = EventAllocationMath.proportionalValue(
-        eventValue: value,
-        destinationQuantity: groupIIQuantity,
-        eligibleQuantity: amount)
-      adjustedHolding.groupIIEntries = self.applyingGroupIIAdjustment(
-        groupIIAdjustment,
-        to: holding.groupIIEntries)
       return adjustedHolding
     }
   }
@@ -260,7 +229,6 @@ enum Section104Processor {
       if let basis = adjustedHolding.pricingBasis {
         adjustedHolding.pricingBasis = CostAllocation(cost: basis.cost, quantity: ratio.forward(basis.quantity))
       }
-      self.rescaleGroupIIEntries(&adjustedHolding.groupIIEntries, by: ratio)
       for i in adjustedHolding.pool.indices {
         let match = adjustedHolding.pool[i]
         adjustedHolding.pool[i] = Section104Match(
@@ -288,11 +256,6 @@ enum Section104Processor {
       case .event(let event):
         event.date
       }
-    }
-
-    var isDistributionEvent: Bool {
-      guard case .event(let event) = self else { return false }
-      return event.distributionType != nil
     }
 
     var id: UUID {
@@ -356,57 +319,6 @@ enum Section104Processor {
         date: poolMatch.date,
         poolQuantity: poolMatch.poolQuantity,
         poolCost: poolMatch.poolCost)
-    }
-  }
-
-  private static func depletingGroupIIEntries(
-    _ entries: [GroupIICostEntry],
-    holdingQuantity: Decimal,
-    disposedQuantity: Decimal) -> [GroupIICostEntry]
-  {
-    let groupIIQuantity = entries.reduce(Decimal(0)) { $0 + $1.quantity }
-    var remainingToDeplete = max(0, disposedQuantity - max(0, holdingQuantity - groupIIQuantity))
-    var updatedEntries = entries.sorted { $0.date < $1.date }
-
-    for index in updatedEntries.indices where remainingToDeplete > 0 {
-      let quantityUsed = min(remainingToDeplete, updatedEntries[index].quantity)
-      let costUsed = updatedEntries[index].quantity > 0
-        ? updatedEntries[index].cost * quantityUsed / updatedEntries[index].quantity
-        : 0
-      updatedEntries[index].quantity -= quantityUsed
-      updatedEntries[index].cost -= costUsed
-      remainingToDeplete -= quantityUsed
-    }
-    return updatedEntries.filter { $0.quantity > 0 }
-  }
-
-  private static func applyingGroupIIAdjustment(
-    _ adjustment: Decimal,
-    to entries: [GroupIICostEntry]) -> [GroupIICostEntry]
-  {
-    let totalQuantity = entries.reduce(Decimal(0)) { $0 + $1.quantity }
-    guard totalQuantity > 0 else { return entries }
-    var remainingAdjustment = adjustment
-    var adjustedEntries = entries
-    for index in adjustedEntries.indices {
-      let entryAdjustment = index == adjustedEntries.index(before: adjustedEntries.endIndex)
-        ? remainingAdjustment
-        : EventAllocationMath.proportionalValue(
-          eventValue: abs(adjustment),
-          destinationQuantity: adjustedEntries[index].quantity,
-          eligibleQuantity: totalQuantity) * (adjustment < 0 ? -1 : 1)
-      adjustedEntries[index].cost += entryAdjustment
-      remainingAdjustment -= entryAdjustment
-    }
-    return adjustedEntries
-  }
-
-  private static func rescaleGroupIIEntries(
-    _ entries: inout [GroupIICostEntry],
-    by ratio: UnitRatio)
-  {
-    for index in entries.indices {
-      entries[index].quantity = ratio.forward(entries[index].quantity)
     }
   }
 }

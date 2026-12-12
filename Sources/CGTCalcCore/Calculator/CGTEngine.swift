@@ -70,13 +70,7 @@ public enum CGTEngine {
     // The input model defines calendar days. Normalize once for matching, validation and pool replay.
     let normalizedTransactions = try self.normalizingSourceOrder(transactions)
     let normalizedEvents = try self.normalizingSourceOrder(assetEvents)
-    let calculationEvents = try self.calculationEvents(
-      transactions: normalizedTransactions,
-      assetEvents: normalizedEvents)
-
-    var session = CalculationSession(
-      transactions: normalizedTransactions,
-      calculationEvents: calculationEvents)
+    var session = try CalculationSession(transactions: normalizedTransactions, calculationEvents: normalizedEvents)
     let sessionOutput = try session.run()
     let summaryResult = try TaxYearSummarizer.summarize(
       disposals: sessionOutput.disposals,
@@ -91,23 +85,6 @@ public enum CGTEngine {
       holdings: sessionOutput.holdings,
       spouseTransfersOut: sessionOutput.spouseTransfersOut,
       roundingMode: roundingMode)
-  }
-
-  private static func calculationEvents(
-    transactions: [Transaction],
-    assetEvents: [AssetEvent]) throws -> [AssetEvent]
-  {
-    let groupedEvents = CalculationTimeline.groupDistributions(
-      assetEvents.sorted(by: CalculationTimeline.assetEventSortsBefore))
-    let transactionsByAsset = Dictionary(grouping: transactions, by: \.asset)
-    let eventsByAsset = Dictionary(grouping: groupedEvents, by: \.asset)
-    var calculationEvents: [AssetEvent] = []
-    for asset in Set(transactionsByAsset.keys).union(eventsByAsset.keys) {
-      try calculationEvents.append(contentsOf: AssetEventValidator.normalizingGroupedDistributionAmounts(
-        transactions: transactionsByAsset[asset, default: []],
-        assetEvents: eventsByAsset[asset, default: []]))
-    }
-    return calculationEvents.sorted(by: CalculationTimeline.assetEventSortsBefore)
   }
 
   /// Reserve the whole range before assigning any missing row numbers. Int.max is reserved.

@@ -883,4 +883,42 @@ final class CalculatorTests: XCTestCase {
     XCTAssertEqual(year.disposals.map(\.rawAllowableCosts), [11, 22])
     XCTAssertEqual(year.totalGain, 27)
   }
+
+  func testInterveningSalePreservesPhysicalEqualisationCost() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 100 10 0
+    SELL 01/04/2024 A 100 20 0
+    BUY 07/04/2024 A 100 11 0
+    SELL 19/04/2024 A 10 12 0
+    CAPRETURN 01/07/2024 A 90 9
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    XCTAssertEqual(result.taxYearSummaries.flatMap(\.disposals).map(\.rawGain), [900, 20])
+    XCTAssertEqual(result.holdings["A"]?.quantity, 90)
+    XCTAssertEqual(result.holdings["A"]?.costBasis, 891)
+  }
+
+  func testSameDayUnitsAlreadySoldReceiveNoLaterReturn() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 100 10 0
+    SELL 01/01/2024 A 20 12 0
+    CAPRETURN 01/05/2024 A 80 8
+    SELL 01/06/2024 A 80 15 0
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    XCTAssertEqual(result.taxYearSummaries.flatMap(\.disposals).map(\.rawGain), [40, 408])
+  }
+
+  func testOnlySurvivingSameDayReplacementsReceiveEqualisation() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 10 9 0
+    BUY 01/03/2024 A 100 10 0
+    SELL 01/03/2024 A 20 12 0
+    RESTRUCT 03/03/2024 A 1:2
+    CAPRETURN 01/05/2024 A 180 18
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 42)
+    XCTAssertEqual(result.holdings["A"]?.costBasis, 874)
+  }
 }

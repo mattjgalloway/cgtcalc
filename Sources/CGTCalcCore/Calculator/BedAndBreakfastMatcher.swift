@@ -6,12 +6,14 @@ enum BedAndBreakfastMatcher {
   struct CapitalReturnAllocation {
     var quantity: Decimal = 0
     var attributedValue: Decimal = 0
+    var attributableCost: Decimal = 0
     var matchedCostReduction: Decimal = 0
 
     static func adding(_ lhs: Self, _ rhs: Self) -> Self {
       Self(
         quantity: lhs.quantity + rhs.quantity,
         attributedValue: lhs.attributedValue + rhs.attributedValue,
+        attributableCost: lhs.attributableCost + rhs.attributableCost,
         matchedCostReduction: lhs.matchedCostReduction + rhs.matchedCostReduction)
     }
   }
@@ -47,7 +49,8 @@ enum BedAndBreakfastMatcher {
     usedBuyQuantities: [UUID: Decimal],
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction],
-    allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation]) throws -> ([BedAndBreakfastMatch], Decimal)
+    allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
+    unavailableAtClose: [CalculationTimeline.DayKey: Decimal] = [:]) throws -> ([BedAndBreakfastMatch], Decimal)
   {
     var bnbMatches: [BedAndBreakfastMatch] = []
     var totalQuantityMatched: Decimal = 0
@@ -74,7 +77,8 @@ enum BedAndBreakfastMatcher {
         sellDate: sellDate,
         sortedEvents: sortedEvents,
         allOutbounds: allOutbounds,
-        previouslyAllocated: allocatedCapitalReturns)
+        previouslyAllocated: allocatedCapitalReturns,
+        unavailableAtClose: unavailableAtClose)
       guard groupResult.quantityMatched > 0 else { continue }
       bnbMatches.append(contentsOf: groupResult.matches)
       allocatedCapitalReturns.merge(
@@ -108,7 +112,8 @@ enum BedAndBreakfastMatcher {
         sellDate: sellDate,
         sortedEvents: sortedEvents,
         allOutbounds: allOutbounds,
-        previouslyAllocated: allocatedCapitalReturns)
+        previouslyAllocated: allocatedCapitalReturns,
+        unavailableAtClose: unavailableAtClose)
       guard groupResult.quantityMatched > 0 else { continue }
       bnbMatches.append(contentsOf: groupResult.matches)
       allocatedCapitalReturns.merge(
@@ -218,12 +223,12 @@ enum BedAndBreakfastMatcher {
           date: event.date,
           value: allocatedValue,
           availableCost: attributableCost)
-        attributableCost = max(0, attributableCost - allocatedValue)
         let matchedCostReduction = min(allocatedValue, remainingMatchedCost)
         remainingMatchedCost -= matchedCostReduction
         allocatedCapitalReturns[event.id] = CapitalReturnAllocation(
           quantity: matchedQuantityOnEventDateBasis,
           attributedValue: allocatedValue,
+          attributableCost: attributableCost,
           matchedCostReduction: matchedCostReduction)
       case .dividend(let amount, let value):
         // This uplift belongs to the pool. It still supports equalisation cost-floor validation for these units.
@@ -297,7 +302,8 @@ enum BedAndBreakfastMatcher {
     sellDate: Date,
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction],
-    previouslyAllocated: [UUID: CapitalReturnAllocation]) throws -> (
+    previouslyAllocated: [UUID: CapitalReturnAllocation],
+    unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws -> (
     matches: [BedAndBreakfastMatch],
     quantityMatched: Decimal,
     allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
@@ -316,12 +322,19 @@ enum BedAndBreakfastMatcher {
     // Validate once before attributing the reduction to individual source rows.
     let acquisitionCost = day.pricing.share(from: day.used, to: day.used + buyUnits)
     let nextOutbound = allOutbounds.filter { $0.asset == buy.asset && $0.date > buy.date }.map(\.date).min()
+    // Reserve physical depletion for the same-day match first, then earlier
+    // disposals in chronological order. Only the surviving slice can earn a return.
+    let key = CalculationTimeline.dayKey(asset: buy.asset, date: buy.date)
+    let offset = buy.date == sellDate ? 0 : reserved + day.used
+    let excluded = max(0, unavailableAtClose[key, default: 0] - offset)
+    let eligible = max(0, buyUnits - excluded)
+    let eligibleCost = CostAllocation(cost: acquisitionCost, quantity: buyUnits).through(eligible)
     let allocation = try self.eventAdjustmentAllocation(
       for: buy,
       through: nextOutbound,
       sortedEvents: sortedEvents,
-      matchedBuyQuantity: buyUnits,
-      acquisitionCost: acquisitionCost,
+      matchedBuyQuantity: eligible,
+      acquisitionCost: eligibleCost,
       previouslyAllocated: previouslyAllocated)
     let adjustments = CostAllocation(cost: allocation.adjustment, quantity: acquisitionCost)
     var unitsThrough: Decimal = 0
