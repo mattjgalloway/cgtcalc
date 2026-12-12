@@ -46,19 +46,6 @@ public struct Section104Holding {
   public var quantity: Decimal
   public var costBasis: Decimal
   public var pool: [Section104Match]
-  // A sale preserves the pool average. Keep the pre-sale ratio until another action changes it.
-  var pricingBasis: CostAllocation?
-  var hasDecimalMultiplier = false
-
-  /// Fractional legacy multipliers can approximate an exact restructure ratio.
-  /// Limit their extra tolerance to whole-unit closures and at most a trillionth of a unit.
-  func isFullDisposal(_ requested: Decimal) -> Bool {
-    if QuantityMaths.isNearFullPoolConsumption(requested: requested, available: self.quantity) { return true }
-    guard self.hasDecimalMultiplier, requested > 0, requested == requested.rounded(to: 0) else { return false }
-    let relative = Decimal(sign: .plus, exponent: -15, significand: 1)
-    let cap = Decimal(sign: .plus, exponent: -12, significand: 1)
-    return abs(self.quantity - requested) <= min(cap, requested * relative)
-  }
 
   /// Creates a Section 104 holding state.
   /// - Parameters:

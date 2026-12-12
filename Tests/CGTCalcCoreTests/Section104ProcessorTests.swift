@@ -5,7 +5,7 @@ final class Section104ProcessorTests: XCTestCase {
   func testDividendDoesNotCreateCostBasisInEmptyPool() throws {
     let dividend = TestSupport.dividend("01/03/2020", "TEST", 100, 100)
 
-    let holding = try Section104Processor.applyAssetEvent(dividend, to: Section104Holding())
+    let holding = try Section104Processor.applyAssetEvent(dividend, to: Section104Pool())
 
     XCTAssertEqual(holding.quantity, 0)
     XCTAssertEqual(holding.costBasis, 0)
@@ -20,7 +20,7 @@ final class Section104ProcessorTests: XCTestCase {
     ]
     let holding = try Section104Processor.processActions(
       Section104Processor.actions(buys: buys, events: [], after: .distantPast, through: nil),
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
     let matches = Section104Processor.makeMatches(quantityNeeded: 3, holding: holding)
@@ -79,7 +79,7 @@ final class Section104ProcessorTests: XCTestCase {
   func testMakeMatchesDoesNotMatchToleranceSizedRequestAgainstEmptyPool() {
     let matches = Section104Processor.makeMatches(
       quantityNeeded: self.tolerance,
-      holding: Section104Holding())
+      holding: Section104Pool())
 
     XCTAssertTrue(matches.isEmpty)
   }
@@ -103,7 +103,7 @@ final class Section104ProcessorTests: XCTestCase {
         events: [],
         after: .distantPast,
         through: nil),
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
     let matches = Section104Processor.makeMatches(
       quantityNeeded: 10 + self.tolerance,
@@ -170,7 +170,7 @@ final class Section104ProcessorTests: XCTestCase {
 
     XCTAssertThrowsError(try Section104Processor.processActions(
       actions,
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [:],
       allocatedCapitalReturns: [:],
       groupIICost: [:]))
@@ -178,7 +178,7 @@ final class Section104ProcessorTests: XCTestCase {
       XCTAssertEqual(error as? CapitalReturnAllocation.SettlementError, .missingEntitlement)
     }
     let plan = try AssetEventValidator.plan(transactions: [buy], assetEvents: [event])
-    let holding = try Section104Processor.processActions(actions, into: Section104Holding(), usedBuyQuantities: [:],
+    let holding = try Section104Processor.processActions(actions, into: Section104Pool(), usedBuyQuantities: [:],
                                                          allocatedCapitalReturns: [:], groupIICost: plan.groupIICost)
 
     XCTAssertEqual(holding.quantity, 100)
@@ -196,7 +196,7 @@ final class Section104ProcessorTests: XCTestCase {
 
     let holding = try Section104Processor.processActions(
       actions,
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [buy.id: 40], allocatedCapitalReturns: [:], groupIICost: [:])
 
     XCTAssertEqual(holding.quantity, 60)
@@ -213,7 +213,7 @@ final class Section104ProcessorTests: XCTestCase {
 
     let holding = try Section104Processor.processActions(
       actions,
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [buy.id: 40], allocatedCapitalReturns: [:], groupIICost: [:])
 
     XCTAssertEqual(holding.quantity, 60)
@@ -231,7 +231,7 @@ final class Section104ProcessorTests: XCTestCase {
         events: [],
         after: Date.distantPast,
         through: TestSupport.date("01/02/2019")),
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
     let matches = Section104Processor.makeMatches(quantityNeeded: 50, holding: holding)
@@ -250,7 +250,7 @@ final class Section104ProcessorTests: XCTestCase {
         events: [],
         after: Date.distantPast,
         through: TestSupport.date("01/02/2019")),
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
     let matches = Section104Processor.makeMatches(quantityNeeded: 150, holding: holding)
@@ -271,7 +271,7 @@ final class Section104ProcessorTests: XCTestCase {
         events: [],
         after: Date.distantPast,
         through: TestSupport.date("01/01/2019")),
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
     let matches = Section104Processor.makeMatches(quantityNeeded: 150, holding: holding)
@@ -293,7 +293,7 @@ final class Section104ProcessorTests: XCTestCase {
 
     let holding = try Section104Processor.processActions(
       actions,
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [buy.id: 106], allocatedCapitalReturns: [:], groupIICost: [:])
 
     XCTAssertEqual(holding.quantity, 1)
@@ -302,26 +302,20 @@ final class Section104ProcessorTests: XCTestCase {
     XCTAssertEqual(holding.pool[0].quantity, 1)
   }
 
-  private func makeHolding(quantity: Decimal, price: Decimal) throws -> Section104Holding {
+  private func makeHolding(quantity: Decimal, price: Decimal) throws -> Section104Pool {
     let buy = TestSupport.buy("01/01/2020", "TEST", quantity, price, 0)
     return try Section104Processor.processActions(
       Section104Processor.actions(buys: [buy], events: [], after: .distantPast, through: nil),
-      into: Section104Holding(),
+      into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
   }
 
   func testApplyRestructureEventsIgnoresNonRestructureEventTypes() {
-    let initialHolding = Section104Holding(
+    let initialHolding = Section104Pool(
       quantity: 100,
       costBasis: 500,
       pool: [
-        Section104Match(
-          transactionId: UUID(),
-          quantity: 100,
-          cost: 500,
-          date: TestSupport.date("01/01/2019"),
-          poolQuantity: 100,
-          poolCost: 500)
+        Section104Pool.Source(transactionId: UUID(), quantity: 100, date: TestSupport.date("01/01/2019"))
       ])
     let events = [
       TestSupport.capReturn("02/01/2019", "TEST", 100, 10),
@@ -334,21 +328,15 @@ final class Section104ProcessorTests: XCTestCase {
     XCTAssertEqual(updated.costBasis, 500)
     XCTAssertEqual(updated.pool.count, 1)
     XCTAssertEqual(updated.pool[0].quantity, 100)
-    XCTAssertEqual(updated.pool[0].poolQuantity, 100)
+    XCTAssertEqual(Section104Processor.closingHolding(updated).pool[0].poolQuantity, 100)
   }
 
   func testApplyRestructureEventsSupportsExactRatioRestruct() {
-    let initialHolding = Section104Holding(
+    let initialHolding = Section104Pool(
       quantity: 30,
       costBasis: 300,
       pool: [
-        Section104Match(
-          transactionId: UUID(),
-          quantity: 30,
-          cost: 300,
-          date: TestSupport.date("01/01/2019"),
-          poolQuantity: 30,
-          poolCost: 300)
+        Section104Pool.Source(transactionId: UUID(), quantity: 30, date: TestSupport.date("01/01/2019"))
       ])
     let restruct = AssetEvent(
       date: TestSupport.date("02/01/2019"),
@@ -361,7 +349,7 @@ final class Section104ProcessorTests: XCTestCase {
     XCTAssertEqual(updated.quantity, 70, accuracy: 0.00001)
     XCTAssertEqual(updated.costBasis, 300, accuracy: 0.00001)
     XCTAssertEqual(updated.pool[0].quantity, 70, accuracy: 0.00001)
-    XCTAssertEqual(updated.pool[0].poolQuantity, 70, accuracy: 0.00001)
+    XCTAssertEqual(Section104Processor.closingHolding(updated).pool[0].poolQuantity, 70, accuracy: 0.00001)
   }
 
   func testActionsUseUUIDTieBreakForSameDateEventsWithoutSourceOrder() throws {
@@ -465,5 +453,20 @@ final class Section104ProcessorTests: XCTestCase {
     """)
     let result = try CGTEngine.calculate(inputData: input, roundingMode: .aggregate)
     XCTAssertEqual(result.taxYearSummaries.first?.totalLoss, 274)
+  }
+
+  func testClosingPricesDoNotRewriteHistoricalDraws() throws {
+    let initial = try self.makeHolding(quantity: 3, price: 10)
+    let matches = Section104Processor.makeMatches(quantityNeeded: 1, holding: initial)
+    let after = Section104Processor.applyMatches(matches, to: initial)
+    let dividend = TestSupport.dividend("02/02/2021", "TEST", 2, 4)
+    let updated = try Section104Processor.applyAssetEvent(dividend, to: after)
+    let closing = Section104Processor.closingHolding(updated)
+    XCTAssertEqual(matches.first?.cost, 10)
+    XCTAssertEqual(matches.first?.poolCost, 30)
+    XCTAssertEqual(closing.pool.first?.cost, 24)
+    XCTAssertEqual(closing.pool.first?.poolQuantity, 2)
+    XCTAssertEqual(closing.pool.first?.poolCost, 24)
+    XCTAssertEqual(closing.averageCost, 12)
   }
 }

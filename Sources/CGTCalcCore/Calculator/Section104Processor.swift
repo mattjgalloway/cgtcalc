@@ -46,10 +46,10 @@ enum Section104Processor {
   /// - Returns: The updated holding after all actions are applied.
   static func processActions(
     _ actions: [Action],
-    into holding: Section104Holding,
+    into holding: Section104Pool,
     usedBuyQuantities: [UUID: Decimal],
     allocatedCapitalReturns: [UUID: CapitalReturnAllocation],
-    groupIICost: [UUID: Decimal]) throws -> Section104Holding
+    groupIICost: [UUID: Decimal]) throws -> Section104Pool
   {
     var updatedHolding = holding
 
@@ -66,20 +66,7 @@ enum Section104Processor {
       for slice in try day.slices(taking: day.remaining) {
         let buy = slice.buy
         if updatedHolding.pool.contains(where: { $0.transactionId == buy.id }) { continue }
-        let remainingQuantity = slice.quantity
-        let remainingCost = slice.cost
-        let match = Section104Match(
-          transactionId: buy.id,
-          sourceOrder: buy.sourceOrder,
-          quantity: remainingQuantity,
-          cost: remainingCost,
-          date: buy.date,
-          poolQuantity: updatedHolding.quantity,
-          poolCost: updatedHolding.costBasis)
-        updatedHolding.quantity += remainingQuantity
-        updatedHolding.costBasis += remainingCost
-        updatedHolding.pricingBasis = nil
-        updatedHolding.pool.append(match)
+        updatedHolding.deposit(slice)
       }
       for case .event(let event) in actionsOnDate {
         let unitsBefore = updatedHolding.quantity
@@ -100,7 +87,7 @@ enum Section104Processor {
   ///   - quantityNeeded: Quantity still to match after same-day and B&B rules.
   ///   - holding: The current Section 104 pool state.
   /// - Returns: Pool-provenance matches at the current average cost.
-  static func makeMatches(quantityNeeded: Decimal, holding: Section104Holding) -> [Section104Match] {
+  static func makeMatches(quantityNeeded: Decimal, holding: Section104Pool) -> [Section104Match] {
     guard quantityNeeded > 0 else { return [] }
 
     let poolQuantity = holding.quantity
@@ -144,15 +131,14 @@ enum Section104Processor {
 
   /// Price the remaining provenance once at the reporting boundary. Interim
   /// entries track units only, as later distributions can change the whole basis.
-  static func closingHolding(_ holding: Section104Holding) -> Section104Holding {
-    var closing = holding
+  static func closingHolding(_ holding: Section104Pool) -> Section104Holding {
+    var closing = Section104Holding(quantity: holding.quantity, costBasis: holding.costBasis)
     let pricing = CostAllocation(cost: holding.costBasis, quantity: holding.quantity)
     var through: Decimal = 0
     closing.pool = holding.pool.map { entry in
       let start = through
       through += entry.quantity
       return Section104Match(
-        id: entry.id,
         transactionId: entry.transactionId,
         sourceOrder: entry.sourceOrder,
         quantity: entry.quantity,
@@ -169,7 +155,7 @@ enum Section104Processor {
   ///   - matches: Pool matches consumed by a disposal.
   ///   - holding: The holding to reduce.
   /// - Returns: The holding after quantity, cost basis, and pool entries are updated.
-  static func applyMatches(_ matches: [Section104Match], to holding: Section104Holding) -> Section104Holding {
+  static func applyMatches(_ matches: [Section104Match], to holding: Section104Pool) -> Section104Pool {
     guard !matches.isEmpty else { return holding }
 
     var updatedHolding = holding
@@ -203,9 +189,9 @@ enum Section104Processor {
   /// - Returns: The adjusted holding.
   static func applyAssetEvent(
     _ event: AssetEvent,
-    to holding: Section104Holding,
+    to holding: Section104Pool,
     matchedCapitalReturn: CapitalReturnAllocation? = nil,
-    groupIICost: Decimal? = nil) throws -> Section104Holding
+    groupIICost: Decimal? = nil) throws -> Section104Pool
   {
     switch event.kind {
     case .split, .unsplit, .restruct:
@@ -236,7 +222,7 @@ enum Section104Processor {
   ///   - events: Restructure events to apply in order.
   ///   - holding: The holding to update.
   /// - Returns: The adjusted holding with quantity-rescaled pool entries.
-  static func applyRestructureEvents(_ events: [AssetEvent], to holding: Section104Holding) -> Section104Holding {
+  static func applyRestructureEvents(_ events: [AssetEvent], to holding: Section104Pool) -> Section104Pool {
     var adjustedHolding = holding
 
     for event in events {
@@ -249,15 +235,7 @@ enum Section104Processor {
         adjustedHolding.pricingBasis = CostAllocation(cost: basis.cost, quantity: ratio.forward(basis.quantity))
       }
       for i in adjustedHolding.pool.indices {
-        let match = adjustedHolding.pool[i]
-        adjustedHolding.pool[i] = Section104Match(
-          transactionId: match.transactionId,
-          sourceOrder: match.sourceOrder,
-          quantity: ratio.forward(match.quantity),
-          cost: match.cost,
-          date: match.date,
-          poolQuantity: ratio.forward(match.poolQuantity),
-          poolCost: match.poolCost)
+        adjustedHolding.pool[i].quantity = ratio.forward(adjustedHolding.pool[i].quantity)
       }
     }
 
@@ -311,7 +289,7 @@ enum Section104Processor {
       rhsID: rhs.id)
   }
 
-  private static func matchSortsBefore(_ lhs: Section104Match, _ rhs: Section104Match) -> Bool {
+  private static func matchSortsBefore(_ lhs: Section104Pool.Source, _ rhs: Section104Pool.Source) -> Bool {
     if lhs.date != rhs.date {
       return lhs.date < rhs.date
     }
@@ -321,7 +299,9 @@ enum Section104Processor {
     return lhs.transactionId.uuidString < rhs.transactionId.uuidString
   }
 
-  private static func applyingMatches(_ matches: [Section104Match], to pool: [Section104Match]) -> [Section104Match] {
+  private static func applyingMatches(_ matches: [Section104Match],
+                                      to pool: [Section104Pool.Source]) -> [Section104Pool.Source]
+  {
     let matchedQuantities = matches.reduce(into: [UUID: Decimal]()) { result, match in
       result[match.transactionId, default: 0] += match.quantity
     }
@@ -330,14 +310,9 @@ enum Section104Processor {
       let matchedQuantity = matchedQuantities[poolMatch.transactionId, default: 0]
       guard matchedQuantity > 0 else { return poolMatch }
 
-      return Section104Match(
-        transactionId: poolMatch.transactionId,
-        sourceOrder: poolMatch.sourceOrder,
-        quantity: max(0, poolMatch.quantity - matchedQuantity),
-        cost: poolMatch.cost,
-        date: poolMatch.date,
-        poolQuantity: poolMatch.poolQuantity,
-        poolCost: poolMatch.poolCost)
+      var remaining = poolMatch
+      remaining.quantity = max(0, poolMatch.quantity - matchedQuantity)
+      return remaining
     }
   }
 }
