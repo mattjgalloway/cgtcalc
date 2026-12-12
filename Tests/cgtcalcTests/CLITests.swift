@@ -286,4 +286,18 @@ final class CLITests: XCTestCase {
       XCTAssertTrue(invalid.stderr.contains("requires"))
     #endif
   }
+
+  func testDiagnosticLineNumbersWithCRLFAndBlankLines() throws {
+    for newline in ["\n", "\r\n"] {
+      for (row, expected) in [
+        ("XYZ", "Unknown line type"),
+        ("BUY wrong A 1 2 0", "Invalid date: wrong"),
+        ("BUY 01/01/2020 A x 1 0", "Invalid number: x")
+      ] {
+        let content = ["# trades", "", "BUY 01/01/2020 X 1 1 0", row].joined(separator: newline)
+        let result = try self.runCLI(arguments: ["-"], stdin: content)
+        XCTAssertEqual(result.stderr, "Error parsing input: Line 4: \(expected)\n")
+      }
+    }
+  }
 }

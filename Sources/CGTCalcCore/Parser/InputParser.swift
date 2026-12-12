@@ -84,8 +84,13 @@ public enum InputParser {
   /// - Parameter content: Raw input file contents.
   /// - Returns: Parsed rows in source order, excluding comments and blank lines.
   public static func parse(content: String) throws -> [InputData] {
+    try self.parse(content: content, includeLineNumbers: false)
+  }
+
+  /// Opt into located date and number failures while preserving the original parser error API.
+  public static func parse(content: String, includeLineNumbers: Bool) throws -> [InputData] {
     var results: [InputData] = []
-    let lines = content.components(separatedBy: .newlines)
+    let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     var sourceOrder = 0
 
     for (index, line) in lines.enumerated() {
@@ -99,8 +104,17 @@ public enum InputParser {
       let fields = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
       guard !fields.isEmpty else { continue }
 
-      let data = try parseLine(fields: fields, lineNumber: index + 1, sourceOrder: sourceOrder)
-      results.append(data)
+      do {
+        try results.append(self.parseLine(fields: fields, lineNumber: index + 1, sourceOrder: sourceOrder))
+      } catch let error as ParserError where includeLineNumbers {
+        switch error {
+        case .invalidDate(let date):
+          throw ParserError.invalidField(line: index + 1, field: "date", reason: date)
+        case .invalidNumber(let number):
+          throw ParserError.invalidField(line: index + 1, field: "number", reason: number)
+        default: throw error
+        }
+      }
       sourceOrder += 1
     }
 
@@ -114,53 +128,38 @@ public enum InputParser {
   ///   - sourceOrder: Zero-based order among parsed rows.
   /// - Returns: A transaction or asset event.
   private static func parseLine(fields: [String], lineNumber: Int, sourceOrder: Int) throws -> InputData {
-    let type = fields[0]
-
-    switch type {
-    case "BUY", "SELL":
-      guard fields.count == 6 else {
-        throw ParserError.insufficientFields(line: lineNumber, expected: 6, got: fields.count)
+    if let type = TransactionType(rawValue: fields[0]) {
+      let count = switch type {
+      case .buy, .sell: 6
+      case .spouseIn: 5
+      case .spouseOut: 4
       }
-      let transaction = try parseTransaction(fields: fields, lineNumber: lineNumber, sourceOrder: sourceOrder)
-      return .transaction(transaction)
-
-    case "SPOUSEIN":
-      guard fields.count == 5 || fields.count == 6 else {
-        throw ParserError.insufficientFields(line: lineNumber, expected: 5, got: fields.count)
+      if type == .spouseIn, fields.count == 6 {
+        guard fields[4] == "TOTALCOST" else {
+          throw ParserError.invalidField(
+            line: lineNumber,
+            field: "spouse transfer basis",
+            reason: "expected TOTALCOST before the exact transferred cost")
+        }
+      } else if fields.count != count {
+        throw ParserError.insufficientFields(line: lineNumber, expected: count, got: fields.count)
       }
-      if fields.count == 6, fields[4] != "TOTALCOST" {
-        throw ParserError.invalidField(
-          line: lineNumber,
-          field: "spouse transfer basis",
-          reason: "expected TOTALCOST before the exact transferred cost")
-      }
-      let transaction = try parseTransaction(fields: fields, lineNumber: lineNumber, sourceOrder: sourceOrder)
-      return .transaction(transaction)
-
-    case "SPOUSEOUT":
-      guard fields.count == 4 else {
-        throw ParserError.insufficientFields(line: lineNumber, expected: 4, got: fields.count)
-      }
-      let transaction = try parseTransaction(fields: fields, lineNumber: lineNumber, sourceOrder: sourceOrder)
-      return .transaction(transaction)
-
-    case "CAPRETURN", "DIVIDEND":
-      guard fields.count == 5 else {
-        throw ParserError.insufficientFields(line: lineNumber, expected: 5, got: fields.count)
-      }
-      let event = try parseAssetEvent(fields: fields, lineNumber: lineNumber, sourceOrder: sourceOrder)
-      return .assetEvent(event)
-
-    case "SPLIT", "UNSPLIT", "RESTRUCT":
-      guard fields.count == 4 else {
-        throw ParserError.insufficientFields(line: lineNumber, expected: 4, got: fields.count)
-      }
-      let event = try parseAssetEvent(fields: fields, lineNumber: lineNumber, sourceOrder: sourceOrder)
-      return .assetEvent(event)
-
-    default:
-      throw ParserError.unknownLineType(line: lineNumber)
+      return try .transaction(self.parseTransaction(
+        type,
+        fields: fields,
+        lineNumber: lineNumber,
+        sourceOrder: sourceOrder))
     }
+    guard let type = AssetEventType(rawValue: fields[0]) else { throw ParserError.unknownLineType(line: lineNumber) }
+    let count = switch type {
+    case .dividend, .capitalReturn: 5
+    case .split, .unsplit, .restruct: 4
+    }
+    guard fields.count == count else { throw ParserError.insufficientFields(
+      line: lineNumber,
+      expected: count,
+      got: fields.count) }
+    return try .assetEvent(self.parseAssetEvent(type, fields: fields, lineNumber: lineNumber, sourceOrder: sourceOrder))
   }
 
   /// Parses a transaction row into a transaction model.
@@ -174,21 +173,15 @@ public enum InputParser {
   ///   - lineNumber: Source line number for diagnostics.
   ///   - sourceOrder: Zero-based order among parsed rows.
   /// - Returns: A populated transaction.
-  private static func parseTransaction(fields: [String], lineNumber: Int, sourceOrder: Int) throws -> Transaction {
-    let transactionType: TransactionType = switch fields[0] {
-    case "BUY":
-      .buy
-    case "SELL":
-      .sell
-    case "SPOUSEIN":
-      .spouseIn
-    default:
-      .spouseOut
-    }
-
+  private static func parseTransaction(
+    _ transactionType: TransactionType,
+    fields: [String],
+    lineNumber: Int,
+    sourceOrder: Int) throws -> Transaction
+  {
     let date = try DateParser.parse(fields[1])
     let asset = fields[2]
-    let quantity = try parseDecimal(fields[3], lineNumber: lineNumber)
+    let quantity = try parseDecimal(fields[3])
     try self.validatePositive(quantity, field: "quantity", lineNumber: lineNumber)
     let price: Decimal
     let expenses: Decimal
@@ -196,17 +189,17 @@ public enum InputParser {
 
     switch transactionType {
     case .buy, .sell:
-      price = try self.parseDecimal(fields[4], lineNumber: lineNumber)
-      expenses = try self.parseDecimal(fields[5], lineNumber: lineNumber)
+      price = try self.parseDecimal(fields[4])
+      expenses = try self.parseDecimal(fields[5])
       explicitTotalCost = nil
     case .spouseIn:
       if fields.count == 6 {
-        let totalCost = try self.parseDecimal(fields[5], lineNumber: lineNumber)
+        let totalCost = try self.parseDecimal(fields[5])
         try self.validateNonNegative(totalCost, field: "total cost", lineNumber: lineNumber)
         explicitTotalCost = totalCost
         price = totalCost / quantity
       } else {
-        price = try self.parseDecimal(fields[4], lineNumber: lineNumber)
+        price = try self.parseDecimal(fields[4])
         explicitTotalCost = nil
       }
       expenses = 0
@@ -236,27 +229,16 @@ public enum InputParser {
   ///   - lineNumber: Source line number for diagnostics.
   ///   - sourceOrder: Zero-based order among parsed rows.
   /// - Returns: A populated asset event.
-  private static func parseAssetEvent(fields: [String], lineNumber: Int, sourceOrder: Int) throws -> AssetEvent {
-    let type: AssetEventType = switch fields[0] {
-    case "CAPRETURN":
-      .capitalReturn
-    case "DIVIDEND":
-      .dividend
-    case "SPLIT":
-      .split
-    case "RESTRUCT":
-      .restruct
-    default:
-      .unsplit
-    }
-
+  private static func parseAssetEvent(_ type: AssetEventType, fields: [String], lineNumber: Int,
+                                      sourceOrder: Int) throws -> AssetEvent
+  {
     let date = try DateParser.parse(fields[1])
     let asset = fields[2]
 
     switch type {
     case .capitalReturn, .dividend:
-      let amount = try parseDecimal(fields[3], lineNumber: lineNumber)
-      let value = try parseDecimal(fields[4], lineNumber: lineNumber)
+      let amount = try parseDecimal(fields[3])
+      let value = try parseDecimal(fields[4])
       try self.validatePositive(amount, field: "amount", lineNumber: lineNumber)
       try self.validateNonNegative(value, field: "value", lineNumber: lineNumber)
       return try AssetEvent(
@@ -268,7 +250,7 @@ public enum InputParser {
         distributionValue: value)
 
     case .split, .unsplit:
-      let multiplier = try parseDecimal(fields[3], lineNumber: lineNumber)
+      let multiplier = try parseDecimal(fields[3])
       try self.validatePositive(multiplier, field: "multiplier", lineNumber: lineNumber)
       return try AssetEvent(sourceOrder: sourceOrder, type: type, date: date, asset: asset, multiplier: multiplier)
 
@@ -286,8 +268,8 @@ public enum InputParser {
     guard components.count == 2 else {
       throw ParserError.invalidField(line: lineNumber, field: "ratio", reason: "must be in OLD:NEW format")
     }
-    let oldUnits = try self.parseDecimal(String(components[0]), lineNumber: lineNumber)
-    let newUnits = try self.parseDecimal(String(components[1]), lineNumber: lineNumber)
+    let oldUnits = try self.parseDecimal(String(components[0]))
+    let newUnits = try self.parseDecimal(String(components[1]))
     try self.validatePositive(oldUnits, field: "ratio old units", lineNumber: lineNumber)
     try self.validatePositive(newUnits, field: "ratio new units", lineNumber: lineNumber)
     return (oldUnits, newUnits)
@@ -296,9 +278,8 @@ public enum InputParser {
   /// Parses a decimal field using strict token grammar and optional currency/thousands formatting.
   /// - Parameters:
   ///   - string: Raw numeric field text.
-  ///   - lineNumber: Source line number for diagnostics.
   /// - Returns: The parsed decimal value.
-  private static func parseDecimal(_ string: String, lineNumber: Int) throws -> Decimal {
+  private static func parseDecimal(_ string: String) throws -> Decimal {
     guard string.range(of: self.decimalTokenPattern, options: .regularExpression) != nil else {
       throw ParserError.invalidNumber(string)
     }

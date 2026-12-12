@@ -69,16 +69,11 @@ struct CGTCalcCommand: ParsableCommand {
     // Parse input from file or stdin
     let inputData: [InputData]
     do {
-      if self.filename == "-" {
-        // Read from stdin
-        guard let content = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) else {
-          throw CocoaError(.fileReadInapplicableStringEncoding)
-        }
-        inputData = try InputParser.parse(content: content)
-      } else {
-        let fileURL = URL(fileURLWithPath: filename)
-        inputData = try InputParser.parse(fileURL: fileURL)
-      }
+      let bytes = try self.filename == "-" ? FileHandle.standardInput.readDataToEndOfFile()
+        : Data(contentsOf: URL(fileURLWithPath: self.filename))
+      guard let content = String(data: bytes, encoding: .utf8)
+      else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+      inputData = try InputParser.parse(content: content, includeLineNumbers: true)
     } catch {
       writeStderr("Error parsing input: \(formatError(error))")
       throw ExitCode(1)
