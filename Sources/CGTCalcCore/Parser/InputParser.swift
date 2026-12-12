@@ -25,10 +25,7 @@ public enum DateParser {
   }
 
   private static func parseLocked(_ string: String) throws -> Date {
-    guard let date = self.formatter.date(from: string) else {
-      throw ParserError.invalidDate(string)
-    }
-    guard self.formatter.string(from: date) == string else {
+    guard let date = self.formatter.date(from: string), self.formatter.string(from: date) == string else {
       throw ParserError.invalidDate(string)
     }
     return date
@@ -73,7 +70,7 @@ public enum ParserError: Error, LocalizedError {
 
 public enum InputParser {
   private static let decimalTokenPattern =
-    #"^[+-]?£?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$"#
+    #"^[+-]?£?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?$"#
 
   /// Loads and parses calculator input rows from a UTF-8 file.
   /// - Parameter fileURL: File location for the input text.

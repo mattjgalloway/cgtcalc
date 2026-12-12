@@ -512,4 +512,8 @@ final class ParserTests: XCTestCase {
     let allFailures = failures.snapshot()
     XCTAssertTrue(allFailures.isEmpty, allFailures.prefix(10).joined(separator: "\n"))
   }
+
+  func testMixedUnicodeDigitsCannotSilentlyTruncatePrice() {
+    XCTAssertThrowsError(try InputParser.parse(content: "BUY 01/01/2025 A 1 1０ 0"))
+  }
 }
