@@ -66,17 +66,12 @@ public struct TaxYear: Comparable, Hashable {
 
   public var specialCapitalGainsRateChangeLastOldRateDate: Date? {
     guard self.startYear == 2024 else { return nil }
-
-    var components = DateComponents()
-    components.year = 2024
-    components.month = 10
-    components.day = 29
-    return UTC.calendar.date(from: components)
+    return UTC.calendar.date(from: DateComponents(year: self.startYear, month: 10, day: 29))
   }
 
+  /// Use the same UTC cutoff for the rate split and the wording on the return.
   public var specialCapitalGainsRateChangeLabel: String? {
-    guard self.specialCapitalGainsRateChangeLastOldRateDate != nil else { return nil }
-    return "29th October"
+    self.specialCapitalGainsRateChangeLastOldRateDate.map(DateParser.dayAndMonth)
   }
 }
 

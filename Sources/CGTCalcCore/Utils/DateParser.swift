@@ -39,4 +39,18 @@ public enum DateParser {
       self.formatter.string(from: date)
     }
   }
+
+  /// Format the day with a British English ordinal and month, independently of the system locale.
+  static func dayAndMonth(_ date: Date) -> String {
+    let day = UTC.calendar.component(.day, from: date)
+    let suffix = switch day {
+    case 1, 21, 31: "st"
+    case 2, 22: "nd"
+    case 3, 23: "rd"
+    default: "th"
+    }
+    let month = Date.FormatStyle(locale: Locale(identifier: "en_GB"),
+                                 calendar: UTC.calendar, timeZone: UTC.timeZone).month(.wide)
+    return "\(day)\(suffix) \(month.format(date))"
+  }
 }

@@ -115,4 +115,28 @@ final class TaxYearTests: XCTestCase {
       XCTAssertTrue(error.localizedDescription.contains("BuiltInTaxRateProvider"))
     }
   }
+
+  func testRateChangeWordingUsesTheCutoffInUTC() throws {
+    let year = TaxYear(startYear: 2024)
+    let cutoff = try XCTUnwrap(year.specialCapitalGainsRateChangeLastOldRateDate)
+    XCTAssertEqual(year.specialCapitalGainsRateChangeLabel, DateParser.dayAndMonth(cutoff))
+    XCTAssertEqual(year.specialCapitalGainsRateChangeLabel, "29th October")
+    XCTAssertNil(TaxYear(startYear: 2025).specialCapitalGainsRateChangeLabel)
+    for (date, label) in [
+      ("01/01/2024", "1st January"),
+      ("02/02/2024", "2nd February"),
+      ("03/03/2024", "3rd March"),
+      ("11/04/2024", "11th April"),
+      ("12/05/2024", "12th May"),
+      ("13/06/2024", "13th June"),
+      ("21/07/2024", "21st July"),
+      ("22/08/2024", "22nd August"),
+      ("23/09/2024", "23rd September"),
+      ("31/12/2024", "31st December")
+    ] {
+      let midnight = try self.date(date)
+      XCTAssertEqual(DateParser.dayAndMonth(midnight), label)
+      XCTAssertEqual(DateParser.dayAndMonth(midnight.addingTimeInterval(86399)), label)
+    }
+  }
 }
