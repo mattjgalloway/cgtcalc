@@ -268,7 +268,9 @@ First the test looks for all the [input data files](Tests/CGTCalcCoreTests/TestD
 
 It is also possible to have private tests which according to `.gitignore` will not be added to the repo. These live in [Tests/CGTCalcCoreTests/TestData/PrivateExamples/](Tests/CGTCalcCoreTests/TestData/PrivateExamples/). They can be used to have additional tests just on your local checkout. You might want to use this to put your inputs/outputs used for Self Assessment. Then each year when you update the software, you can check that nothing has changed.
 
-Review the changes to the figures before updating expected outputs. The `recordMode` switch in `ExamplesTests.swift` writes every suite that runs, including private examples. With recording off, missing expected files cause a test failure.
+Verification is read-only. Run `CGTCALC_RECORD=Examples/Simple.txt swift test --filter ExamplesTests.testAllExamples` to refresh one reviewed public example. For a PDF text snapshot use `CGTCALC_RECORD=PDFSnapshots/single_page.txt swift test --filter PDFReportWriterTests`. Private reports are never automatically replaced.
+
+The private suite also computes both rounding modes. To save a numerical reference before a change, set `CGTCALC_EXPORT_NUMBERS` to a new file in a private, access-controlled directory when running `swift test --filter ExamplesTests.testAllPrivateExamples`. The export contains sensitive values and refuses to overwrite an existing file. On later runs set `CGTCALC_COMPARE_NUMBERS` to that file, or keep it as `PrivateExamples/NumericalBaseline.json` for automatic comparison. Reports identify differing fields by sorted example and source order. Check the inputs too if reordering rows or adding files.
 
 There is also a CLI-level formatter test target at [Tests/cgtcalcTests/](Tests/cgtcalcTests/) which covers report-formatting behavior (including PDF formatting on macOS).
 

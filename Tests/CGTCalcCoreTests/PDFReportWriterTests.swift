@@ -5,9 +5,6 @@ import XCTest
   import PDFKit
 
   final class PDFReportWriterTests: XCTestCase {
-    /// Set this true to re-record all PDF text snapshots, then set back to false.
-    private let recordPDFFixtures = false
-
     func testPDFReportFormatterRendersPDFDataWithExpectedSections() throws {
       let result = ReportFormatterFixtureFactory.makeResult(transactionCount: 160)
       let rendered = try self.makePDFFormatter().render(result)
@@ -375,20 +372,11 @@ import XCTest
       let sourceRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       let sourceSnapshot = sourceRoot.appendingPathComponent("TestData/PDFSnapshots/\(name).txt")
 
-      if self.recordPDFFixtures {
+      if ProcessInfo.processInfo.environment["CGTCALC_RECORD"] == "PDFSnapshots/\(name).txt" {
         try FileManager.default.createDirectory(
           at: sourceSnapshot.deletingLastPathComponent(),
           withIntermediateDirectories: true)
         try actual.write(to: sourceSnapshot, atomically: true, encoding: .utf8)
-        return
-      }
-
-      if !FileManager.default.fileExists(atPath: sourceSnapshot.path) {
-        try FileManager.default.createDirectory(
-          at: sourceSnapshot.deletingLastPathComponent(),
-          withIntermediateDirectories: true)
-        try actual.write(to: sourceSnapshot, atomically: true, encoding: .utf8)
-        XCTFail("Recorded missing PDF snapshot fixture at \(sourceSnapshot.path). Re-run tests.")
         return
       }
 
