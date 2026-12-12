@@ -21,9 +21,13 @@ struct CalculationSession {
   private let eventsByAsset: [String: [AssetEvent]]
   private let distributions: DistributionPlan
   private let allOutbounds: [Transaction]
-  private var ledgers: [String: AssetLedger] = [:]
-  private var disposals: [Disposal] = []
-  private var spouseTransfersOut: [SpouseTransferOut] = []
+  private struct Execution {
+    var ledgers: [String: AssetLedger] = [:]
+    var disposals: [Disposal] = []
+    var spouseTransfersOut: [SpouseTransferOut] = []
+  }
+
+  enum ConsistencyError: Error { case missingAllocation }
 
   init(transactions: [Transaction], calculationEvents: [AssetEvent]) throws {
     self.distributions = try AssetEventValidator.plan(transactions: transactions, assetEvents: calculationEvents)
@@ -43,9 +47,11 @@ struct CalculationSession {
     self.allOutbounds = outbounds
   }
 
-  mutating func run() throws -> Output {
+  /// The input is reusable. All mutations belong to a single attempt.
+  func run() throws -> Output {
+    var state = Execution()
     for outboundGroup in self.groupedOutboundsByAssetAndDay() {
-      try self.process(outboundGroup)
+      try self.process(outboundGroup, state: &state)
     }
 
     let assets = Set(self.buysByAsset.keys)
@@ -55,7 +61,7 @@ struct CalculationSession {
     var finalHoldings: [String: Section104Holding] = [:]
     // Closing errors follow asset order, then event date within the asset.
     for asset in assets.sorted() {
-      var ledger = self.ledgers[asset, default: AssetLedger()]
+      var ledger = state.ledgers[asset, default: AssetLedger()]
       let actions = Section104Processor.actions(
         buys: self.buysByAsset[asset, default: []],
         events: self.eventsByAsset[asset, default: []],
@@ -66,37 +72,38 @@ struct CalculationSession {
         into: ledger.holding,
         usedBuyQuantities: ledger.usedBuyQuantities,
         allocatedCapitalReturns: ledger.allocatedCapitalReturns, groupIICost: self.distributions.groupIICost)
-      self.ledgers[asset] = ledger
       finalHoldings[asset] = Section104Processor.closingHolding(ledger.holding)
     }
 
     return Output(
-      disposals: self.disposals,
+      disposals: state.disposals,
       holdings: finalHoldings,
-      spouseTransfersOut: self.spouseTransfersOut.sorted {
+      spouseTransfersOut: state.spouseTransfersOut.sorted {
         CalculationTimeline.transactionSortsBefore($0.transaction, $1.transaction)
       })
   }
 
-  private mutating func process(_ outboundGroup: [Transaction]) throws {
+  private func process(_ outboundGroup: [Transaction], state: inout Execution) throws {
     let asset = outboundGroup[0].asset
     let outboundDate = outboundGroup[0].date
-    var ledger = self.ledgers[asset, default: AssetLedger()]
+    var ledger = state.ledgers[asset, default: AssetLedger()]
     let result = try self.processOutboundGroup(
       outboundGroup,
       assetBuys: self.buysByAsset[asset, default: []],
       assetEvents: self.eventsByAsset[asset, default: []],
       assetOutbounds: self.outboundsByAsset[asset, default: []],
-      ledger: &ledger)
-    ledger.holding = result.updatedHolding
+      ledger: ledger)
+    ledger = result.updatedLedger
 
     for outbound in outboundGroup {
-      let allocation = result.allocationByOutbound[outbound.id, default: MatchAllocation()]
+      guard let allocation = result.allocationByOutbound[outbound.id] else {
+        throw ConsistencyError.missingAllocation
+      }
       let totalCost = allocation.totalCost
       if outbound.type.isTaxableDisposal {
         let rawGain = outbound.proceeds - totalCost - outbound.expenses
         try ArithmeticRangeError.check(rawGain, totalCost + outbound.expenses)
-        self.disposals.append(Disposal(
+        state.disposals.append(Disposal(
           sellTransaction: outbound,
           taxYear: TaxYear.from(date: outbound.date),
           gain: TaxMethods.roundedGain(rawGain),
@@ -107,11 +114,11 @@ struct CalculationSession {
           bedAndBreakfastMatches: allocation.bedAndBreakfastMatches))
       } else {
         try ArithmeticRangeError.check(totalCost)
-        self.spouseTransfersOut.append(SpouseTransferOut(transaction: outbound, costBasis: totalCost))
+        state.spouseTransfersOut.append(SpouseTransferOut(transaction: outbound, costBasis: totalCost))
       }
     }
     ledger.previousOutboundDate = outboundDate
-    self.ledgers[asset] = ledger
+    state.ledgers[asset] = ledger
   }
 
   private struct OutboundGroupKey: Hashable {
@@ -128,7 +135,7 @@ struct CalculationSession {
   }
 
   private struct OutboundGroupProcessResult {
-    let updatedHolding: Section104Holding
+    let updatedLedger: AssetLedger
     let allocationByOutbound: [UUID: MatchAllocation]
   }
 
@@ -137,8 +144,9 @@ struct CalculationSession {
     assetBuys: [Transaction],
     assetEvents: [AssetEvent],
     assetOutbounds: [Transaction],
-    ledger: inout AssetLedger) throws -> OutboundGroupProcessResult
+    ledger: AssetLedger) throws -> OutboundGroupProcessResult
   {
+    var ledger = ledger
     let asset = outboundGroup[0].asset
     let outboundDate = outboundGroup[0].date
     let groupedQuantity = outboundGroup.reduce(Decimal(0)) { $0 + $1.quantity }
@@ -203,9 +211,9 @@ struct CalculationSession {
       outbounds: outboundGroup,
       bnbMatches: bnbMatches,
       section104Matches: section104Matches)
-    let poolAdjustedHolding = Section104Processor.applyMatches(section104Matches, to: processedHolding)
+    ledger.holding = Section104Processor.applyMatches(section104Matches, to: processedHolding)
     return OutboundGroupProcessResult(
-      updatedHolding: poolAdjustedHolding,
+      updatedLedger: ledger,
       allocationByOutbound: allocationByOutbound)
   }
 

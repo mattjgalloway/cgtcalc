@@ -70,7 +70,7 @@ public enum CGTEngine {
     // The input model defines calendar days. Normalize once for matching, validation and pool replay.
     let normalizedTransactions = try self.normalizingSourceOrder(transactions)
     let normalizedEvents = try self.normalizingSourceOrder(assetEvents)
-    var session = try CalculationSession(transactions: normalizedTransactions, calculationEvents: normalizedEvents)
+    let session = try CalculationSession(transactions: normalizedTransactions, calculationEvents: normalizedEvents)
     let sessionOutput = try session.run()
     let summaryResult = try TaxYearSummarizer.summarize(
       disposals: sessionOutput.disposals,

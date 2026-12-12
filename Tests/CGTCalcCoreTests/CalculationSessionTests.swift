@@ -3,7 +3,7 @@ import XCTest
 
 final class CalculationSessionTests: XCTestCase {
   func testKeepsAssetLedgersIsolated() throws {
-    var session = try CalculationSession(
+    let session = try CalculationSession(
       transactions: [
         TestSupport.buy("01/01/2020", "AAA", 100, 10, 0),
         TestSupport.sell("01/06/2020", "AAA", 40, 20, 0),
@@ -22,7 +22,7 @@ final class CalculationSessionTests: XCTestCase {
   }
 
   func testLaterDividendUpdatesFinalHoldingAfterMatchedDisposal() throws {
-    var session = try CalculationSession(
+    let session = try CalculationSession(
       transactions: [
         TestSupport.buy("01/01/2020", "TEST", 100, 10, 0),
         TestSupport.sell("01/06/2020", "TEST", 50, 20, 0),
@@ -42,7 +42,7 @@ final class CalculationSessionTests: XCTestCase {
   }
 
   func testProducesSpouseTransferAndUpdatesSameAssetLedgerTogether() throws {
-    var session = try CalculationSession(
+    let session = try CalculationSession(
       transactions: [
         TestSupport.buy("01/01/2020", "TEST", 100, 10, 0),
         TestSupport.spouseOut("01/06/2020", "TEST", 40)
@@ -196,6 +196,25 @@ final class CalculationSessionTests: XCTestCase {
           XCTAssertEqual(asset, "A")
           XCTAssertEqual(DateParser.format(date), secondDate)
         }
+      }
+    }
+  }
+
+  func testSessionRunsDoNotReuseMutationsOrPartialResults() throws {
+    let buy = TestSupport.buy("01/01/2021", "B", 3, 10, 0)
+    let sell = TestSupport.sell("01/02/2021", "B", 1, 20, 0)
+    let good = try CalculationSession(transactions: [buy, sell], calculationEvents: [])
+    let bad = try CalculationSession(
+      transactions: [buy, sell, TestSupport.sell("02/02/2021", "B", 4, 20, 0)],
+      calculationEvents: [])
+    for _ in 0 ..< 2 {
+      let output = try good.run()
+      XCTAssertEqual(output.disposals.count, 1)
+      XCTAssertEqual(output.holdings["B"]?.quantity, 2)
+      XCTAssertEqual(output.holdings["B"]?.costBasis, 20)
+      XCTAssertThrowsError(try bad.run()) { error in
+        guard case CalculationError.insufficientShares(_, _, _, let matched) = error else { return XCTFail("\(error)") }
+        XCTAssertEqual(matched, 2)
       }
     }
   }
