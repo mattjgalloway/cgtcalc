@@ -600,20 +600,42 @@ final class CalculatorTests: XCTestCase {
     XCTAssertThrowsError(try CGTEngine.calculate(inputData: input))
   }
 
-  func testCapitalReturnUsesRemainingLotCostAfterSameDayBuys() throws {
-    let input = try InputParser.parse(content: """
-    BUY 01/01/2020 TEST 100 10 0
-    BUY 01/01/2020 TEST 100 1 0
-    SELL 01/03/2020 TEST 100 8 0
-    CAPRETURN 15/03/2020 TEST 100 300
-    """)
-
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
-      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let availableCost) = error else {
-        return XCTFail("Unexpected error: \(error)")
+  func testGroupIICostUsesTheWholePurchaseDayRegardlessOfRowOrder() throws {
+    for prices in [[10, 1], [1, 10]] {
+      let trades = """
+      BUY 01/01/2020 TEST 100 \(prices[0]) 0
+      BUY 01/01/2020 TEST 100 \(prices[1]) 0
+      SELL 01/03/2020 TEST 100 8 0
+      """
+      let valid = try InputParser.parse(content: trades + "\nCAPRETURN 15/03/2020 TEST 100 300")
+      XCTAssertEqual(try CGTEngine.calculate(inputData: valid).holdings["TEST"]?.costBasis, 250)
+      let excess = try InputParser.parse(content: trades + "\nCAPRETURN 15/03/2020 TEST 100 551")
+      XCTAssertThrowsError(try CGTEngine.calculate(inputData: excess)) { error in
+        guard case CalculationError.unsupportedCapitalReturn(_, _, _, let cost) = error else {
+          return XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(cost, 550)
       }
-      XCTAssertEqual(value, 300)
-      XCTAssertEqual(availableCost, 100)
+    }
+  }
+
+  func testMatchedEqualisationUsesCombinedRebuyCost() throws {
+    for rows in [
+      "50 10 0\nBUY 02/02/2024 A 50 1 0",
+      "50 1 0\nBUY 02/02/2024 A 50 10 0",
+      "100 5.5 0"
+    ] {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2024 A 100 10 0
+      SELL 01/02/2024 A 100 20 0
+      BUY 02/02/2024 A \(rows)
+      CAPRETURN 03/02/2024 A 100 150
+      """)
+      let result = try CGTEngine.calculate(inputData: input)
+      let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      XCTAssertEqual(disposal.rawGain, 1600)
+      XCTAssertTrue(disposal.bedAndBreakfastMatches.allSatisfy { $0.cost >= 0 })
+      XCTAssertEqual(result.holdings["A"]?.costBasis, 1000)
     }
   }
 

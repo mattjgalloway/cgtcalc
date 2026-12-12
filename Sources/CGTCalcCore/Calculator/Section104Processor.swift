@@ -78,12 +78,12 @@ enum Section104Processor {
         updatedHolding.costBasis += remainingCost
         updatedHolding.pricingBasis = nil
         updatedHolding.pool.append(match)
+      }
+      if let first = buys.first, day.remaining > 0 {
         updatedHolding.groupIIEntries.append(GroupIICostEntry(
-          transactionId: buy.id,
-          sourceOrder: buy.sourceOrder,
-          date: buy.date,
-          quantity: remainingQuantity,
-          cost: remainingCost))
+          date: first.date,
+          quantity: day.remaining,
+          cost: day.pricing.share(from: day.used, to: day.pricing.quantity)))
       }
       for case .event(let event) in actionsOnDate {
         updatedHolding = try self.applyAssetEvent(
@@ -366,7 +366,7 @@ enum Section104Processor {
   {
     let groupIIQuantity = entries.reduce(Decimal(0)) { $0 + $1.quantity }
     var remainingToDeplete = max(0, disposedQuantity - max(0, holdingQuantity - groupIIQuantity))
-    var updatedEntries = entries.sorted(by: self.groupIIEntrySortsBefore)
+    var updatedEntries = entries.sorted { $0.date < $1.date }
 
     for index in updatedEntries.indices where remainingToDeplete > 0 {
       let quantityUsed = min(remainingToDeplete, updatedEntries[index].quantity)
@@ -408,11 +408,5 @@ enum Section104Processor {
     for index in entries.indices {
       entries[index].quantity = ratio.forward(entries[index].quantity)
     }
-  }
-
-  private static func groupIIEntrySortsBefore(_ lhs: GroupIICostEntry, _ rhs: GroupIICostEntry) -> Bool {
-    if lhs.date != rhs.date { return lhs.date < rhs.date }
-    if lhs.sourceOrder != rhs.sourceOrder { return (lhs.sourceOrder ?? .max) < (rhs.sourceOrder ?? .max) }
-    return lhs.transactionId.uuidString < rhs.transactionId.uuidString
   }
 }

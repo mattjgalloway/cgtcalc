@@ -84,8 +84,6 @@ public struct Section104Holding {
 }
 
 struct GroupIICostEntry {
-  let transactionId: UUID
-  let sourceOrder: Int?
   let date: Date
   var quantity: Decimal
   var cost: Decimal

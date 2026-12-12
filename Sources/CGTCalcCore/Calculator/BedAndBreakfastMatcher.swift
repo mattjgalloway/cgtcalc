@@ -312,42 +312,33 @@ enum BedAndBreakfastMatcher {
     let buyUnits = reconciled || adjusted <= remainingToMatch ? available : self.quantityOnDateBasis(
       buyDateQuantity: actualMatchQty, from: sellDate, at: buy.date, sortedEvents: sortedEvents)
     let sellUnits = CostAllocation(cost: actualMatchQty, quantity: buyUnits)
-    var through: Decimal = 0
-    var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
-    let matches = try day.slices(taking: buyUnits).map { slice in
-      let buyDateMatchQty = slice.quantity
-      let acquisitionCost = slice.cost
-      let matchQuantity = sellUnits.share(from: through, to: through + buyDateMatchQty)
-      through += buyDateMatchQty
-      let nextOutboundDate = allOutbounds
-        .filter { outbound in
-          outbound.asset == slice.buy.asset && outbound.date > slice.buy.date
-        }
-        .map(\.date)
-        .min()
-      let eventAllocation = try self.eventAdjustmentAllocation(
-        for: slice.buy,
-        through: nextOutboundDate,
-        sortedEvents: sortedEvents,
-        matchedBuyQuantity: buyDateMatchQty,
-        acquisitionCost: acquisitionCost,
-        previouslyAllocated: previouslyAllocated.merging(
-          allocatedCapitalReturns,
-          uniquingKeysWith: CapitalReturnAllocation.adding))
-      allocatedCapitalReturns.merge(
-        eventAllocation.allocatedCapitalReturns,
-        uniquingKeysWith: CapitalReturnAllocation.adding)
-      let eventAdjustment = eventAllocation.adjustment
-      let actualCost = acquisitionCost + eventAdjustment
-
+    // Equalisation belongs to the same acquisition day as the matched cost.
+    // Validate once before attributing the reduction to individual source rows.
+    let acquisitionCost = day.pricing.share(from: day.used, to: day.used + buyUnits)
+    let nextOutbound = allOutbounds.filter { $0.asset == buy.asset && $0.date > buy.date }.map(\.date).min()
+    let allocation = try self.eventAdjustmentAllocation(
+      for: buy,
+      through: nextOutbound,
+      sortedEvents: sortedEvents,
+      matchedBuyQuantity: buyUnits,
+      acquisitionCost: acquisitionCost,
+      previouslyAllocated: previouslyAllocated)
+    let adjustments = CostAllocation(cost: allocation.adjustment, quantity: acquisitionCost)
+    var unitsThrough: Decimal = 0
+    var costThrough: Decimal = 0
+    let matches = day.slices(taking: buyUnits).map { slice in
+      let matchQuantity = sellUnits.share(from: unitsThrough, to: unitsThrough + slice.quantity)
+      let adjustment = adjustments.share(from: costThrough, to: costThrough + slice.cost)
+      unitsThrough += slice.quantity
+      costThrough += slice.cost
       return BedAndBreakfastMatch(
         buyTransaction: slice.buy,
         quantity: matchQuantity,
-        buyDateQuantity: buyDateMatchQty,
-        eventAdjustment: eventAdjustment,
-        cost: actualCost)
+        buyDateQuantity: slice.quantity,
+        eventAdjustment: adjustment,
+        cost: slice.cost + adjustment)
     }
 
-    return (matches, actualMatchQty, allocatedCapitalReturns)
+    return (matches, actualMatchQty, allocation.allocatedCapitalReturns)
   }
 }
