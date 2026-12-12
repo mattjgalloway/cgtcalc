@@ -19,7 +19,13 @@ public enum CalculationInputValidator {
   }
 
   public static func validate(transactions: [Transaction], assetEvents: [AssetEvent]) throws {
+    var transactionIDs = Set<UUID>()
     for transaction in transactions {
+      guard transactionIDs.insert(transaction.id).inserted else {
+        throw CalculationInputError.invalidValue(
+          rowType: transaction.type.rawValue, asset: transaction.asset, date: transaction.date,
+          field: "id", reason: "must be unique among transactions")
+      }
       try self.validate(
         transaction.asset,
         requirement: .nonEmpty,
@@ -68,7 +74,13 @@ public enum CalculationInputValidator {
       }
     }
 
+    var eventIDs = Set<UUID>()
     for event in assetEvents {
+      guard eventIDs.insert(event.id).inserted else {
+        throw CalculationInputError.invalidValue(
+          rowType: event.type.rawValue, asset: event.asset, date: event.date,
+          field: "id", reason: "must be unique among asset events")
+      }
       try self.validate(
         event.asset,
         requirement: .nonEmpty,

@@ -86,4 +86,13 @@ final class PublicAPIInputValidationTests: XCTestCase {
       }
     }
   }
+
+  func testDuplicateLedgerIDsAreRejectedBeforeMatching() {
+    let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 10, price: 5, expenses: 0)
+    let out = Transaction(type: .spouseOut, date: self.date, asset: "A", quantity: 1, price: 0, expenses: 0)
+    let event = AssetEvent(date: self.date, asset: "A", kind: .split(multiplier: 2))
+    self.assertInvalid(transactions: [buy, buy], assetEvents: [])
+    self.assertInvalid(transactions: [buy, out, out], assetEvents: [])
+    self.assertInvalid(transactions: [], assetEvents: [event, event])
+  }
 }
