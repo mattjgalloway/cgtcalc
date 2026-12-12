@@ -205,10 +205,12 @@ enum BedAndBreakfastMatcher {
       }
     }
 
+    // Only the first distribution closes this purchase's Group II period.
+    guard let distributionDate = relevantEvents.first?.date else { return (0, [:]) }
     var remainingMatchedCost = acquisitionCost
     var attributableCost = acquisitionCost
     var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
-    for event in relevantEvents {
+    for event in relevantEvents where event.date == distributionDate {
       let matchedQuantityOnEventDateBasis = self.quantityOnDateBasis(
         buyDateQuantity: matchedBuyQuantity,
         for: buy,

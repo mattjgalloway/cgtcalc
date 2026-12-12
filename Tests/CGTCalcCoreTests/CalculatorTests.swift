@@ -786,4 +786,33 @@ final class CalculatorTests: XCTestCase {
       XCTAssertEqual(TextReportFormatter().format(result), baseline)
     }
   }
+
+  func testEqualisationStopsAtFirstDistributionPeriod() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 1000 10 0
+    SELL 01/04/2024 A 1000 20 0
+    BUY 07/04/2024 A 1000 13 0
+    CAPRETURN 01/05/2024 A 1000 10
+    BUY 01/06/2024 A 1000 14 0
+    CAPRETURN 01/07/2024 A 1000 50
+    SELL 01/08/2024 A 2000 13 0
+    """)
+    let years = try CGTEngine.calculate(inputData: input).taxYearSummaries
+    XCTAssertEqual(years.map(\.netGain), [7010, 2050])
+    XCTAssertEqual(years.first?.taxableGain, 1010)
+  }
+
+  func testLaterEqualisationCannotRewriteSpouseHandoff() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 1000 10 0
+    SPOUSEOUT 01/04/2024 A 1000
+    BUY 07/04/2024 A 1000 13 0
+    CAPRETURN 01/05/2024 A 1000 10
+    BUY 01/06/2024 A 1000 14 0
+    CAPRETURN 01/07/2024 A 1000 50
+    SELL 01/08/2024 A 2000 13 0
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 12990)
+  }
 }
