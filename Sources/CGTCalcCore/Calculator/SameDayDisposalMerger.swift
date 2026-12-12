@@ -5,22 +5,17 @@ import Foundation
 enum SameDayDisposalMerger {
   /// Merges same-asset sells on the same day into one effective disposal before matching and rounding.
   /// - Parameter transactions: Input transactions in source order.
-  /// - Returns: Sell transactions merged by asset/day, with other transactions unchanged in effect.
+  /// - Returns: Sell transactions merged by asset/day, excluding other transactions.
   static func merge(_ transactions: [Transaction]) -> [Transaction] {
-    struct SellGroupKey: Hashable {
-      let asset: String
-      let day: Date
-    }
-
     struct SellGroup {
       let firstIndex: Int
       var sells: [Transaction]
     }
 
-    var groupedSells: [SellGroupKey: SellGroup] = [:]
+    var groupedSells: [CalculationTimeline.DayKey: SellGroup] = [:]
 
     for (index, transaction) in transactions.enumerated() where transaction.type == .sell {
-      let key = SellGroupKey(
+      let key = CalculationTimeline.DayKey(
         asset: transaction.asset,
         day: CalculationTimeline.day(for: transaction.date))
 

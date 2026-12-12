@@ -11,16 +11,12 @@ struct CalculationSession {
     var holding = Section104Holding()
     var usedBuyQuantities: [UUID: Decimal] = [:]
     var allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:]
-    var previousOutboundDate = Date.distantPast
+    var nextAction = 0
   }
 
-  private let buysByAsset: [String: [Transaction]]
-  private let sellsByAsset: [String: [Transaction]]
-  private let spouseOutsByAsset: [String: [Transaction]]
-  private let outboundsByAsset: [String: [Transaction]]
-  private let eventsByAsset: [String: [AssetEvent]]
+  private let schedules: [String: AssetSchedule]
   private let distributions: DistributionPlan
-  private let allOutbounds: [Transaction]
+  private let groups: [[Transaction]]
   private struct Execution {
     var ledgers: [String: AssetLedger] = [:]
     var disposals: [Disposal] = []
@@ -37,41 +33,50 @@ struct CalculationSession {
     let spouseOuts = sortedTransactions.filter(\.type.isSpouseTransferOut)
     let outbounds = (sells + spouseOuts).sorted(by: CalculationTimeline.transactionSortsBefore)
 
-    self.buysByAsset = Dictionary(grouping: buys, by: \.asset)
-    self.sellsByAsset = Dictionary(grouping: sells, by: \.asset)
-    self.spouseOutsByAsset = Dictionary(grouping: spouseOuts, by: \.asset)
-    self.outboundsByAsset = Dictionary(grouping: outbounds, by: \.asset)
-    self.eventsByAsset = Dictionary(
-      grouping: self.distributions.events,
-      by: \.asset)
-    self.allOutbounds = outbounds
+    let buyRows = Dictionary(grouping: buys, by: \.asset)
+    let outboundRows = Dictionary(grouping: outbounds, by: \.asset)
+    let events = Dictionary(grouping: self.distributions.events, by: \.asset)
+    let assets = Set(buyRows.keys).union(outboundRows.keys).union(events.keys)
+    self.schedules = Dictionary(uniqueKeysWithValues: assets.map { asset in
+      (
+        asset,
+        AssetSchedule(
+          buys: buyRows[asset, default: []],
+          outbounds: outboundRows[asset, default: []],
+          events: events[asset, default: []]))
+    })
+    // Dictionary grouping retains each group's already canonical transaction order.
+    self.groups = Dictionary(grouping: outbounds) {
+      CalculationTimeline.dayKey(asset: $0.asset, date: $0.date)
+    }.values.sorted { CalculationTimeline.transactionSortsBefore($0[0], $1[0]) }
+  }
+
+  /// Advance the same cursor for disposal-day replay and final settlement.
+  private func replay(_ schedule: AssetSchedule, through date: Date?, ledger: inout AssetLedger) throws {
+    let start = ledger.nextAction
+    while ledger.nextAction < schedule.actions.count {
+      if let date, schedule.actions[ledger.nextAction].date > date { break }
+      ledger.nextAction += 1
+    }
+    guard start != ledger.nextAction else { return }
+    ledger.holding = try Section104Processor.processActions(
+      Array(schedule.actions[start ..< ledger.nextAction]), into: ledger.holding,
+      usedBuyQuantities: ledger.usedBuyQuantities, allocatedCapitalReturns: ledger.allocatedCapitalReturns,
+      groupIICost: self.distributions.groupIICost)
   }
 
   /// The input is reusable. All mutations belong to a single attempt.
   func run() throws -> Output {
     var state = Execution()
-    for outboundGroup in self.groupedOutboundsByAssetAndDay() {
+    for outboundGroup in self.groups {
       try self.process(outboundGroup, state: &state)
     }
 
-    let assets = Set(self.buysByAsset.keys)
-      .union(self.sellsByAsset.keys)
-      .union(self.spouseOutsByAsset.keys)
-      .union(self.eventsByAsset.keys)
     var finalHoldings: [String: Section104Holding] = [:]
     // Closing errors follow asset order, then event date within the asset.
-    for asset in assets.sorted() {
+    for (asset, schedule) in self.schedules.sorted(by: { $0.key < $1.key }) {
       var ledger = state.ledgers[asset, default: AssetLedger()]
-      let actions = Section104Processor.actions(
-        buys: self.buysByAsset[asset, default: []],
-        events: self.eventsByAsset[asset, default: []],
-        after: ledger.previousOutboundDate,
-        through: nil)
-      ledger.holding = try Section104Processor.processActions(
-        actions,
-        into: ledger.holding,
-        usedBuyQuantities: ledger.usedBuyQuantities,
-        allocatedCapitalReturns: ledger.allocatedCapitalReturns, groupIICost: self.distributions.groupIICost)
+      try self.replay(schedule, through: nil, ledger: &ledger)
       finalHoldings[asset] = Section104Processor.closingHolding(ledger.holding)
     }
 
@@ -85,16 +90,11 @@ struct CalculationSession {
 
   private func process(_ outboundGroup: [Transaction], state: inout Execution) throws {
     let asset = outboundGroup[0].asset
-    let outboundDate = outboundGroup[0].date
-    var ledger = state.ledgers[asset, default: AssetLedger()]
+    guard let schedule = self.schedules[asset] else { throw ConsistencyError.missingAllocation }
     let result = try self.processOutboundGroup(
       outboundGroup,
-      assetBuys: self.buysByAsset[asset, default: []],
-      assetEvents: self.eventsByAsset[asset, default: []],
-      assetOutbounds: self.outboundsByAsset[asset, default: []],
-      ledger: ledger)
-    ledger = result.updatedLedger
-
+      schedule: schedule,
+      ledger: state.ledgers[asset, default: AssetLedger()])
     for outbound in outboundGroup {
       guard let allocation = result.allocationByOutbound[outbound.id] else {
         throw ConsistencyError.missingAllocation
@@ -117,21 +117,7 @@ struct CalculationSession {
         state.spouseTransfersOut.append(SpouseTransferOut(transaction: outbound, costBasis: totalCost))
       }
     }
-    ledger.previousOutboundDate = outboundDate
-    state.ledgers[asset] = ledger
-  }
-
-  private struct OutboundGroupKey: Hashable {
-    let asset: String
-    let day: Date
-  }
-
-  private func groupedOutboundsByAssetAndDay() -> [[Transaction]] {
-    Dictionary(grouping: self.allOutbounds) { outbound in
-      OutboundGroupKey(asset: outbound.asset, day: CalculationTimeline.day(for: outbound.date))
-    }.values
-      .map { $0.sorted(by: CalculationTimeline.transactionSortsBefore) }
-      .sorted { CalculationTimeline.transactionSortsBefore($0[0], $1[0]) }
+    state.ledgers[asset] = result.updatedLedger
   }
 
   private struct OutboundGroupProcessResult {
@@ -141,9 +127,7 @@ struct CalculationSession {
 
   private func processOutboundGroup(
     _ outboundGroup: [Transaction],
-    assetBuys: [Transaction],
-    assetEvents: [AssetEvent],
-    assetOutbounds: [Transaction],
+    schedule: AssetSchedule,
     ledger: AssetLedger) throws -> OutboundGroupProcessResult
   {
     var ledger = ledger
@@ -161,10 +145,8 @@ struct CalculationSession {
 
     let (bnbMatches, bnbQuantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: groupedOutbound,
-      from: assetBuys,
+      schedule: schedule,
       usedBuyQuantities: ledger.usedBuyQuantities,
-      sortedEvents: assetEvents,
-      allOutbounds: assetOutbounds,
       allocatedCapitalReturns: &ledger.allocatedCapitalReturns,
       unavailableAtClose: self.distributions.unavailableAtClose)
 
@@ -172,16 +154,8 @@ struct CalculationSession {
       ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity
     }
 
-    let actions = Section104Processor.actions(
-      buys: assetBuys,
-      events: assetEvents,
-      after: ledger.previousOutboundDate,
-      through: outboundDate)
-    let processedHolding = try Section104Processor.processActions(
-      actions,
-      into: ledger.holding,
-      usedBuyQuantities: ledger.usedBuyQuantities,
-      allocatedCapitalReturns: ledger.allocatedCapitalReturns, groupIICost: self.distributions.groupIICost)
+    try self.replay(schedule, through: outboundDate, ledger: &ledger)
+    let processedHolding = ledger.holding
     let section104QuantityNeeded = groupedQuantity - bnbQuantityUsed
     let section104Matches = section104QuantityNeeded > 0
       ? Section104Processor.makeMatches(quantityNeeded: section104QuantityNeeded, holding: processedHolding)
@@ -191,7 +165,7 @@ struct CalculationSession {
     guard QuantityMaths.isReconciledMatch(requested: groupedQuantity, matched: matchedQuantity) else {
       if let laterDate = self.firstLaterAcquisitionDate(
         outboundDate: outboundDate,
-        buys: assetBuys)
+        purchases: schedule.purchases)
       {
         throw CalculationError.unsupportedLaterAcquisitionIdentification(
           asset: asset,
@@ -217,9 +191,9 @@ struct CalculationSession {
       allocationByOutbound: allocationByOutbound)
   }
 
-  private func firstLaterAcquisitionDate(outboundDate: Date, buys: [Transaction]) -> Date? {
+  private func firstLaterAcquisitionDate(outboundDate: Date, purchases: [AssetSchedule.Purchase]) -> Date? {
     guard let day30 = UTC.calendar.date(byAdding: .day, value: 30, to: outboundDate) else { return nil }
-    return buys.map(\.date).filter { $0 > day30 }.min()
+    return purchases.first { $0.date > day30 }?.date
   }
 
   private struct MatchAllocation {

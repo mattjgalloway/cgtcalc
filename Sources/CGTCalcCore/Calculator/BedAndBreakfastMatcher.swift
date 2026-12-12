@@ -18,112 +18,31 @@ enum BedAndBreakfastMatcher {
     }
   }
 
-  /// Returns same-day and 30-day rebuy matches for a sell, plus the total sell-date quantity matched.
-  /// - Parameters:
-  ///   - sell: The disposal being matched.
-  ///   - buys: Candidate buys for the same asset.
-  ///   - usedBuyQuantities: Buy-date quantities already consumed by earlier matches.
-  ///   - sortedEvents: Asset events for the same asset in chronological order.
-  ///   - allOutbounds: All outbound transactions for the asset (taxable sells and spouse transfers out).
-  /// - Returns: The matched rebuys and total quantity matched on the sell-date basis.
+  /// Match purchase days in order. Only later purchases reserve their own outflows.
   static func findMatches(
     for sell: Transaction,
-    from buys: [Transaction],
+    schedule: AssetSchedule,
     usedBuyQuantities: [UUID: Decimal],
-    sortedEvents: [AssetEvent],
-    allOutbounds: [Transaction]) throws -> ([BedAndBreakfastMatch], Decimal)
-  {
-    var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
-    return try self.findMatches(
-      for: sell,
-      from: buys,
-      usedBuyQuantities: usedBuyQuantities,
-      sortedEvents: sortedEvents,
-      allOutbounds: allOutbounds,
-      allocatedCapitalReturns: &allocatedCapitalReturns)
-  }
-
-  static func findMatches(
-    for sell: Transaction,
-    from buys: [Transaction],
-    usedBuyQuantities: [UUID: Decimal],
-    sortedEvents: [AssetEvent],
-    allOutbounds: [Transaction],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
-    unavailableAtClose: [CalculationTimeline.DayKey: Decimal] = [:]) throws -> ([BedAndBreakfastMatch], Decimal)
+    unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws -> ([BedAndBreakfastMatch], Decimal)
   {
-    var bnbMatches: [BedAndBreakfastMatch] = []
-    var totalQuantityMatched: Decimal = 0
-    var remainingToMatch = sell.quantity
-
-    let asset = sell.asset
-    let sellDate = sell.date
-
-    let availableBuys = buys.filter { buy in
-      buy.asset == asset &&
-        buy.id != sell.id
+    var matches: [BedAndBreakfastMatch] = []
+    var matched: Decimal = 0
+    var remaining = sell.quantity
+    guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: sell.date) else { throw ArithmeticRangeError() }
+    for purchase in schedule.candidates(from: sell.date, through: end) {
+      guard remaining > 0 else { break }
+      let result = try self.matchGroup(
+        purchase.rows, remainingToMatch: remaining, usedBuyQuantities: usedBuyQuantities,
+        reserved: purchase.date == sell.date ? 0 : purchase.reserved,
+        sellDate: sell.date, sortedEvents: schedule.events, nextOutbound: purchase.nextOutbound,
+        previouslyAllocated: allocatedCapitalReturns, unavailableAtClose: unavailableAtClose)
+      matches.append(contentsOf: result.matches)
+      allocatedCapitalReturns.merge(result.allocatedCapitalReturns, uniquingKeysWith: CapitalReturnAllocation.adding)
+      matched += result.quantityMatched
+      remaining -= result.quantityMatched
     }
-
-    let sameDayBuys = availableBuys.filter { buy in
-      UTC.calendar.isDate(buy.date, inSameDayAs: sellDate)
-    }.sorted { $0.date < $1.date }
-
-    for buyGroup in self.groupedBuysByDay(sameDayBuys) {
-      guard remainingToMatch > 0 else { break }
-      let groupResult = try self.matchGroup(
-        buyGroup,
-        remainingToMatch: remainingToMatch,
-        usedBuyQuantities: usedBuyQuantities,
-        sellDate: sellDate,
-        sortedEvents: sortedEvents,
-        allOutbounds: allOutbounds,
-        previouslyAllocated: allocatedCapitalReturns,
-        unavailableAtClose: unavailableAtClose)
-      guard groupResult.quantityMatched > 0 else { continue }
-      bnbMatches.append(contentsOf: groupResult.matches)
-      allocatedCapitalReturns.merge(
-        groupResult.allocatedCapitalReturns,
-        uniquingKeysWith: CapitalReturnAllocation.adding)
-      totalQuantityMatched += groupResult.quantityMatched
-      remainingToMatch -= groupResult.quantityMatched
-    }
-
-    let thirtyDaysAfter = UTC.calendar.date(byAdding: .day, value: 30, to: sellDate)!
-    let windowBuys = availableBuys.filter { buy in
-      buy.date > sellDate &&
-        buy.date <= thirtyDaysAfter &&
-        !UTC.calendar.isDate(buy.date, inSameDayAs: sellDate)
-    }.sorted { $0.date < $1.date }
-
-    let outboundsByDay = Dictionary(grouping: allOutbounds, by: { CalculationTimeline.day(for: $0.date) })
-
-    for buyGroup in self.groupedBuysByDay(windowBuys) {
-      guard remainingToMatch > 0 else { break }
-      let buyDay = CalculationTimeline.day(for: buyGroup[0].date)
-      let sameDaySellQuantity = outboundsByDay[buyDay, default: []]
-        .reduce(Decimal(0)) { total, sameDaySell in
-          total + sameDaySell.quantity
-        }
-      let groupResult = try self.matchGroup(
-        buyGroup,
-        remainingToMatch: remainingToMatch,
-        usedBuyQuantities: usedBuyQuantities,
-        reserved: sameDaySellQuantity,
-        sellDate: sellDate,
-        sortedEvents: sortedEvents,
-        allOutbounds: allOutbounds,
-        previouslyAllocated: allocatedCapitalReturns,
-        unavailableAtClose: unavailableAtClose)
-      guard groupResult.quantityMatched > 0 else { continue }
-      bnbMatches.append(contentsOf: groupResult.matches)
-      allocatedCapitalReturns.merge(
-        groupResult.allocatedCapitalReturns,
-        uniquingKeysWith: CapitalReturnAllocation.adding)
-      totalQuantityMatched += groupResult.quantityMatched
-      remainingToMatch -= groupResult.quantityMatched
-    }
-
-    return (bnbMatches, totalQuantityMatched)
+    return (matches, matched)
   }
 
   /// Converts a rebuy quantity back to the sell-date share basis after any splits or reverse splits.
@@ -288,12 +207,6 @@ enum BedAndBreakfastMatcher {
     return adjustedQuantity
   }
 
-  private static func groupedBuysByDay(_ buys: [Transaction]) -> [[Transaction]] {
-    Dictionary(grouping: buys, by: { CalculationTimeline.day(for: $0.date) })
-      .sorted(by: { $0.key < $1.key })
-      .map { _, buysOnDay in buysOnDay.sorted(by: CalculationTimeline.transactionSortsBefore) }
-  }
-
   private static func matchGroup(
     _ buys: [Transaction],
     remainingToMatch: Decimal,
@@ -301,7 +214,7 @@ enum BedAndBreakfastMatcher {
     reserved: Decimal = 0,
     sellDate: Date,
     sortedEvents: [AssetEvent],
-    allOutbounds: [Transaction],
+    nextOutbound: Date?,
     previouslyAllocated: [UUID: CapitalReturnAllocation],
     unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws -> (
     matches: [BedAndBreakfastMatch],
@@ -323,7 +236,6 @@ enum BedAndBreakfastMatcher {
     // Equalisation belongs to the same acquisition day as the matched cost.
     // Validate once before attributing the reduction to individual source rows.
     let acquisitionCost = day.pricing.share(from: day.used, to: day.used + buyUnits)
-    let nextOutbound = allOutbounds.filter { $0.asset == buy.asset && $0.date > buy.date }.map(\.date).min()
     // Reserve physical depletion for the same-day match first, then earlier
     // disposals in chronological order. Only the surviving slice can earn a return.
     let key = CalculationTimeline.dayKey(asset: buy.asset, date: buy.date)

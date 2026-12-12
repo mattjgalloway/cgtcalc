@@ -218,4 +218,17 @@ final class CalculationSessionTests: XCTestCase {
       }
     }
   }
+
+  func testScheduleLimitsWindowAndIndexesFutureReservations() {
+    let purchases = ["01", "02", "31"].map { TestSupport.buy("\($0)/01/2020", "A", 10, 1, 0) }
+    let next = TestSupport.buy("01/02/2020", "A", 10, 2, 0)
+    let sale = TestSupport.sell("31/01/2020", "A", 2, 20, 0)
+    let transfer = TestSupport.spouseOut("31/01/2020", "A", 1)
+    let schedule = AssetSchedule(buys: [next] + purchases, outbounds: [sale, transfer], events: [])
+    let days = schedule.candidates(from: purchases[0].date, through: sale.date)
+    XCTAssertEqual(days.map(\.date), purchases.map(\.date))
+    XCTAssertEqual(days.map(\.reserved), [0, 0, 3])
+    XCTAssertEqual(days.first?.nextOutbound, sale.date)
+    XCTAssertNil(days.last?.nextOutbound)
+  }
 }

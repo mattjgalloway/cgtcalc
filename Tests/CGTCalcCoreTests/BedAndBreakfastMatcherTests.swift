@@ -1,4 +1,5 @@
 @testable import CGTCalcCore
+import Foundation
 import XCTest
 
 final class BedAndBreakfastMatcherTests: XCTestCase {
@@ -333,5 +334,32 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     XCTAssertEqual(matches.count, 2)
     XCTAssertEqual(matches[0].buyTransaction.id, buyEarlier.id)
     XCTAssertEqual(matches[1].buyTransaction.id, buyLater.id)
+  }
+}
+
+private extension BedAndBreakfastMatcher {
+  static func findMatches(for sell: Transaction, from buys: [Transaction], usedBuyQuantities: [UUID: Decimal],
+                          sortedEvents: [AssetEvent],
+                          allOutbounds: [Transaction]) throws -> ([BedAndBreakfastMatch], Decimal)
+  {
+    var allocated: [UUID: CapitalReturnAllocation] = [:]
+    return try self.findMatches(for: sell, from: buys, usedBuyQuantities: usedBuyQuantities, sortedEvents: sortedEvents,
+                                allOutbounds: allOutbounds, allocatedCapitalReturns: &allocated)
+  }
+
+  static func findMatches(
+    for sell: Transaction,
+    from buys: [Transaction],
+    usedBuyQuantities: [UUID: Decimal],
+    sortedEvents: [AssetEvent],
+    allOutbounds: [Transaction],
+    allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation]) throws -> ([BedAndBreakfastMatch], Decimal)
+  {
+    let schedule = AssetSchedule(
+      buys: buys.filter { $0.asset == sell.asset },
+      outbounds: allOutbounds,
+      events: sortedEvents)
+    return try self.findMatches(for: sell, schedule: schedule, usedBuyQuantities: usedBuyQuantities,
+                                allocatedCapitalReturns: &allocatedCapitalReturns, unavailableAtClose: [:])
   }
 }
