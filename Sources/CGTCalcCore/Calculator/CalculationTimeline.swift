@@ -8,7 +8,7 @@ enum CalculationTimeline {
 
   private struct DistributionKey: Hashable {
     let dayKey: DayKey
-    let type: AssetEventType
+    let category: AssetEvent.Distribution.Category
   }
 
   static func day(for date: Date) -> Date {
@@ -41,7 +41,7 @@ enum CalculationTimeline {
     for event in assetEvents {
       let key = self.dayKey(asset: event.asset, date: event.date)
       rowTypesByKey[key, default: []].append(event.type.rawValue)
-      if event.distributionType == nil {
+      if event.distribution == nil {
         restructureCountByKey[key, default: 0] += 1
       } else {
         distributionCountByKey[key, default: 0] += 1
@@ -64,38 +64,36 @@ enum CalculationTimeline {
     }
   }
 
+  /// Combine each day's components once, preserving all contributing source rows.
   static func groupDistributions(_ events: [AssetEvent]) -> [AssetEvent] {
-    let grouped = Dictionary(grouping: events.compactMap { event -> (DistributionKey, AssetEvent)? in
-      guard let type = event.distributionType else { return nil }
-      return (DistributionKey(dayKey: self.dayKey(asset: event.asset, date: event.date), type: type), event)
-    }, by: \.0)
+    struct Group {
+      let first: AssetEvent
+      var total: AssetEvent.Distribution
+      var sourceIDs: [UUID] = []
 
-    var emittedKeys: Set<DistributionKey> = []
-    return events.compactMap { event in
-      guard let type = event.distributionType else { return event }
-      let key = DistributionKey(dayKey: self.dayKey(asset: event.asset, date: event.date), type: type)
-      guard emittedKeys.insert(key).inserted else { return nil }
-
-      let groupedEvents = grouped[key, default: []].map(\.1)
-      let amount = groupedEvents.reduce(Decimal(0)) { $0 + $1.distributionAmount }
-      let value = groupedEvents.reduce(Decimal(0)) { $0 + $1.distributionValue }
-      let kind: AssetEvent.Kind = switch type {
-      case .capitalReturn:
-        .capitalReturn(amount: amount, value: value)
-      case .dividend:
-        .dividend(amount: amount, value: value)
-      case .split, .unsplit, .restruct:
-        preconditionFailure("Only distribution events can be grouped")
+      mutating func append(_ distribution: AssetEvent.Distribution, from event: AssetEvent) {
+        self.total.amount += distribution.amount
+        self.total.value += distribution.value
+        self.sourceIDs.append(contentsOf: event.sourceIDs)
       }
-      var groupedEvent = AssetEvent(
-        id: event.id,
-        sourceOrder: event.sourceOrder,
-        date: event.date,
-        asset: event.asset,
-        kind: kind)
-      groupedEvent.sourceIDs = groupedEvents.map(\.id)
-      return groupedEvent
-    }.sorted(by: self.assetEventSortsBefore)
+    }
+
+    var result: [AssetEvent] = []
+    var groups: [DistributionKey: Group] = [:]
+    for event in events {
+      guard let distribution = event.distribution else {
+        result.append(event)
+        continue
+      }
+      let key = DistributionKey(dayKey: self.dayKey(asset: event.asset, date: event.date),
+                                category: distribution.category)
+      groups[key, default: Group(first: event, total: .init(category: distribution.category, amount: 0, value: 0))]
+        .append(distribution, from: event)
+    }
+    for group in groups.values {
+      result.append(group.first.replacingDistribution(group.total, sourceIDs: group.sourceIDs))
+    }
+    return result.sorted(by: self.assetEventSortsBefore)
   }
 
   static func transactionSortsBefore(_ lhs: Transaction, _ rhs: Transaction) -> Bool {

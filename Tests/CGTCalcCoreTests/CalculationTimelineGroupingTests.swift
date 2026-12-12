@@ -51,8 +51,8 @@ final class CalculationTimelineGroupingTests: XCTestCase {
     let grouped = CalculationTimeline.groupDistributions(events)
 
     XCTAssertEqual(grouped.count, 1)
-    XCTAssertEqual(grouped[0].distributionAmount, 100)
-    XCTAssertEqual(grouped[0].distributionValue, 11)
+    XCTAssertEqual(grouped[0].distribution?.amount, 100)
+    XCTAssertEqual(grouped[0].distribution?.value, 11)
   }
 
   func testKeepsDividendAndCapitalReturnAsSeparateLogicalEvents() {
@@ -66,12 +66,12 @@ final class CalculationTimelineGroupingTests: XCTestCase {
     let grouped = CalculationTimeline.groupDistributions(events)
 
     XCTAssertEqual(grouped.count, 2)
-    XCTAssertEqual(grouped[0].distributionType, .dividend)
-    XCTAssertEqual(grouped[0].distributionAmount, 100)
-    XCTAssertEqual(grouped[0].distributionValue, 11)
-    XCTAssertEqual(grouped[1].distributionType, .capitalReturn)
-    XCTAssertEqual(grouped[1].distributionAmount, 100)
-    XCTAssertEqual(grouped[1].distributionValue, 7)
+    XCTAssertEqual(grouped[0].distribution?.category, .dividend)
+    XCTAssertEqual(grouped[0].distribution?.amount, 100)
+    XCTAssertEqual(grouped[0].distribution?.value, 11)
+    XCTAssertEqual(grouped[1].distribution?.category, .capitalReturn)
+    XCTAssertEqual(grouped[1].distribution?.amount, 100)
+    XCTAssertEqual(grouped[1].distribution?.value, 7)
   }
 
   func testEmitsDividendBeforeCapitalReturnRegardlessOfInputOrder() {
@@ -81,7 +81,7 @@ final class CalculationTimelineGroupingTests: XCTestCase {
     for events in [[capitalReturn, dividend], [dividend, capitalReturn]] {
       let grouped = CalculationTimeline.groupDistributions(events)
 
-      XCTAssertEqual(grouped.map(\.distributionType), [.dividend, .capitalReturn])
+      XCTAssertEqual(grouped.map(\.distribution?.category), [.dividend, .capitalReturn])
     }
   }
 
@@ -93,5 +93,17 @@ final class CalculationTimelineGroupingTests: XCTestCase {
     ]
 
     XCTAssertEqual(CalculationTimeline.groupDistributions(events).count, 3)
+  }
+
+  func testGroupingAgainPreservesTheUnderlyingRowsAndKeepsRestructuresSeparate() throws {
+    let first = TestSupport.dividend("01/01/2020", "A", 3, 1)
+    let second = TestSupport.dividend("01/01/2020", "A", 5, 2)
+    let split = try AssetEvent(type: .split, date: TestSupport.date("02/01/2020"), asset: "A", multiplier: 2)
+    let grouped = CalculationTimeline.groupDistributions([first, split, second])
+    let again = CalculationTimeline.groupDistributions(grouped)
+    XCTAssertEqual(again.map(\.sourceIDs), [[first.id, second.id], [split.id]])
+    XCTAssertEqual(again.first?.distribution?.amount, 8)
+    XCTAssertEqual(again.first?.distribution?.value, 3)
+    XCTAssertNil(again.last?.distribution)
   }
 }

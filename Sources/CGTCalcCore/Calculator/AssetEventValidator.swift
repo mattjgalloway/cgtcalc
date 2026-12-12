@@ -19,7 +19,7 @@ enum AssetEventValidator {
   /// Normalize accepted broker quantities and retain the physical cost floor for pool replay.
   static func plan(transactions: [Transaction], assetEvents: [AssetEvent]) throws -> DistributionPlan {
     let grouped = CalculationTimeline.groupDistributions(assetEvents)
-    guard grouped.contains(where: { $0.distributionType != nil }) else {
+    guard grouped.contains(where: { $0.distribution != nil }) else {
       return DistributionPlan(events: grouped)
     }
     let trades = Dictionary(grouping: transactions) { CalculationTimeline.dayKey(asset: $0.asset, date: $0.date) }
@@ -32,27 +32,25 @@ enum AssetEventValidator {
       let dayEvents = events[key, default: []]
       var uplift: Decimal = 0
       for event in dayEvents {
-        if let ratio = UnitRatio(event) {
-          holding.rescale(by: ratio)
+        guard var distribution = event.distribution else {
+          if let ratio = UnitRatio(event) { holding.rescale(by: ratio) }
           plan.events.append(event)
           continue
         }
-        let expected = event.type == .dividend ? max(0, holding.quantity) : holding.groupIIQuantity
+        let expected = distribution.category == .dividend ? max(0, holding.quantity) : holding.groupIIQuantity
         try self.validateDistributionAmount(
-          asset: event.asset, date: event.date, type: event.type, expected: expected, actual: event.distributionAmount)
-        if event.type == .dividend {
+          asset: event.asset, date: event.date, type: event.type, expected: expected, actual: distribution.amount)
+        switch distribution.category {
+        case .dividend:
           uplift = EventAllocationMath.cumulativeValue(
-            totalValue: event.distributionValue, allocatedQuantity: holding.groupIIQuantity, totalQuantity: expected)
-        } else {
+            totalValue: distribution.value, allocatedQuantity: holding.groupIIQuantity, totalQuantity: expected)
+        case .capitalReturn:
           plan.groupIICost[event.id] = holding.groupIICost + uplift
         }
-        var normalized = try AssetEvent(
-          id: event.id, sourceOrder: event.sourceOrder, type: event.type, date: event.date, asset: event.asset,
-          distributionAmount: expected, distributionValue: event.distributionValue)
-        normalized.sourceIDs = event.sourceIDs
-        plan.events.append(normalized)
+        distribution.amount = expected
+        plan.events.append(event.replacingDistribution(distribution, sourceIDs: event.sourceIDs))
       }
-      if dayEvents.contains(where: { $0.distributionType != nil }) {
+      if dayEvents.contains(where: { $0.distribution != nil }) {
         holding.closePeriod()
       }
       if let rows = trades[key] {

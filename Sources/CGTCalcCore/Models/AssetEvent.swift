@@ -154,33 +154,39 @@ extension AssetEvent {
     }
   }
 
-  var distributionType: AssetEventType? {
+  /// A distribution always has both quantities. Restructures have neither.
+  struct Distribution {
+    enum Category { case dividend, capitalReturn }
+
+    let category: Category
+    var amount: Decimal
+    var value: Decimal
+
+    var kind: Kind {
+      switch self.category {
+      case .dividend: .dividend(amount: self.amount, value: self.value)
+      case .capitalReturn: .capitalReturn(amount: self.amount, value: self.value)
+      }
+    }
+  }
+
+  var distribution: Distribution? {
     switch self.kind {
-    case .capitalReturn:
-      .capitalReturn
-    case .dividend:
-      .dividend
+    case .capitalReturn(let amount, let value):
+      Distribution(category: .capitalReturn, amount: amount, value: value)
+    case .dividend(let amount, let value):
+      Distribution(category: .dividend, amount: amount, value: value)
     case .split, .unsplit, .restruct:
       nil
     }
   }
 
-  var distributionAmount: Decimal {
-    switch self.kind {
-    case .capitalReturn(let amount, _), .dividend(let amount, _):
-      amount
-    case .split, .unsplit, .restruct:
-      0
-    }
-  }
-
-  var distributionValue: Decimal {
-    switch self.kind {
-    case .capitalReturn(_, let value), .dividend(_, let value):
-      value
-    case .split, .unsplit, .restruct:
-      0
-    }
+  /// Preserve the first row's metadata as the distribution is grouped or normalized.
+  func replacingDistribution(_ distribution: Distribution, sourceIDs: [UUID]) -> Self {
+    var result = Self(id: self.id, sourceOrder: self.sourceOrder, date: self.date, asset: self.asset,
+                      kind: distribution.kind)
+    result.sourceIDs = sourceIDs
+    return result
   }
 }
 

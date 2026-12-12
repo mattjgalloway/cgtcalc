@@ -10,8 +10,8 @@ final class AssetEventValidatorTests: XCTestCase {
       transactions: [buy],
       assetEvents: [event])
 
-    XCTAssertEqual(normalized.events[0].distributionAmount, 100000)
-    XCTAssertEqual(normalized.events[0].distributionValue, 100)
+    XCTAssertEqual(normalized.events[0].distribution?.amount, 100000)
+    XCTAssertEqual(normalized.events[0].distribution?.value, 100)
   }
 
   func testNormalizesToleratedCapitalReturnAmountToEligibleGroupTwoQuantity() throws {
@@ -22,8 +22,8 @@ final class AssetEventValidatorTests: XCTestCase {
       transactions: [buy],
       assetEvents: [event])
 
-    XCTAssertEqual(normalized.events[0].distributionAmount, 100000)
-    XCTAssertEqual(normalized.events[0].distributionValue, 100)
+    XCTAssertEqual(normalized.events[0].distribution?.amount, 100000)
+    XCTAssertEqual(normalized.events[0].distribution?.value, 100)
   }
 
   func testRejectsDividendWithWrongAmount() {

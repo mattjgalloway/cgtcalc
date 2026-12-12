@@ -155,8 +155,8 @@ final class Section104ProcessorTests: XCTestCase {
 
     XCTAssertEqual(firstBuy.sourceOrder, 1)
     XCTAssertEqual(secondBuy.sourceOrder, 2)
-    XCTAssertEqual(firstEvent.distributionType, .dividend)
-    XCTAssertEqual(secondEvent.distributionType, .capitalReturn)
+    XCTAssertEqual(firstEvent.distribution?.category, .dividend)
+    XCTAssertEqual(secondEvent.distribution?.category, .capitalReturn)
   }
 
   func testProcessActionsBuildsHoldingAndAppliesCapitalReturn() throws {
