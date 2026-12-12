@@ -163,4 +163,21 @@ final class CalculationSessionTests: XCTestCase {
     XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 3)
     XCTAssertEqual(result.holdings["A"]?.quantity, Decimal.parse("0.0000000000000001"))
   }
+
+  func testMixedSaleAndTransferReceiveTheirShareOfTheCombinedCost() throws {
+    for date in ["01/01/2025", "01/03/2025"] {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2025 A 1 11 0
+      BUY 01/01/2025 A 1 11 0
+      BUY 01/01/2025 A 1 11 0
+      SELL \(date) A 1 20 0
+      SPOUSEOUT \(date) A 2
+      """)
+      let result = try CGTEngine.calculate(inputData: input)
+      let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      XCTAssertEqual(disposal.rawAllowableCosts, 11)
+      XCTAssertEqual(disposal.gain, 9)
+      XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 22)
+    }
+  }
 }

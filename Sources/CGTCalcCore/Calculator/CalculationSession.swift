@@ -228,72 +228,46 @@ struct CalculationSession {
   {
     let totalQuantity = outbounds.reduce(Decimal(0)) { $0 + $1.quantity }
     guard totalQuantity > 0 else { return [:] }
-    var allocations = Dictionary(uniqueKeysWithValues: outbounds.map { ($0.id, MatchAllocation()) })
-    var cumulativeOutboundQuantity: Decimal = 0
-
+    var allocations: [UUID: MatchAllocation] = [:]
+    var through: Decimal = 0
     for outbound in outbounds.sorted(by: self.outboundAllocationSortsBefore) {
-      let previousQuantity = cumulativeOutboundQuantity
-      cumulativeOutboundQuantity += outbound.quantity
+      let start = through
+      through += outbound.quantity
+
+      // Use the same endpoints across source rows and destinations. In particular,
+      // the sum passed to a sale must equal its share of the combined cost.
+      func share(_ total: Decimal) -> Decimal {
+        CostAllocation(cost: total, quantity: totalQuantity).share(from: start, to: through)
+      }
+      var costThrough: Decimal = 0
+      var unitsThrough: Decimal = 0
+      func portion(_ amount: Decimal, cumulative: inout Decimal) -> Decimal {
+        let previous = cumulative
+        cumulative += amount
+        return share(cumulative) - share(previous)
+      }
+
       allocations[outbound.id] = MatchAllocation(
         bedAndBreakfastMatches: bnbMatches.map { match in
           BedAndBreakfastMatch(
             buyTransaction: match.buyTransaction,
-            quantity: self.cumulativeAllocation(
-              of: match.quantity,
-              from: previousQuantity,
-              through: cumulativeOutboundQuantity,
-              totalQuantity: totalQuantity),
-            buyDateQuantity: self.cumulativeAllocation(
-              of: match.buyDateQuantity,
-              from: previousQuantity,
-              through: cumulativeOutboundQuantity,
-              totalQuantity: totalQuantity),
-            eventAdjustment: self.cumulativeAllocation(
-              of: match.eventAdjustment,
-              from: previousQuantity,
-              through: cumulativeOutboundQuantity,
-              totalQuantity: totalQuantity),
-            cost: self.cumulativeAllocation(
-              of: match.cost,
-              from: previousQuantity,
-              through: cumulativeOutboundQuantity,
-              totalQuantity: totalQuantity))
+            quantity: portion(match.quantity, cumulative: &unitsThrough),
+            buyDateQuantity: share(match.buyDateQuantity),
+            eventAdjustment: share(match.eventAdjustment),
+            cost: portion(match.cost, cumulative: &costThrough))
         },
         section104Matches: section104Matches.map { match in
           Section104Match(
             transactionId: match.transactionId,
             sourceOrder: match.sourceOrder,
-            quantity: self.cumulativeAllocation(
-              of: match.quantity,
-              from: previousQuantity,
-              through: cumulativeOutboundQuantity,
-              totalQuantity: totalQuantity),
-            cost: self.cumulativeAllocation(
-              of: match.cost,
-              from: previousQuantity,
-              through: cumulativeOutboundQuantity,
-              totalQuantity: totalQuantity),
+            quantity: portion(match.quantity, cumulative: &unitsThrough),
+            cost: portion(match.cost, cumulative: &costThrough),
             date: match.date,
             poolQuantity: match.poolQuantity,
             poolCost: match.poolCost)
         })
     }
     return allocations
-  }
-
-  private func cumulativeAllocation(
-    of value: Decimal,
-    from previousQuantity: Decimal,
-    through cumulativeQuantity: Decimal,
-    totalQuantity: Decimal) -> Decimal
-  {
-    EventAllocationMath.cumulativeValue(
-      totalValue: value,
-      allocatedQuantity: cumulativeQuantity,
-      totalQuantity: totalQuantity) - EventAllocationMath.cumulativeValue(
-      totalValue: value,
-      allocatedQuantity: previousQuantity,
-      totalQuantity: totalQuantity)
   }
 
   private func outboundAllocationSortsBefore(_ lhs: Transaction, _ rhs: Transaction) -> Bool {
