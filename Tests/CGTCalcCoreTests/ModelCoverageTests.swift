@@ -186,7 +186,8 @@ final class ModelCoverageTests: XCTestCase {
 
     let split = try XCTUnwrap(taxReturn.specialRateSplit)
     XCTAssertEqual(split.label, "29th October")
-    XCTAssertEqual(split.gainsToAndIncludingLabelDate, 3.5)
+    XCTAssertEqual(split.gainsToAndIncludingLabelDate, 3)
+    XCTAssertEqual(split.gainsToAndIncludingLabelDate + split.gainsAfterLabelDate, taxReturn.totalGains)
     XCTAssertEqual(split.gainsAfterLabelDate, 4)
   }
 }

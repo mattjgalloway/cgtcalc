@@ -209,10 +209,17 @@ public struct Disposal: Identifiable {
     self.bedAndBreakfastMatches = bedAndBreakfastMatches
   }
 
+  /// Signed amount used for the disposal workings in the requested reporting mode.
+  public func gain(for mode: RoundingMode) -> Decimal {
+    mode == .aggregate ? self.rawGain : TaxMethods.roundedGain(self.rawGain)
+  }
+
+  /// Classification of the legacy whole-pound gain. Use gain(for:) for aggregate workings.
   public var isLoss: Bool {
     self.gain < 0
   }
 
+  /// Classification of the legacy whole-pound gain. Use gain(for:) for aggregate workings.
   public var isGain: Bool {
     self.gain > 0
   }
@@ -366,7 +373,50 @@ public struct CalculationResult {
     CalculationTimeline.groupDistributions(self.assetEvents)
   }
 
-  /// Creates the full calculator output model.
+  public enum AssemblyError: Error, Equatable {
+    case inconsistentYear(Int)
+    case inconsistentDisposal(UUID)
+  }
+
+  /// Check independently supplied summaries and derive the final carry. Supply years chronologically.
+  /// The regular engine already produces these values together and need not validate them a second time.
+  public init(validating years: [TaxYearSummary], roundingMode: RoundingMode,
+              transactions: [Transaction], assetEvents: [AssetEvent], holdings: [String: Section104Holding] = [:],
+              spouseTransfersOut: [SpouseTransferOut] = []) throws
+  {
+    var checked: [TaxYearSummary] = []
+    var carry: Decimal = 0
+    for year in years {
+      let failure = AssemblyError.inconsistentYear(year.taxYear.startYear)
+      guard year.roundingMode == roundingMode, year.exemption.isFinite, year.exemption >= 0,
+            checked.last.map({ $0.taxYear < year.taxYear }) ?? true else { throw failure }
+      for d in year.disposals {
+        let sale = d.sellTransaction
+        let cost = d.bedAndBreakfastMatches.reduce(Decimal.zero) { $0 + $1.cost }
+          + d.section104Matches.reduce(Decimal.zero) { $0 + $1.cost }
+        let reconciles = d.rawGain == d.rawProceeds - d.rawAllowableCosts
+          || (d.rawGain == d.rawProceeds - cost - sale.expenses && d.rawAllowableCosts == cost + sale.expenses)
+        guard sale.type == .sell, d.taxYear == year.taxYear, TaxYear.from(date: sale.date) == year.taxYear,
+              d.gain == d.gain(for: .perDisposal), d.rawProceeds == sale.proceeds, reconciles
+        else {
+          throw AssemblyError.inconsistentDisposal(d.id)
+        }
+      }
+      let expected = try TaxYearSummarizer.makeYear(year.taxYear, disposals: year.disposals,
+                                                    rates: TaxRates(exemption: year.exemption), openingLoss: carry,
+                                                    roundingMode: roundingMode)
+      guard year.totalGain == expected.totalGain, year.totalLoss == expected.totalLoss,
+            year.netGain == expected.netGain, year.taxableGain == expected.taxableGain,
+            year.lossCarryForward == expected.lossCarryForward else { throw failure }
+      checked.append(expected)
+      carry = expected.lossCarryForward
+    }
+    self.init(taxYearSummaries: checked, transactions: transactions, assetEvents: assetEvents, lossCarryForward: carry,
+              holdings: holdings, spouseTransfersOut: spouseTransfersOut, roundingMode: roundingMode)
+  }
+
+  /// Creates the full calculator output model without checking supplied totals.
+  /// Prefer init(validating:...) when composing results from multiple calculations.
   /// - Parameters:
   ///   - taxYearSummaries: Per-year disposal summaries.
   ///   - transactions: Original parsed transactions in input order.

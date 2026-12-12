@@ -76,7 +76,7 @@ struct DisposalReportEntry {
   let section104: Section104Component?
 
   var gain: Decimal {
-    self.roundingMode == .aggregate ? self.disposal.rawGain : self.disposal.gain
+    self.disposal.gain(for: self.roundingMode)
   }
 
   /// Share half a penny of display error across the sale rate, pool rate and

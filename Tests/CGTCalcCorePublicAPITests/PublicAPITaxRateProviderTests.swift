@@ -128,4 +128,40 @@ final class PublicAPITaxRateProviderTests: XCTestCase {
       XCTAssertEqual(result.taxYearSummaries.first?.taxableGain, 10000)
     }
   }
+
+  func testCheckedAssemblyRejectsMixedModesAndUnrelatedTotals() throws {
+    let data = try InputParser.parse(content: "BUY 01/05/2024 A 1 1 0\nSELL 02/05/2024 A 1 1.9 0")
+    let aggregate = try CGTEngine.calculate(inputData: data, roundingMode: .aggregate)
+    let year = try XCTUnwrap(aggregate.taxYearSummaries.first)
+    let d = try XCTUnwrap(year.disposals.first)
+    XCTAssertEqual(d.gain(for: .aggregate), 0.9)
+    XCTAssertEqual(d.gain(for: .perDisposal), 0)
+    XCTAssertNoThrow(try CalculationResult(
+      validating: [year],
+      roundingMode: .aggregate,
+      transactions: aggregate.transactions,
+      assetEvents: []))
+    XCTAssertThrowsError(try CalculationResult(
+      validating: [year],
+      roundingMode: .perDisposal,
+      transactions: [],
+      assetEvents: []))
+    let inconsistent = TaxYearSummary(
+      taxYear: year.taxYear,
+      disposals: [d],
+      totalGain: 100,
+      totalLoss: 0,
+      netGain: 100,
+      exemption: 3000,
+      taxableGain: 0,
+      lossCarryForward: 0)
+    XCTAssertThrowsError(try CalculationResult(
+      validating: [inconsistent],
+      roundingMode: .perDisposal,
+      transactions: [],
+      assetEvents: []))
+    let empty = try CalculationResult(validating: [], roundingMode: .aggregate, transactions: [], assetEvents: [])
+    XCTAssertEqual(empty.roundingMode, .aggregate)
+    XCTAssertEqual(empty.lossCarryForward, 0)
+  }
 }

@@ -31,40 +31,52 @@ enum TaxYearSummarizer {
           startYear: taxYear.startYear,
           providerIdentifier: taxRateProvider.identifier)
       }
-      let taxReturn = TaxReturnMath(taxYear: taxYear, disposals: yearDisposals, roundingMode: roundingMode)
-      for totals in [taxReturn.exact, taxReturn.reported] {
-        try ArithmeticRangeError.check(totals.proceeds, totals.allowableCosts, totals.gains, totals.losses)
-      }
-      let exemption = roundingMode == .aggregate ? TaxMethods.roundedUpToWholePounds(rates.exemption) : rates.exemption
-      let netGain = taxReturn.totalGains - taxReturn.totalLosses
-      let gainAfterExemption = max(0, netGain - exemption)
-      let newlyAvailable = switch roundingMode {
-      case .perDisposal:
-        max(0, -netGain)
-      case .aggregate:
-        // Independently rounded gain and loss boxes can show a loss even when the exact amounts offset.
-        TaxMethods.roundedUpToWholePounds(max(0, taxReturn.exact.losses - taxReturn.exact.gains))
-      }
-      let relief = TaxYearSummary.LossRelief(
-        openingBalance: lossCarryForward,
-        used: min(lossCarryForward, gainAfterExemption),
-        newlyAvailable: newlyAvailable)
-      try ArithmeticRangeError.check(relief.closingBalance)
-      lossCarryForward = relief.closingBalance
-
-      summaries.append(TaxYearSummary(
-        taxYear: taxYear,
+      let summary = try makeYear(
+        taxYear,
         disposals: yearDisposals,
-        totalGain: taxReturn.totalGains,
-        totalLoss: taxReturn.totalLosses,
-        netGain: netGain,
-        exemption: exemption,
-        taxableGain: gainAfterExemption - relief.used,
-        lossCarryForward: lossCarryForward,
-        taxReturnMath: taxReturn,
-        lossRelief: relief))
+        rates: rates,
+        openingLoss: lossCarryForward,
+        roundingMode: roundingMode)
+      summaries.append(summary)
+      lossCarryForward = summary.lossCarryForward
     }
 
     return TaxYearSummaryResult(summaries: summaries, lossCarryForward: lossCarryForward)
+  }
+
+  /// Derive the annual amounts and carry together for both calculation and checked assembly.
+  static func makeYear(_ taxYear: TaxYear, disposals yearDisposals: [Disposal], rates: TaxRates,
+                       openingLoss: Decimal, roundingMode: RoundingMode) throws -> TaxYearSummary
+  {
+    let taxReturn = TaxReturnMath(taxYear: taxYear, disposals: yearDisposals, roundingMode: roundingMode)
+    for totals in [taxReturn.exact, taxReturn.reported] {
+      try ArithmeticRangeError.check(totals.proceeds, totals.allowableCosts, totals.gains, totals.losses)
+    }
+    let exemption = roundingMode == .aggregate ? TaxMethods.roundedUpToWholePounds(rates.exemption) : rates.exemption
+    let netGain = taxReturn.totalGains - taxReturn.totalLosses
+    let gainAfterExemption = max(0, netGain - exemption)
+    let newlyAvailable = switch roundingMode {
+    case .perDisposal:
+      max(0, -netGain)
+    case .aggregate:
+      // Independently rounded gain and loss boxes can show a loss even when the exact amounts offset.
+      TaxMethods.roundedUpToWholePounds(max(0, taxReturn.exact.losses - taxReturn.exact.gains))
+    }
+    let relief = TaxYearSummary.LossRelief(
+      openingBalance: openingLoss,
+      used: min(openingLoss, gainAfterExemption),
+      newlyAvailable: newlyAvailable)
+    try ArithmeticRangeError.check(relief.closingBalance)
+    return TaxYearSummary(
+      taxYear: taxYear,
+      disposals: yearDisposals,
+      totalGain: taxReturn.totalGains,
+      totalLoss: taxReturn.totalLosses,
+      netGain: netGain,
+      exemption: exemption,
+      taxableGain: gainAfterExemption - relief.used,
+      lossCarryForward: relief.closingBalance,
+      taxReturnMath: taxReturn,
+      lossRelief: relief)
   }
 }
