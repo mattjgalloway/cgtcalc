@@ -95,4 +95,21 @@ final class PublicAPIInputValidationTests: XCTestCase {
     self.assertInvalid(transactions: [buy, out, out], assetEvents: [])
     self.assertInvalid(transactions: [], assetEvents: [event, event])
   }
+
+  func testSourceOrderRangeMustFitBeforeFillingMissingRows() {
+    let buy = Transaction(
+      sourceOrder: Int.max - 1,
+      type: .buy,
+      date: self.date,
+      asset: "A",
+      quantity: 1,
+      price: 1,
+      expenses: 0)
+    let other = Transaction(type: .buy, date: self.date, asset: "A", quantity: 1, price: 1, expenses: 0)
+    let split = AssetEvent(sourceOrder: Int.max - 1, date: self.date, asset: "A", kind: .split(multiplier: 2))
+    let second = AssetEvent(date: self.date, asset: "B", kind: .split(multiplier: 2))
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [buy, other], assetEvents: []))
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [], assetEvents: [split, second]))
+    XCTAssertNoThrow(try CGTEngine.calculate(transactions: [buy], assetEvents: [second]))
+  }
 }

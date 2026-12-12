@@ -109,17 +109,27 @@ public enum CGTEngine {
     return calculationEvents.sorted(by: CalculationTimeline.assetEventSortsBefore)
   }
 
-  private static func normalizingSourceOrder(_ transactions: [Transaction]) throws -> [Transaction] {
-    if transactions.compactMap(\.sourceOrder).contains(Int.max) {
-      throw CalculationError.sourceOrderOverflow(kind: "transactions")
+  /// Reserve the whole range before assigning any missing row numbers. Int.max is reserved.
+  private static func normalizedOrders(_ orders: [Int?], kind: String) throws -> [Int] {
+    let last = orders.compactMap(\.self).max() ?? -1
+    let missing = orders.count { $0 == nil }
+    guard last < Int.max - missing else {
+      throw CalculationError.sourceOrderOverflow(kind: kind)
     }
-    var nextSourceOrder = (transactions.compactMap(\.sourceOrder).max() ?? -1) + 1
-    return transactions.map { transaction in
-      guard transaction.sourceOrder == nil else { return transaction }
-      defer { nextSourceOrder += 1 }
-      return Transaction(
+    var current = last
+    return orders.map { order in
+      if let order { return order }
+      current += 1
+      return current
+    }
+  }
+
+  private static func normalizingSourceOrder(_ transactions: [Transaction]) throws -> [Transaction] {
+    let orders = try self.normalizedOrders(transactions.map(\.sourceOrder), kind: "transactions")
+    return zip(transactions, orders).map { transaction, order in
+      Transaction(
         id: transaction.id,
-        sourceOrder: nextSourceOrder,
+        sourceOrder: order,
         type: transaction.type,
         date: transaction.date,
         asset: transaction.asset,
@@ -132,16 +142,11 @@ public enum CGTEngine {
   }
 
   private static func normalizingSourceOrder(_ assetEvents: [AssetEvent]) throws -> [AssetEvent] {
-    if assetEvents.compactMap(\.sourceOrder).contains(Int.max) {
-      throw CalculationError.sourceOrderOverflow(kind: "asset events")
-    }
-    var nextSourceOrder = (assetEvents.compactMap(\.sourceOrder).max() ?? -1) + 1
-    return assetEvents.map { event in
-      guard event.sourceOrder == nil else { return event }
-      defer { nextSourceOrder += 1 }
-      return AssetEvent(
+    let orders = try self.normalizedOrders(assetEvents.map(\.sourceOrder), kind: "asset events")
+    return zip(assetEvents, orders).map { event, order in
+      AssetEvent(
         id: event.id,
-        sourceOrder: nextSourceOrder,
+        sourceOrder: order,
         date: event.date,
         asset: event.asset,
         kind: event.kind)
