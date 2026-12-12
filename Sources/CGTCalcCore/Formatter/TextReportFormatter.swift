@@ -13,7 +13,7 @@ public struct TextReportFormatter {
     var output = ""
 
     // Summary section
-    output += self.formatSummary(document.taxYears.map(\.summary))
+    output += self.formatSummary(document.summaryRows)
 
     // Tax year details
     output += "\n\n# TAX YEAR DETAILS\n\n"
@@ -26,62 +26,33 @@ public struct TextReportFormatter {
 
     // Holdings
     output += "\n\n# HOLDINGS\n\n"
-    output += self.formatHoldings(result.holdings)
+    output += self.formatLines(document.holdingRows.map {
+      "\($0.asset): \($0.quantity) units acquired at \($0.averageCost) cost basis"
+    })
 
     // Spouse transfers out
     if !result.spouseTransfersOut.isEmpty {
       output += "\n\n# SPOUSE TRANSFERS OUT\n\n"
-      output += self.formatSpouseTransfersOut(result.spouseTransfersOut)
+      output += self.formatLines(document.spouseTransferLines)
     }
 
     // Transactions
     output += "\n\n# TRANSACTIONS\n\n"
-    output += self.formatTransactions(result.transactions)
+    output += self.formatLines(document.transactionLines)
 
     // Asset events
     output += "\n\n# ASSET EVENTS\n\n"
-    output += self.formatAssetEvents(result.assetEvents)
+    output += self.formatLines(document.assetEventLines)
 
     return output
   }
 
   // MARK: - Summary
 
-  /// Builds the summary table for all tax years.
-  /// - Parameter summaries: Tax-year summaries to display.
-  /// - Returns: The rendered summary section.
-  private func formatSummary(_ summaries: [TaxYearSummary]) -> String {
+  /// Fit each column to its longest value or heading.
+  private func formatSummary(_ rows: [[String]]) -> String {
     var output = "# SUMMARY\n\n"
-
-    let rows = summaries
-      .reduce(into: [[String]]()) { output, summary in
-        let gain = self.formatCurrency(summary.netGain)
-        let proceeds = self.formatCurrency(summary.taxReturnMath.proceeds)
-        let allowableCosts = self.formatCurrency(summary.taxReturnMath.allowableCosts)
-        let exemption = self.formatCurrency(summary.exemption)
-        let lossCarry = self.formatCurrency(summary.lossCarryForward)
-        let taxable = self.formatCurrency(summary.taxableGain)
-        let row = [
-          summary.taxYear.label,
-          gain,
-          proceeds,
-          allowableCosts,
-          exemption,
-          lossCarry,
-          taxable
-        ]
-        output.append(row)
-      }
-
-    let headerRow = [
-      "Tax year",
-      "Gain",
-      "Proceeds",
-      "Allowable costs",
-      "Exemption",
-      "Loss carry",
-      "Taxable gain"
-    ]
+    let headerRow = ReportDocument.summaryHeader
     let initialMaxWidths = headerRow.map(\.count)
     let maxWidths = rows.reduce(into: initialMaxWidths) { result, row in
       for i in 0 ..< result.count {
@@ -122,15 +93,15 @@ public struct TextReportFormatter {
       let summary = section.summary
       output += "## TAX YEAR \(summary.taxYear.label)\n\n"
 
-      output += "\(section.gainsCount) gains with total of \(self.formatDecimal(section.totalGains)).\n"
-      output += "\(section.lossesCount) losses with total of \(self.formatDecimal(section.totalLosses)).\n\n"
+      output += "\(section.gainsCount) gains with total of \(section.totalGains.string).\n"
+      output += "\(section.lossesCount) losses with total of \(section.totalLosses.string).\n\n"
 
       for (index, entry) in section.disposals.enumerated() {
         let disposal = entry.disposal
-        let gainStr = self.formatDecimal(abs(entry.gain))
+        let gainStr = abs(entry.gain).string
         let gainLabel = entry.gain >= 0 ? "GAIN" : "LOSS"
 
-        output += "\(index + 1)) SOLD \(self.formatDecimal(disposal.sellTransaction.quantity)) of \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) for \(gainLabel) of £\(gainStr)\n"
+        output += "\(index + 1)) SOLD \(disposal.sellTransaction.quantity.string) of \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) for \(gainLabel) of £\(gainStr)\n"
 
         output += "Matches with:\n"
 
@@ -146,7 +117,7 @@ public struct TextReportFormatter {
               " with offset of £\(entry.displayed(abs(match.eventAdjustment), places: 2).string)" : ""
             let suffix = restructureSuffix + eventOffsetSuffix
             let label = match.kind == .sameDay ? "SAME DAY" : "BED & BREAKFAST"
-            output += "  - \(label): \(self.formatDecimal(match.quantity)) bought on \(matchDate) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string)\(suffix)\n"
+            output += "  - \(label): \(match.quantity.string) bought on \(matchDate) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string)\(suffix)\n"
           }
         }
 
@@ -171,8 +142,8 @@ public struct TextReportFormatter {
 
     for summary in summaries.sorted(by: { $0.taxYear < $1.taxYear }) {
       let taxReturn = summary.taxReturnMath
-      output += "\(summary.taxYear.label): Disposals = \(taxReturn.disposalsCount), proceeds = \(self.formatDecimal(taxReturn.proceeds)), allowable costs = \(self.formatDecimal(taxReturn.allowableCosts)), total gains = \(self.formatDecimal(taxReturn.totalGains)), total losses = \(self.formatDecimal(taxReturn.totalLosses))\n"
-      output += "    > Brought-forward losses used = \(self.formatDecimal(summary.broughtForwardLossesUsed)), losses to carry forward = \(self.formatDecimal(summary.lossCarryForward))\n"
+      output += "\(summary.taxYear.label): Disposals = \(taxReturn.disposalsCount), proceeds = \(taxReturn.proceeds.string), allowable costs = \(taxReturn.allowableCosts.string), total gains = \(taxReturn.totalGains.string), total losses = \(taxReturn.totalLosses.string)\n"
+      output += "    > Brought-forward losses used = \(summary.broughtForwardLossesUsed.string), losses to carry forward = \(summary.lossCarryForward.string)\n"
 
       if let exactTotals = taxReturn.exactTotalsLine {
         output += "    > \(exactTotals)\n"
@@ -181,133 +152,15 @@ public struct TextReportFormatter {
       if let split = taxReturn.specialRateSplit {
         let label = summary
           .roundingMode == .aggregate ? "Rate-adjustment workings (before losses and exemption): gains" : "Gains"
-        output += "    > \(label) to (and inc.) \(split.label) = \(self.formatDecimal(split.gainsToAndIncludingLabelDate)), gains after \(split.label) = \(self.formatDecimal(split.gainsAfterLabelDate))\n"
+        output += "    > \(label) to (and inc.) \(split.label) = \(split.gainsToAndIncludingLabelDate.string), gains after \(split.label) = \(split.gainsAfterLabelDate.string)\n"
       }
     }
 
     return output
   }
 
-  // MARK: - Holdings
-
-  /// Formats final Section 104 holdings by asset.
-  /// - Parameter holdings: Final pooled holdings keyed by asset.
-  /// - Returns: The rendered holdings section body.
-  private func formatHoldings(_ holdings: [String: Section104Holding]) -> String {
-    guard !holdings.isEmpty else {
-      return "NONE\n"
-    }
-
-    var output = ""
-
-    for (asset, holding) in holdings.sorted(by: { $0.key < $1.key }) {
-      if holding.quantity > 0 {
-        let avgCost = holding.quantity > 0 ? holding.costBasis / holding.quantity : 0
-        output += "\(asset): \(self.formatDecimal(holding.quantity)) units acquired at £\(avgCost.rounded(to: 5).string) cost basis\n"
-      }
-    }
-
-    if output.isEmpty {
-      output = "NONE\n"
-    }
-
-    return output
-  }
-
-  /// Formats `SPOUSEOUT` transfers with the computed no-gain/no-loss cost basis used.
-  /// - Parameter spouseTransfersOut: Transfer rows costed by disposal identification ordering.
-  /// - Returns: The rendered spouse transfer section body.
-  private func formatSpouseTransfersOut(_ spouseTransfersOut: [SpouseTransferOut]) -> String {
-    guard !spouseTransfersOut.isEmpty else {
-      return "NONE\n"
-    }
-
-    var output = ""
-    for transfer in spouseTransfersOut {
-      let tx = transfer.transaction
-      let dateStr = DateParser.format(tx.date)
-      output += "\(dateStr) SPOUSEOUT \(self.formatDecimal(tx.quantity)) of \(tx.asset) at transferred cost basis £\(transfer.costBasis.rounded(to: 2).string) (£\(transfer.averageCost.rounded(to: 5).string) per unit, informational)\n"
-      output += "Recipient input: \(transfer.recipientInput)\n"
-    }
-    return output
-  }
-
-  // MARK: - Transactions
-
-  /// Formats input transactions in their original input order.
-  /// - Parameter transactions: Parsed transactions to display.
-  /// - Returns: The rendered transactions section body.
-  private func formatTransactions(_ transactions: [Transaction]) -> String {
-    guard !transactions.isEmpty else {
-      return "NONE\n"
-    }
-
-    var output = ""
-
-    for transaction in transactions {
-      let dateStr = DateParser.format(transaction.date)
-      let line = switch transaction.type {
-      case .buy:
-        "\(dateStr) BOUGHT \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.reportPricing.price)) with £\(self.formatDecimal(transaction.reportPricing.expenses)) expenses"
-      case .sell:
-        "\(dateStr) SOLD \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.reportPricing.price)) with £\(self.formatDecimal(transaction.reportPricing.expenses)) expenses"
-      case .spouseIn:
-        if let totalCost = transaction.explicitTotalCost {
-          "\(dateStr) SPOUSEIN \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) with exact total cost £\(self.formatDecimal(totalCost))"
-        } else {
-          "\(dateStr) SPOUSEIN \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.reportPricing.price)) per unit"
-        }
-      case .spouseOut:
-        "\(dateStr) SPOUSEOUT \(self.formatDecimal(transaction.quantity)) of \(transaction.asset)"
-      }
-      output += line + "\n"
-    }
-
-    return output
-  }
-
-  // MARK: - Asset Events
-
-  /// Formats asset events in their original input order.
-  /// - Parameter events: Parsed asset events to display.
-  /// - Returns: The rendered asset-events section body.
-  private func formatAssetEvents(_ events: [AssetEvent]) -> String {
-    guard !events.isEmpty else {
-      return "NONE\n"
-    }
-
-    var output = ""
-
-    for event in events {
-      let dateStr = DateParser.format(event.date)
-
-      switch event.kind {
-      case .split(let multiplier):
-        output += "\(dateStr) \(event.asset) SPLIT by \(self.formatDecimal(multiplier))\n"
-      case .unsplit(let multiplier):
-        output += "\(dateStr) \(event.asset) UNSPLIT by \(self.formatDecimal(multiplier))\n"
-      case .restruct(let oldUnits, let newUnits):
-        output += "\(dateStr) \(event.asset) RESTRUCT by \(self.formatDecimal(oldUnits)):\(self.formatDecimal(newUnits))\n"
-      case .capitalReturn(let amount, let value):
-        output += "\(dateStr) \(event.asset) CAPITAL RETURN on \(self.formatDecimal(amount)) for \(self.formatCurrency(value))\n"
-      case .dividend(let amount, let value):
-        output += "\(dateStr) \(event.asset) DIVIDEND on \(self.formatDecimal(amount)) for \(self.formatCurrency(value))\n"
-      }
-    }
-
-    return output
-  }
-
-  // MARK: - Formatting Helpers
-
-  /// Formats a decimal as pounds without forcing trailing zeros.
-  /// - Parameter value: The amount to format.
-  /// - Returns: A string prefixed with `£`.
-  private func formatCurrency(_ value: Decimal) -> String {
-    "£" + value.rounded(to: 2).string
-  }
-
-  private func formatDecimal(_ value: Decimal) -> String {
-    value.string
+  /// Keep the trailing newline on source listings and empty sections.
+  private func formatLines(_ lines: [String]) -> String {
+    lines.isEmpty ? "NONE\n" : lines.joined(separator: "\n") + "\n"
   }
 }

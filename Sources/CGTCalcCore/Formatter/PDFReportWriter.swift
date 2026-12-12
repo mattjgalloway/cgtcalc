@@ -67,13 +67,15 @@
       layout.beginPage()
 
       self.drawTitle(&layout)
-      self.drawSummary(document.taxYears.map(\.summary), layout: &layout)
+      self.drawSummary(document.summaryRows, layout: &layout)
       self.drawTaxYearDetails(document.taxYears, layout: &layout)
       self.drawTaxReturnInformation(document, layout: &layout)
-      self.drawHoldings(result.holdings, layout: &layout)
-      self.drawSpouseTransfersOut(result.spouseTransfersOut, layout: &layout)
-      self.drawTransactions(result.transactions, layout: &layout)
-      self.drawAssetEvents(result.assetEvents, layout: &layout)
+      self.drawHoldings(document.holdingRows, layout: &layout)
+      if !result.spouseTransfersOut.isEmpty {
+        self.drawListing(document.spouseTransferLines, title: "Spouse Transfers Out", layout: &layout)
+      }
+      self.drawListing(document.transactionLines, title: "Transactions", layout: &layout)
+      self.drawListing(document.assetEventLines, title: "Asset Events", layout: &layout)
 
       layout.endDocument()
       return .binary(data as Data)
@@ -95,27 +97,12 @@
       layout.y = 72
     }
 
-    private func drawSummary(_ summaries: [TaxYearSummary], layout: inout PDFLayout) {
+    private func drawSummary(_ rows: [[String]], layout: inout PDFLayout) {
       self.drawSectionHeader("Summary", layout: &layout)
-
-      let header = ["Tax year", "Gain", "Proceeds", "Allowable costs", "Exemption", "Loss carry", "Taxable gain"]
+      let header = ReportDocument.summaryHeader
       let widths: [CGFloat] = [0.14, 0.13, 0.14, 0.17, 0.13, 0.13, 0.16]
-      var rows: [[String]] = []
-      for summary in summaries {
-        rows.append([
-          summary.taxYear.label,
-          self.currency(summary.netGain),
-          self.currency(summary.taxReturnMath.proceeds),
-          self.currency(summary.taxReturnMath.allowableCosts),
-          self.currency(summary.exemption),
-          self.currency(summary.lossCarryForward),
-          self.currency(summary.taxableGain)
-        ])
-      }
-      if rows.isEmpty {
-        rows = [Array(repeating: "-", count: header.count)]
-      }
-      self.drawTable(header: header, rows: rows, widthRatios: widths, layout: &layout)
+      let values = rows.isEmpty ? [Array(repeating: "-", count: header.count)] : rows
+      self.drawTable(header: header, rows: values, widthRatios: widths, layout: &layout)
     }
 
     private func drawTaxYearDetails(_ sections: [TaxYearReportSection], layout: inout PDFLayout) {
@@ -138,8 +125,8 @@
           color: self.colorPrimary)
         layout.y += 15
 
-        let gainsTotal = aggregate ? "£\(section.totalGains.string)" : self.currency(section.totalGains)
-        let lossesTotal = aggregate ? "£\(section.totalLosses.string)" : self.currency(section.totalLosses)
+        let gainsTotal = aggregate ? "£\(section.totalGains.string)" : ReportDocument.currency(section.totalGains)
+        let lossesTotal = aggregate ? "£\(section.totalLosses.string)" : ReportDocument.currency(section.totalLosses)
         let summaryHeight = layout.drawWrappedText(
           "\(section.gainsCount) gains with total \(gainsTotal); \(section.lossesCount) losses with total \(lossesTotal).",
           x: self.margin,
@@ -153,13 +140,13 @@
         for (index, entry) in section.disposals.enumerated() {
           let disposal = entry.disposal
           let prefix = entry.gain >= 0 ? "GAIN" : "LOSS"
-          let amount = aggregate ? "£\(abs(entry.gain).string)" : self.currency(abs(entry.gain))
+          let amount = aggregate ? "£\(abs(entry.gain).string)" : ReportDocument.currency(abs(entry.gain))
           let title = "\(index + 1). SOLD \(disposal.sellTransaction.quantity) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(prefix) \(amount)"
           var detailLines: [String] = []
           for match in entry.acquisitionMatches {
             let label = match.kind == .sameDay ? "Same day" : "Bed & breakfast"
             let restructureSuffix = match.restructureMultiplier != 1 ?
-              " with restructure multiplier \(self.decimalString(self.rounded(match.restructureMultiplier, scale: 5)))" :
+              " with restructure multiplier \(match.restructureMultiplier.rounded(to: 5).string)" :
               ""
             let offsetSuffix = match.eventAdjustment != 0 ?
               " with offset of £\(entry.displayed(abs(match.eventAdjustment), places: 2).string)" : ""
@@ -323,10 +310,9 @@
       layout.y += 4
     }
 
-    private func drawHoldings(_ holdings: [String: Section104Holding], layout: inout PDFLayout) {
+    private func drawHoldings(_ holdings: [ReportDocument.HoldingRow], layout: inout PDFLayout) {
       self.drawSectionHeader("Holdings", layout: &layout)
-      let active = holdings.filter { $0.value.quantity > 0 }.sorted { $0.key < $1.key }
-      if active.isEmpty {
+      if holdings.isEmpty {
         layout.drawText("None.", x: self.margin, y: layout.y, font: self.bodyFont, color: self.colorMuted)
         layout.y += self.sectionSpacing
         return
@@ -334,79 +320,18 @@
 
       let header = ["Asset", "Quantity", "Average cost basis"]
       let widths: [CGFloat] = [0.46, 0.24, 0.30]
-      let rows = active.map { asset, holding in
-        let avg = holding.quantity > 0 ? holding.costBasis / holding.quantity : 0
-        return [asset, self.decimalString(holding.quantity), self.currency(self.rounded(avg, scale: 5))]
-      }
+      let rows = holdings.map { [$0.asset, $0.quantity, $0.averageCost] }
       self.drawTable(header: header, rows: rows, widthRatios: widths, layout: &layout)
     }
 
-    private func drawSpouseTransfersOut(_ spouseTransfersOut: [SpouseTransferOut], layout: inout PDFLayout) {
-      guard !spouseTransfersOut.isEmpty else { return }
-      self.drawSectionHeader("Spouse Transfers Out", layout: &layout)
-
-      let lines = spouseTransfersOut.flatMap { transfer in
-        let tx = transfer.transaction
-        let date = DateParser.format(tx.date)
-        return [
-          "\(date) SPOUSEOUT \(self.decimalString(tx.quantity)) of \(tx.asset) at transferred cost basis \(self.currency(self.rounded(transfer.costBasis, scale: 2))) (\(self.currency(self.rounded(transfer.averageCost, scale: 5))) per unit, informational)",
-          "Recipient input: \(transfer.recipientInput)"
-        ]
-      }
-      self.drawMonospaceLines(lines, sectionTitle: "Spouse Transfers Out", layout: &layout)
-    }
-
-    private func drawTransactions(_ transactions: [Transaction], layout: inout PDFLayout) {
-      self.drawSectionHeader("Transactions", layout: &layout)
-      if transactions.isEmpty {
+    private func drawListing(_ lines: [String], title: String, layout: inout PDFLayout) {
+      self.drawSectionHeader(title, layout: &layout)
+      if lines.isEmpty {
         layout.drawText("NONE", x: self.margin, y: layout.y, font: self.monoFont, color: self.colorMuted)
         layout.y += self.sectionSpacing
         return
       }
-
-      let lines = transactions.map { tx in
-        switch tx.type {
-        case .buy:
-          "\(DateParser.format(tx.date)) BOUGHT \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.reportPricing.price)) with \(self.currency(tx.reportPricing.expenses)) expenses"
-        case .sell:
-          "\(DateParser.format(tx.date)) SOLD \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.reportPricing.price)) with \(self.currency(tx.reportPricing.expenses)) expenses"
-        case .spouseIn:
-          if let totalCost = tx.explicitTotalCost {
-            "\(DateParser.format(tx.date)) SPOUSEIN \(self.decimalString(tx.quantity)) of \(tx.asset) with exact total cost \(self.currency(totalCost))"
-          } else {
-            "\(DateParser.format(tx.date)) SPOUSEIN \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.reportPricing.price)) per unit"
-          }
-        case .spouseOut:
-          "\(DateParser.format(tx.date)) SPOUSEOUT \(self.decimalString(tx.quantity)) of \(tx.asset)"
-        }
-      }
-      self.drawMonospaceLines(lines, sectionTitle: "Transactions", layout: &layout)
-    }
-
-    private func drawAssetEvents(_ events: [AssetEvent], layout: inout PDFLayout) {
-      self.drawSectionHeader("Asset Events", layout: &layout)
-      if events.isEmpty {
-        layout.drawText("NONE", x: self.margin, y: layout.y, font: self.monoFont, color: self.colorMuted)
-        layout.y += self.sectionSpacing
-        return
-      }
-
-      let lines = events.map { event in
-        let date = DateParser.format(event.date)
-        switch event.kind {
-        case .split(let multiplier):
-          return "\(date) \(event.asset) SPLIT by \(self.decimalString(multiplier))"
-        case .unsplit(let multiplier):
-          return "\(date) \(event.asset) UNSPLIT by \(self.decimalString(multiplier))"
-        case .restruct(let oldUnits, let newUnits):
-          return "\(date) \(event.asset) RESTRUCT by \(self.decimalString(oldUnits)):\(self.decimalString(newUnits))"
-        case .capitalReturn(let amount, let value):
-          return "\(date) \(event.asset) CAPITAL RETURN on \(self.decimalString(amount)) for \(self.currency(value))"
-        case .dividend(let amount, let value):
-          return "\(date) \(event.asset) DIVIDEND on \(self.decimalString(amount)) for \(self.currency(value))"
-        }
-      }
-      self.drawMonospaceLines(lines, sectionTitle: "Asset Events", layout: &layout)
+      self.drawMonospaceLines(lines, sectionTitle: title, layout: &layout)
     }
 
     private func drawSectionHeader(_ title: String, layout: inout PDFLayout) {
@@ -516,17 +441,17 @@
 
       let rows: [(label: String, value: String)] = [
         ("Disposals", String(taxReturn.disposalsCount)),
-        ("Proceeds", self.decimalString(taxReturn.proceeds)),
-        ("Allowable costs", self.decimalString(taxReturn.allowableCosts)),
-        ("Total gains", self.decimalString(taxReturn.totalGains)),
-        ("Total losses", self.decimalString(taxReturn.totalLosses)),
-        ("Brought-forward losses used", self.decimalString(summary.broughtForwardLossesUsed)),
-        ("Losses to carry forward", self.decimalString(summary.lossCarryForward))
+        ("Proceeds", taxReturn.proceeds.string),
+        ("Allowable costs", taxReturn.allowableCosts.string),
+        ("Total gains", taxReturn.totalGains.string),
+        ("Total losses", taxReturn.totalLosses.string),
+        ("Brought-forward losses used", summary.broughtForwardLossesUsed.string),
+        ("Losses to carry forward", summary.lossCarryForward.string)
       ]
 
       let splitLabel = summary.roundingMode == .aggregate ? "Rate-adjustment workings (before losses and exemption)" : "Rate-change split"
       let specialLine = taxReturn.specialRateSplit.map { split in
-        "\(splitLabel): gains to \(split.label) = \(self.decimalString(split.gainsToAndIncludingLabelDate)); gains after \(split.label) = \(self.decimalString(split.gainsAfterLabelDate))."
+        "\(splitLabel): gains to \(split.label) = \(split.gainsToAndIncludingLabelDate.string); gains after \(split.label) = \(split.gainsAfterLabelDate.string)."
       }
 
       return TaxReturnEntry(rows: rows, exactTotalsLine: taxReturn.exactTotalsLine, specialLine: specialLine)
@@ -552,22 +477,6 @@
         layout.y += drawn + 2
       }
       layout.y += self.sectionSpacing - 6
-    }
-
-    private func rounded(_ value: Decimal, scale: Int, mode: NSDecimalNumber.RoundingMode = .plain) -> Decimal {
-      var input = value
-      var out = Decimal.zero
-      NSDecimalRound(&out, &input, scale, mode)
-      return out
-    }
-
-    private func decimalString(_ value: Decimal) -> String {
-      var copy = value
-      return NSDecimalString(&copy, Locale(identifier: "en_GB"))
-    }
-
-    private func currency(_ value: Decimal) -> String {
-      "£" + self.decimalString(self.rounded(value, scale: 2))
     }
   }
 #endif

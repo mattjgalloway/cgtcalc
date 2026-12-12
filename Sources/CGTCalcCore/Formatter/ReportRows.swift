@@ -1,0 +1,94 @@
+import Foundation
+
+/// Both renderers use the same precision for a given field. Source prices,
+/// expenses and explicit handoff costs retain every digit supplied.
+extension ReportDocument {
+  static func currency(_ value: Decimal) -> String {
+    "£" + value.rounded(to: 2).string
+  }
+
+  private static func unitRate(_ value: Decimal) -> String {
+    "£" + value.rounded(to: 5).string
+  }
+
+  static let summaryHeader = [
+    "Tax year", "Gain", "Proceeds", "Allowable costs", "Exemption", "Loss carry", "Taxable gain"
+  ]
+
+  var summaryRows: [[String]] {
+    self.taxYears.map { year in
+      let summary = year.summary
+      return [
+        summary.taxYear.label,
+        Self.currency(summary.netGain),
+        Self.currency(summary.taxReturnMath.proceeds),
+        Self.currency(summary.taxReturnMath.allowableCosts),
+        Self.currency(summary.exemption),
+        Self.currency(summary.lossCarryForward),
+        Self.currency(summary.taxableGain)
+      ]
+    }
+  }
+
+  struct HoldingRow {
+    let asset: String
+    let quantity: String
+    let averageCost: String
+  }
+
+  var holdingRows: [HoldingRow] {
+    self.result.holdings.sorted { $0.key < $1.key }.compactMap { asset, holding in
+      guard holding.quantity > 0 else { return nil }
+      return HoldingRow(asset: asset, quantity: holding.quantity.string,
+                        averageCost: Self.unitRate(holding.averageCost))
+    }
+  }
+
+  var spouseTransferLines: [String] {
+    self.result.spouseTransfersOut.flatMap { transfer in
+      let tx = transfer.transaction
+      return [
+        "\(DateParser.format(tx.date)) SPOUSEOUT \(tx.quantity.string) of \(tx.asset) at transferred cost basis \(Self.currency(transfer.costBasis)) (\(Self.unitRate(transfer.averageCost)) per unit, informational)",
+        "Recipient input: \(transfer.recipientInput)"
+      ]
+    }
+  }
+
+  var transactionLines: [String] {
+    self.result.transactions.map { tx in
+      let date = DateParser.format(tx.date)
+      let units = "\(tx.quantity.string) of \(tx.asset)"
+      switch tx.type {
+      case .buy, .sell:
+        let verb = tx.type == .buy ? "BOUGHT" : "SOLD"
+        let pricing = tx.reportPricing
+        return "\(date) \(verb) \(units) at £\(pricing.price.string) with £\(pricing.expenses.string) expenses"
+      case .spouseIn:
+        if let totalCost = tx.explicitTotalCost {
+          return "\(date) SPOUSEIN \(units) with exact total cost £\(totalCost.string)"
+        }
+        return "\(date) SPOUSEIN \(units) at £\(tx.reportPricing.price.string) per unit"
+      case .spouseOut:
+        return "\(date) SPOUSEOUT \(units)"
+      }
+    }
+  }
+
+  var assetEventLines: [String] {
+    self.result.assetEvents.map { event in
+      let prefix = "\(DateParser.format(event.date)) \(event.asset)"
+      switch event.kind {
+      case .split(let multiplier):
+        return "\(prefix) SPLIT by \(multiplier.string)"
+      case .unsplit(let multiplier):
+        return "\(prefix) UNSPLIT by \(multiplier.string)"
+      case .restruct(let oldUnits, let newUnits):
+        return "\(prefix) RESTRUCT by \(oldUnits.string):\(newUnits.string)"
+      case .capitalReturn(let amount, let value):
+        return "\(prefix) CAPITAL RETURN on \(amount.string) for \(Self.currency(value))"
+      case .dividend(let amount, let value):
+        return "\(prefix) DIVIDEND on \(amount.string) for \(Self.currency(value))"
+      }
+    }
+  }
+}

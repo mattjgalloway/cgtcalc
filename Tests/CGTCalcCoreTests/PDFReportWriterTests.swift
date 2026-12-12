@@ -156,6 +156,38 @@ import XCTest
       XCTAssertTrue(snapshot.contains("(500000 * 2 - 0) - ( (500000 * 1.000004) ) = 499998"))
     }
 
+    func testPDFPreservesSourceAmountsAndFivePlaceRatesLikeText() throws {
+      let rows = try InputParser.parse(content: """
+      SPOUSEIN 01/01/2020 X 3 TOTALCOST 1.23456
+      SPOUSEOUT 01/02/2020 X 1
+      BUY 03/03/2020 Y 10 0.00444 0
+      BUY 03/03/2020 Z 10 2.345678 0.00123
+      SELL 01/05/2020 Z 10 3.456789 0.00234
+      SPOUSEIN 02/05/2020 Q 1 0.00567
+      """)
+      for mode: RoundingMode in [.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+        let text = TextReportFormatter().format(result)
+        let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        let pdf = snapshot.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for line in [
+          "SPOUSEIN 3 of X with exact total cost £1.23456",
+          "transferred cost basis £0.41 (£0.41152 per unit, informational)",
+          "Recipient input: SPOUSEIN 01/02/2020 X 1 TOTALCOST 0.41152",
+          "BOUGHT 10 of Y at £0.00444 with £0 expenses",
+          "BOUGHT 10 of Z at £2.345678 with £0.00123 expenses",
+          "SOLD 10 of Z at £3.456789 with £0.00234 expenses",
+          "SPOUSEIN 1 of Q at £0.00567 per unit"
+        ] {
+          XCTAssertTrue(text.contains(line), line)
+          XCTAssertTrue(pdf.contains(line), line)
+        }
+        XCTAssertTrue(text.contains("X: 2 units acquired at £0.41152 cost basis"))
+        XCTAssertTrue(pdf.contains("X 2 £0.41152"))
+        XCTAssertTrue(pdf.contains("Y 10 £0.00444"))
+      }
+    }
+
     func testPDFSnapshotForEmptyResultShowsNoneSections() throws {
       let result = CalculationResult(
         taxYearSummaries: [],
