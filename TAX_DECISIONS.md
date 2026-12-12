@@ -188,6 +188,8 @@ Regression standard:
 - User-facing wording:
   - `README.md`
 
+**Open voucher question.** Keep the current input convention until we have established what each amount on an accumulation voucher represents. A £30 `DIVIDEND` and a £10 `CAPRETURN` currently increase pooled cost by £20 when all units remain pooled. Confirm whether the income figure already excludes retained equalisation before changing this treatment.
+
 ### `CAPRETURN` means capital return / equalisation
 
 - Decision: `CAPRETURN` rows reduce allowable cost.
@@ -243,7 +245,10 @@ Regression standard:
 ### Equalisation can adjust matched rebuy cost through the next outbound date
 
 - Decision: an attributable `CAPRETURN` reduces a matched rebuy's cost up to its acquisition cost. The matched portion uses its share of dividend uplift when validating the allowable cost floor. Any equalisation covered by that uplift reduces the dividend credit in the pool.
-- The matcher considers `CAPRETURN` through the next outbound date for that asset. The pool applies any capital return attributable to its own Group II units on the event date.
+- The first distribution after acquisition ends eligibility for that purchase. Both components on that date belong to one period. A later period cannot adjust an earlier match.
+- The next outbound date also limits matched adjustments. If there is an intervening disposal, validate the remaining physical units and apply their equalisation to the pool at the event date. The residual must fit both the remaining eligible cost and the actual pool.
+- Use older physical holdings first. Combine new acquisitions by day for the cost check. Units used to cover a shortfall or sold on their purchase day cannot receive a later return. Allocate the unavailable units to the same-day match first and then to earlier sales in date order.
+- Regression tests include `testInterveningSalePreservesPhysicalEqualisationCost`, `testOnlySurvivingSameDayReplacementsReceiveEqualisation` and `testMatchedEqualisationUsesCombinedRebuyCost`.
 - Status: project interpretation to avoid double-counting.
 - Code:
   - `Sources/CGTCalcCore/Calculator/BedAndBreakfastMatcher.swift`
@@ -278,11 +283,9 @@ The stages are deliberately separate:
    - Acquisition cost, proceeds, expenses, Section 104 cost, share matching, and raw gains retain full practical `Decimal` precision.
    - Intermediate values are not rounded unless division has created non-economic representation residue covered by an explicit normalization policy.
 3. **Apportionment precision**
-   - Division-generated event and shared-acquisition allocations use nearest rounding at 10 decimal places.
-   - Allocated destinations and the final residual must reconcile exactly to the original event or acquisition value.
-   - Any arithmetic residual is assigned once and deterministically; processing or input order must not create a meaningful difference.
-   - Pro-rata allocation from a combined same-day outbound group uses cumulative 10-decimal allocation in canonical economic order, with exact reconciliation to the combined matches.
-   - A partial Section 104 disposal uses the full `Decimal` proportional pooled cost. Full pool consumption uses the exact remaining pooled cost.
+   - Fund event values retain their ten-place allocation policy. The last destination receives any remaining event value.
+   - `CostAllocation` uses cumulative amounts for acquisition days, pool sources and mixed outbounds. It rounds repeating shares to 24 decimal places, retaining a finer scale when present in the input total. This leaves room in `Decimal` for sums across many rows.
+   - Partial pool sales keep the original pricing ratio until a purchase or cost adjustment changes it. Restructures rescale the units. An exactly representable balance settles prior division residue. Full consumption always receives the remaining pool cost.
    - Same-day merged sells retain exact aggregate proceeds separately from the weighted per-unit price used for display.
 4. **Tax reporting precision**
    - The selected reporting policy rounds at the disposal or tax-year boundary described below.
@@ -298,7 +301,7 @@ The stages are deliberately separate:
    - Tolerance accepts harmless source or arithmetic dust; it must not silently move a meaningful value across a tax boundary.
    - `max(0, ...)` is not a substitute for validation when a negative value would indicate an unsupported or inconsistent tax state.
    - Asset-event quantity validation uses `max(0.0001, expected units * 0.00001)`; the CAPRETURN zero-cost boundary uses a £0.0001 monetary tolerance.
-   - Internal matching uses a fixed `0.00000001` unit tolerance only for arithmetic residue from proportional allocation or restructure ratios. Near-equal full-pool consumption receives the exact remaining pool cost and normalizes the residual holding to zero; larger shortfalls remain errors.
+   - Matching requires two positive quantities. The arithmetic tolerance is `10⁻²⁸ × min(1, requested, available)`. A separate allowance applies only to whole-unit pool exits after a fractional legacy multiplier. It is limited to `min(10⁻¹², requested × 10⁻¹⁵)` units and resets on closure. Use `RESTRUCT` for a known exact ratio.
 
 Implementation guidance:
 
@@ -319,6 +322,8 @@ Tests:
 ### Per-disposal rounding remains the default
 
 Disposal proceeds, allowable costs and signed gains are rounded down individually and then summed. Losses are reported as positive magnitudes after signed rounding. For example, a signed loss of −£5.79 rounds down to −£6 and contributes £6 to total losses. The summary and return section use the same annual proceeds and allowable costs. The March 2026 reporting handover describes this default.
+
+**Follow-up on per-disposal carry.** Keep the existing rule for now. A +£100.40 gain and a −£100.40 loss give £100 of reported gains and £101 of losses. The current default therefore carries £1 despite an exact offset. Revisit whether to use exact unused losses for carry while keeping the individual disposal figures. Compare historical carry chains before changing the rule. `TaxYearSummarizerTests.testRoundingOfExactlyOffsettingFractionalAmounts` checks both modes.
 
 ### Aggregate rounding is opt-in
 

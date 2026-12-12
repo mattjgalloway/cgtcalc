@@ -129,7 +129,7 @@ The full list of kinds of data are as follows:
 | `RESTRUCT`  | Asset event  | Exact-ratio share restructure using old:new units | `<DATE> <ASSET> <OLD>:<NEW>` |
 
 Rows must contain exactly the fields shown above; extra trailing fields are rejected.
-Numeric tokens accept standard decimal numbers with optional `£` and valid thousands separators (for example `1234.56`, `1,234.56`, `£1,234.56`). Scientific notation is rejected.
+Numeric tokens accept ASCII decimal digits with optional `£` and valid thousands separators (for example `1234.56`, `1,234.56`, `£1,234.56`). Scientific notation is rejected.
 
 Notes for spouse transfers:
 
@@ -153,22 +153,41 @@ The tool can be invoked like so:
 swift run cgtcalc data.txt
 ```
 
-And will output the following:
+The default report uses multiplication for each disposal. Section 104 rows show the units used from the pool. Displayed prices normally use up to five decimal places, with extra digits for large trades. Small differences below a penny can remain when checking the displayed figures. The engine rounds the gain from the underlying amounts. Aggregate mode shows gross proceeds less allowable costs for every disposal.
+
 ```
 # SUMMARY
 
-Tax year    Gain    Proceeds   Exemption   Loss carry   Taxable gain
-====================================================================
-2019/2020   £1140   £9340      £12000      £0           £0
+Tax year    Gain    Proceeds   Allowable costs   Exemption   Loss carry   Taxable gain
+======================================================================================
+2019/2020   £1140   £9340      £8200             £12000      £0           £0
+
+
 # TAX YEAR DETAILS
 
 ## TAX YEAR 2019/2020
 
+1 gains with total of 1140.
+0 losses with total of 0.
+
 1) SOLD 2000 of GB00B41YBW71 on 28/11/2019 for GAIN of £1140
 Matches with:
   - BED & BREAKFAST: 500 bought on 05/12/2019 at £4.7012
-  - SECTION 104: 1500 at cost basis of £3.89015
-Calculation: (2000 * 4.6702 - 12.5) - ( (500 * 4.7012 + 2) + (1500 * 3.89015) ) = 1140
+  - SECTION 104: 1500 of 2000 units at average cost £3.89015
+Calculation: (2000 * 4.6702 - 12.5) - ( (500 * 4.7012 + 2) + (1500 * 3.89015) ) = 1140.075 (rounded down to 1140)
+
+
+# TAX RETURN INFORMATION
+
+Rounding: per-disposal. These totals cover all supplied disposals. Use figures for the relevant asset category when completing an SA108 section.
+
+2019/2020: Disposals = 1, proceeds = 9340, allowable costs = 8200, total gains = 1140, total losses = 0
+    > Brought-forward losses used = 0, losses to carry forward = 0
+
+
+# HOLDINGS
+
+GB00B41YBW71: 500 units acquired at £3.89015 cost basis
 
 
 # TRANSACTIONS
@@ -205,6 +224,7 @@ Important semantics:
 - A distribution cannot share its entitlement date with a transaction or restructure for the same asset; date-only input cannot determine which units participate.
 - The summed `DIVIDEND` amount must match the holding quantity on that date.
 - The summed `CAPRETURN` amount must match the Group II tranche for that distribution period, i.e. the units bought since the last distribution date and still held at the event date.
+- The first distribution closes the period for a purchase. Only units still held qualify. If a sale or transfer out intervenes between a matched purchase and the distribution, the pool receives any remaining adjustment on the distribution date.
 - Asset-event amount validation allows a small tolerance for broker/fund rounding dust: the summed amount must match the expected units within `max(0.0001, expected units * 0.00001)`.
 - When a mismatch is accepted within that tolerance, cost-basis adjustments are apportioned using the calculator's eligible holding quantity, not the broker-rounded reported amount.
 - Proportional event values are normalized using nearest rounding at 10 decimal places before being applied to allowable cost. Whole-pound reporting uses the selected rounding mode later.
@@ -248,7 +268,7 @@ First the test looks for all the [input data files](Tests/CGTCalcCoreTests/TestD
 
 It is also possible to have private tests which according to `.gitignore` will not be added to the repo. These live in [Tests/CGTCalcCoreTests/TestData/PrivateExamples/](Tests/CGTCalcCoreTests/TestData/PrivateExamples/). They can be used to have additional tests just on your local checkout. You might want to use this to put your inputs/outputs used for Self Assessment. Then each year when you update the software, you can check that nothing has changed.
 
-Finally, if you want to re-record the tests, then you can set `record` to `true` when calling `runTests` in `testExamples` and `testPrivateExamples`. Note that if the output file doesn't exist then the output is recorded even if record mode is off.
+Review the changes to the figures before updating expected outputs. The `recordMode` switch in `ExamplesTests.swift` writes every suite that runs, including private examples. With recording off, missing expected files cause a test failure.
 
 There is also a CLI-level formatter test target at [Tests/cgtcalcTests/](Tests/cgtcalcTests/) which covers report-formatting behavior (including PDF formatting on macOS).
 

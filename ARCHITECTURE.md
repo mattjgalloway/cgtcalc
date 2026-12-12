@@ -13,11 +13,12 @@ Design goals:
 Repository shape:
 
 ```text
-cgtcalc-swift2/
+cgtcalc-swift/
 ├── Sources/
 │   ├── CGTCalcCore/
 │   └── cgtcalc/
 └── Tests/
+    ├── CGTCalcCorePublicAPITests/
     ├── CGTCalcCoreTests/
     └── cgtcalcTests/
 ```
@@ -32,35 +33,20 @@ cgtcalc-swift2/
 - enforces strict decimal token grammar (optional `£`, valid thousands separators, no scientific notation)
 - assigns source-order metadata for deterministic tie-breaking
 
-### Calculator Orchestrator
+### Calculation
 
-`CGTEngine`:
-- normalizes/splits inputs
-- validates per-asset distribution semantics
-- runs matching and pooling pipeline chronologically
-- builds disposals, summaries, and final holdings
+`CGTEngine` validates the structured input, checks the source-order range, and normalizes timestamps to UTC calendar days. Transaction IDs must be unique among transactions and event IDs among events. `CalculationSession` owns the mutable state for a single run.
 
-### Focused Calculator Units
+- `CalculationTimeline` defines day grouping, supported combinations and the order of events.
+- `AssetEventValidator` builds one `DistributionPlan`. Its `PhysicalHolding` replay determines eligible quantities and the cost of surviving Group II units before any share identification.
+- `SameDayDisposalMerger` preserves total proceeds and expenses when combining taxable sales. Sales and spouse transfers out share identification for the day.
+- `AcquisitionDay` prices a day's combined purchases. Both `BedAndBreakfastMatcher` and `Section104Processor` use the same cumulative cost allocation, so matched shares and the remainder entering the pool reconcile.
+- `UnitRatio` performs the same forward and backward conversions for physical holdings, the pool and repurchases.
+- `TaxReturnMath` separates raw amounts from reported figures. `TaxYearSummarizer` handles the exemption and carries losses across years.
 
-- `SameDayDisposalMerger`: merges same-asset same-day sells before rounding
-- `BedAndBreakfastMatcher`: same-day and 30-day matching, restructure-aware quantity handling, post-buy event adjustments
-- `Section104Processor`: pooled action replay, Section 104 pricing, pool depletion
-- `AssetEventValidator`: grouped same-day amount validation and Group II checks
-- `TaxYearSummarizer`: gain/loss aggregation, exemption handling, loss carry behavior
+### Reporting
 
-### Formatter
-
-`ReportFormatter`:
-- formatter abstraction used by the CLI for selectable output modes
-
-`TextReportFormatter`:
-- default text report renderer
-- renders summary, tax-year details, tax-return info, holdings, transactions, and asset events
-- preserves input order in rendered transactions/events
-
-`PDFReportFormatter` (macOS-only):
-- renders a styled PDF report with the same high-level sections as text output
-- receives calculation results directly (not text-as-PDF conversion)
+`ReportDocument` projects the calculation result into tax years and disposals. `DisposalReportEntry` owns the shared calculations, price display precision and Section 104 descriptions. `TextReportFormatter` and the macOS `PDFReportFormatter` lay out that data. The reporting layer never reprices a disposal from the displayed rates.
 
 ### CLI
 
@@ -70,108 +56,36 @@ cgtcalc-swift2/
 - supports formatter selection via `--format` (`text` on all platforms, `pdf` on macOS)
 - writes to stdout or optional output file
 
-## Domain Model Highlights
-
-- `Transaction`: `BUY`/`SELL` with date, asset, quantity, price, expenses
-- `AssetEvent`: `CAPRETURN`, `DIVIDEND`, `SPLIT`, `UNSPLIT`, `RESTRUCT`
-- `Disposal`: effective sell, rounded gain/loss, B&B matches, Section 104 matches
-- `Section104Holding`: pooled quantity/cost and provenance entries
-- `TaxYear`: UK tax-year boundary model and label logic
-
-Current event semantics:
-- `DIVIDEND` means accumulation distribution in this codebase
-- `CAPRETURN` reduces pooled allowable cost
-- same-day grouped `DIVIDEND`/`CAPRETURN` amount validation is enforced
-
-## Processing Pipeline
-
-1. Parse and structurally validate inputs.
-2. Group/sort by asset and date with deterministic tie-breaking.
-3. Merge same-day same-asset sells.
-4. For each effective sell:
-- apply same-day and 30-day matching
-- replay Section 104 actions since prior sell
-- price unmatched remainder via pooled average cost
-- reject oversells when full quantity cannot be matched
-5. Build per-tax-year summaries and remaining carried loss.
-6. Replay post-last-sale actions for final holdings.
-7. Render report.
-
-## Engine Internals
-
-### End-to-End Engine Dataflow
+## How a run works
 
 ```mermaid
 flowchart TD
-  A["Raw Input Rows"] --> B["InputParser"]
-  B --> C["Typed InputData Rows"]
-  C --> D["CGTEngine: Split Transactions and Asset Events"]
-  D --> E["AssetEventValidator per asset"]
-  E --> F["SameDayDisposalMerger"]
-  F --> G["Chronological Effective Sells"]
-  G --> H["Per-Disposal Loop"]
-  H --> I["Disposals"]
-  I --> J["TaxYearSummarizer"]
-  J --> K["TaxYear Summaries and Loss Carry"]
-  H --> L["Section104 Holdings State"]
-  L --> M["Final Holdings Replay"]
-  K --> N["CalculationResult"]
-  M --> N
-  N --> O["ReportFormatter (Text or PDF)"]
-  O --> P["Rendered Report"]
+  A["Parsed rows or Swift input"] --> B["Validate IDs, fields and UTC dates"]
+  B --> C["Group distributions and replay physical holdings"]
+  C --> D["Process outbound groups by asset and day"]
+  D --> E["Same-day and 30-day identification"]
+  E --> F["Replay unmatched acquisitions and events"]
+  F --> G["Price remaining units from Section 104"]
+  G --> H["Check quantity and allocate costs to each outbound"]
+  H --> I["Taxable disposals and spouse handoffs"]
+  H --> J["Closing holdings after final events"]
+  I --> K["Tax-year totals and loss carry"]
+  J --> L["CalculationResult"]
+  K --> L
+  L --> M["ReportDocument and renderers"]
 ```
 
-### Core Engine State
+### Physical entitlement and tax identification
 
-`CGTEngine` manages two key mutable states while iterating disposals:
-- `usedBuyQuantities`: tracks buy quantities already consumed by same-day/B&B matches
-- `section104Holdings`: live pooled state per asset across disposal boundaries
+The two balances can differ between a sale and a matched repurchase. Physical trades determine the amounts eligible for a distribution. The Section 104 holding determines pooled disposal prices. A sale matched to a later buy can leave the pool untouched while still reducing the physical balance.
 
-That state is what ensures:
-- buy quantities are not reused across multiple matching passes
-- Section 104 pricing uses the correct pool at each disposal date
-- final holdings reflect all remaining post-disposal actions
+For each asset, `CalculationSession.AssetLedger` stores the pool, buy-date units already used, equalisation already attributed to matches and the previous outbound date. The matcher reserves each future day's own outbounds before earlier disposals can use those purchases. It records the part of each return already used by matched units, including the corresponding cost floor. The pool receives any remaining adjustment once on the event date.
 
-### Per-Disposal Execution Loop
+### Quantities and costs
 
-For each effective sell (already merged by same-day same-asset rules), the engine does:
+A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
 
-1. Collect same-day and 30-day candidate buys for the asset.
-2. Run `BedAndBreakfastMatcher` and record matched quantities in `usedBuyQuantities`.
-3. Rebuild Section 104 state from last sale date to this sell date with `Section104Processor.actions` + `processActions`.
-4. Price any residual sell quantity through `Section104Processor.makeMatches`.
-5. Verify full quantity matched; throw oversell error if not.
-6. Compute raw gain and apply project rounding rule.
-7. Apply matched Section 104 depletion to live holding state.
-8. Append final `Disposal` record.
-
-```mermaid
-flowchart TD
-  S["Effective Sell"] --> B1["Find same-day and 30-day buy candidates"]
-  B1 --> B2["BedAndBreakfastMatcher.findMatches"]
-  B2 --> B3["Update usedBuyQuantities"]
-  B3 --> P1["Section104Processor.actions from previous sell date"]
-  P1 --> P2["Section104Processor.processActions"]
-  P2 --> P3{"Residual quantity > 0?"}
-  P3 -- "Yes" --> P4["Section104Processor.makeMatches"]
-  P3 -- "No" --> P5["No Section 104 match needed"]
-  P4 --> C1["Combine B&B and Section 104 matched quantities"]
-  P5 --> C1
-  C1 --> C2{"Matched quantity == sell quantity?"}
-  C2 -- "No" --> E1["Throw insufficientShares"]
-  C2 -- "Yes" --> G1["Compute proceeds - costs - expenses"]
-  G1 --> G2["Round gain/loss"]
-  G2 --> U1["Section104Processor.applyMatches"]
-  U1 --> D1["Append Disposal"]
-```
-
-### Why the Split into Focused Units Matters
-
-- `BedAndBreakfastMatcher` stays focused on identification and matched-cost composition.
-- `Section104Processor` stays focused on chronological pool replay and average-cost pricing.
-- `AssetEventValidator` owns entitlement-style quantity checks, independent from pool matching.
-
-This separation keeps rule behavior explicit and testable without coupling unrelated state concerns.
+The precision and carry decisions, including worked examples and follow-ups, are in [TAX_DECISIONS.md](TAX_DECISIONS.md).
 
 ## Testing Strategy
 
