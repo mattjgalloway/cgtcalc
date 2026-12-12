@@ -94,6 +94,7 @@ struct CalculationSession {
       let totalCost = allocation.totalCost
       if outbound.type.isTaxableDisposal {
         let rawGain = outbound.proceeds - totalCost - outbound.expenses
+        try ArithmeticRangeError.check(rawGain, totalCost + outbound.expenses)
         self.disposals.append(Disposal(
           sellTransaction: outbound,
           taxYear: TaxYear.from(date: outbound.date),
@@ -104,6 +105,7 @@ struct CalculationSession {
           section104Matches: allocation.section104Matches,
           bedAndBreakfastMatches: allocation.bedAndBreakfastMatches))
       } else {
+        try ArithmeticRangeError.check(totalCost)
         self.spouseTransfersOut.append(SpouseTransferOut(transaction: outbound, costBasis: totalCost))
       }
     }

@@ -62,6 +62,7 @@ enum Section104Processor {
         return buy
       }
       let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
+      try ArithmeticRangeError.check(day.pricing.cost, day.pricing.quantity)
       for slice in try day.slices(taking: day.remaining) {
         let buy = slice.buy
         if updatedHolding.pool.contains(where: { $0.transactionId == buy.id }) { continue }
@@ -81,11 +82,14 @@ enum Section104Processor {
         updatedHolding.pool.append(match)
       }
       for case .event(let event) in actionsOnDate {
+        let unitsBefore = updatedHolding.quantity
         updatedHolding = try self.applyAssetEvent(
           event,
           to: updatedHolding,
           matchedCapitalReturn: allocatedCapitalReturns[event.id], groupIICost: groupIICost[event.id])
+        guard unitsBefore == 0 || updatedHolding.quantity > 0 else { throw ArithmeticRangeError() }
       }
+      try ArithmeticRangeError.check(updatedHolding.quantity, updatedHolding.costBasis)
     }
 
     return updatedHolding

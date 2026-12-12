@@ -63,6 +63,12 @@ public enum CalculationInputValidator {
           date: transaction.date,
           field: "explicit total cost")
       }
+      if transaction.explicitTotalValue == nil, transaction.explicitTotalCost == nil {
+        let value = transaction.totalValue
+        guard value.isFinite, transaction.totalCost.isFinite, value > 0 || transaction.price == 0 else {
+          throw ArithmeticRangeError()
+        }
+      }
       if let explicitTotalValue = transaction.explicitTotalValue {
         try self.validate(
           explicitTotalValue,
@@ -132,7 +138,8 @@ public enum CalculationInputValidator {
   }
 
   static func validationReason(for value: Decimal, requirement: Requirement) -> String? {
-    switch requirement {
+    guard value.isFinite else { return "must be finite" }
+    return switch requirement {
     case .positive:
       value > 0 ? nil : "must be greater than zero"
     case .nonNegative:

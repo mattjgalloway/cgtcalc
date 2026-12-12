@@ -22,8 +22,29 @@ extension Decimal {
     return result
   }
 
+  /// Some Foundation versions wrap the exponent on underflow and return a large finite number.
+  /// A positive scale must preserve the direction of the change.
+  func scaled(by factor: Decimal) -> Decimal {
+    let product = self * factor
+    guard self > 0, factor > 0 else { return product }
+    guard product.isFinite, product > 0,
+          factor >= 1 || product <= self, factor <= 1 || product >= self else { return .nan }
+    return product
+  }
+
   var string: String {
     var input = self
     return NSDecimalString(&input, Self.cgtLocale)
+  }
+}
+
+/// An invalid intermediate value must never be treated as a zero balance.
+public struct ArithmeticRangeError: Error, LocalizedError {
+  public var errorDescription: String? {
+    "A calculated value is outside the supported decimal range."
+  }
+
+  static func check(_ amounts: Decimal...) throws {
+    guard amounts.allSatisfy(\.isFinite) else { throw Self() }
   }
 }

@@ -313,10 +313,12 @@ enum BedAndBreakfastMatcher {
     guard let buy = buys.first, available > 0 else { return ([], 0, [:]) }
     let adjusted = self.adjustedQuantity(
       for: buy, buyDateQuantity: available, relativeTo: sellDate, sortedEvents: sortedEvents)
+    guard adjusted.isFinite, adjusted > 0 else { throw ArithmeticRangeError() }
     let reconciled = QuantityMaths.isReconciledMatch(requested: remainingToMatch, matched: adjusted)
     let actualMatchQty = reconciled ? remainingToMatch : min(remainingToMatch, adjusted)
     let buyUnits = reconciled || adjusted <= remainingToMatch ? available : self.quantityOnDateBasis(
       buyDateQuantity: actualMatchQty, from: sellDate, at: buy.date, sortedEvents: sortedEvents)
+    guard buyUnits.isFinite, buyUnits > 0 else { throw ArithmeticRangeError() }
     let sellUnits = CostAllocation(cost: actualMatchQty, quantity: buyUnits)
     // Equalisation belongs to the same acquisition day as the matched cost.
     // Validate once before attributing the reduction to individual source rows.

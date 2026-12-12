@@ -77,7 +77,7 @@ public struct Transaction: Identifiable {
   }
 
   public var totalValue: Decimal {
-    self.explicitTotalValue ?? (self.quantity * self.price)
+    self.explicitTotalValue ?? (self.quantity.scaled(by: self.price))
   }
 
   public var totalCost: Decimal {

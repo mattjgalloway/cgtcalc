@@ -207,10 +207,10 @@ struct UnitRatio {
   }
 
   func forward(_ quantity: Decimal) -> Decimal {
-    quantity * self.newUnits / self.oldUnits
+    quantity.scaled(by: self.newUnits) / self.oldUnits
   }
 
   func backward(_ quantity: Decimal) -> Decimal {
-    quantity * self.oldUnits / self.newUnits
+    quantity.scaled(by: self.oldUnits) / self.newUnits
   }
 }

@@ -27,6 +27,9 @@ enum TaxYearSummarizer {
           providerIdentifier: taxRateProvider.identifier)
       }
       let taxReturn = TaxReturnMath(taxYear: taxYear, disposals: yearDisposals, roundingMode: roundingMode)
+      for totals in [taxReturn.exact, taxReturn.reported] {
+        try ArithmeticRangeError.check(totals.proceeds, totals.allowableCosts, totals.gains, totals.losses)
+      }
       let exemption = roundingMode == .aggregate ? TaxMethods.roundedUpToWholePounds(rates.exemption) : rates.exemption
       let netGain = taxReturn.totalGains - taxReturn.totalLosses
       let gainAfterExemption = max(0, netGain - exemption)
@@ -41,6 +44,7 @@ enum TaxYearSummarizer {
         openingBalance: lossCarryForward,
         used: min(lossCarryForward, gainAfterExemption),
         newlyAvailable: newlyAvailable)
+      try ArithmeticRangeError.check(relief.closingBalance)
       lossCarryForward = relief.closingBalance
 
       summaries.append(TaxYearSummary(

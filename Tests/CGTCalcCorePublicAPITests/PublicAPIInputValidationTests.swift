@@ -133,4 +133,18 @@ final class PublicAPIInputValidationTests: XCTestCase {
       XCTAssertEqual(result.holdings["A"]?.quantity, 50)
     }
   }
+
+  func testUnrepresentableTradeAndRestructureFailInsteadOfProducingZeroCost() throws {
+    let big = Decimal(sign: .plus, exponent: 100, significand: 1)
+    let tiny = Decimal(sign: .plus, exponent: -100, significand: 1)
+    for amount in [big, tiny] {
+      let bad = Transaction(type: .buy, date: self.date, asset: "A", quantity: amount, price: amount, expenses: 0)
+      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [bad], assetEvents: [])) {
+        XCTAssertTrue($0 is ArithmeticRangeError)
+      }
+      let good = Transaction(type: .buy, date: self.date, asset: "A", quantity: amount, price: 1, expenses: 0)
+      let split = AssetEvent(date: self.date.addingTimeInterval(86400), asset: "A", kind: .split(multiplier: amount))
+      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [good], assetEvents: [split]))
+    }
+  }
 }
