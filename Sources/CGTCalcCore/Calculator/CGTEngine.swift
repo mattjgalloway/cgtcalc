@@ -67,6 +67,7 @@ public enum CGTEngine {
     try self.validateSupportedDateScope(transactions: transactions, assetEvents: assetEvents)
     try CalculationTimeline.validateSameDateCombinations(transactions: transactions, assetEvents: assetEvents)
 
+    // The input model defines calendar days. Normalize once for matching, validation and pool replay.
     let normalizedTransactions = try self.normalizingSourceOrder(transactions)
     let normalizedEvents = try self.normalizingSourceOrder(assetEvents)
     let calculationEvents = try self.calculationEvents(
@@ -131,7 +132,7 @@ public enum CGTEngine {
         id: transaction.id,
         sourceOrder: order,
         type: transaction.type,
-        date: transaction.date,
+        date: CalculationTimeline.day(for: transaction.date),
         asset: transaction.asset,
         quantity: transaction.quantity,
         price: transaction.price,
@@ -147,7 +148,7 @@ public enum CGTEngine {
       AssetEvent(
         id: event.id,
         sourceOrder: order,
-        date: event.date,
+        date: CalculationTimeline.day(for: event.date),
         asset: event.asset,
         kind: event.kind)
     }

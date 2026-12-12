@@ -112,4 +112,25 @@ final class PublicAPIInputValidationTests: XCTestCase {
     XCTAssertThrowsError(try CGTEngine.calculate(transactions: [], assetEvents: [split, second]))
     XCTAssertNoThrow(try CGTEngine.calculate(transactions: [buy], assetEvents: [second]))
   }
+
+  func testTimestampedBuysAppearOnceAndIncludeTheEntireThirtiethDay() throws {
+    let saleDay = try DateParser.parse("01/03/2020")
+    let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 100, price: 10, expenses: 0)
+    let sell = Transaction(
+      type: .sell,
+      date: saleDay.addingTimeInterval(36000),
+      asset: "A",
+      quantity: 100,
+      price: 30,
+      expenses: 0)
+    for day in [0, 30, 31] {
+      let later = Transaction(type: .buy, date: saleDay.addingTimeInterval(Double(day * 86400 + 54000)),
+                              asset: "A", quantity: 50, price: 20, expenses: 0)
+      let result = try CGTEngine.calculate(transactions: [buy, sell, later], assetEvents: [])
+      let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      XCTAssertEqual(sale.rawGain, day == 31 ? 2000 : 1500)
+      XCTAssertEqual(sale.bedAndBreakfastMatches.count, day == 31 ? 0 : 1)
+      XCTAssertEqual(result.holdings["A"]?.quantity, 50)
+    }
+  }
 }

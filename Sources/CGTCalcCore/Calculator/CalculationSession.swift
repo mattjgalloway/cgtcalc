@@ -146,12 +146,9 @@ struct CalculationSession {
       price: 0,
       expenses: 0)
 
-    let sameDayBuys = assetBuys.filter { UTC.calendar.isDate($0.date, inSameDayAs: outboundDate) }
-    let thirtyDaysAfter = UTC.calendar.date(byAdding: .day, value: 30, to: outboundDate)!
-    let laterBuys = assetBuys.filter { $0.date > outboundDate && $0.date <= thirtyDaysAfter }
     let (bnbMatches, bnbQuantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: groupedOutbound,
-      from: sameDayBuys + laterBuys,
+      from: assetBuys,
       usedBuyQuantities: ledger.usedBuyQuantities,
       sortedEvents: assetEvents,
       allOutbounds: assetOutbounds,
