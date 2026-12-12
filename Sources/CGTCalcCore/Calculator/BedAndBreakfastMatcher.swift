@@ -339,8 +339,10 @@ enum BedAndBreakfastMatcher {
     let adjustments = CostAllocation(cost: allocation.adjustment, quantity: acquisitionCost)
     var unitsThrough: Decimal = 0
     var costThrough: Decimal = 0
-    let matches = day.slices(taking: buyUnits).map { slice in
-      let matchQuantity = sellUnits.share(from: unitsThrough, to: unitsThrough + slice.quantity)
+    let matches = try day.slices(taking: buyUnits).map { slice in
+      let matchQuantity = actualMatchQty == buyUnits ? slice.quantity : sellUnits.share(
+        from: unitsThrough,
+        to: unitsThrough + slice.quantity)
       let adjustment = adjustments.share(from: costThrough, to: costThrough + slice.cost)
       unitsThrough += slice.quantity
       costThrough += slice.cost

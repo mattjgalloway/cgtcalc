@@ -62,7 +62,7 @@ enum Section104Processor {
         return buy
       }
       let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
-      for slice in day.slices(taking: day.remaining) {
+      for slice in try day.slices(taking: day.remaining) {
         let buy = slice.buy
         if updatedHolding.pool.contains(where: { $0.transactionId == buy.id }) { continue }
         let remainingQuantity = slice.quantity

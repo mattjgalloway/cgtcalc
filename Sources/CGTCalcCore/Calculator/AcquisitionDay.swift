@@ -24,7 +24,7 @@ struct AcquisitionDay {
   }
 
   /// Attribute the day-level quantities and costs to their original source rows.
-  func slices(taking units: Decimal) -> [Slice] {
+  func slices(taking units: Decimal) throws -> [Slice] {
     guard units > 0 else { return [] }
     let end = self.used + units
     let cost = self.pricing.share(from: self.used, to: end)
@@ -33,15 +33,34 @@ struct AcquisitionDay {
     let endUnits = CostAllocation(cost: end, quantity: self.pricing.quantity)
     var quantityThrough: Decimal = 0
     var costThrough: Decimal = 0
-    return self.buys.compactMap { buy in
+    let slices = self.buys.map { buy in
       let startQuantity = quantityThrough
       let startCost = costThrough
       quantityThrough += buy.quantity
       costThrough += buy.totalCost
       let quantity = endUnits.share(from: startQuantity, to: quantityThrough)
         - startUnits.share(from: startQuantity, to: quantityThrough)
-      guard quantity > 0 else { return nil }
       return Slice(buy: buy, quantity: quantity, cost: costs.share(from: startCost, to: costThrough))
     }
+    guard slices.contains(where: { $0.quantity <= 0 }) else { return slices }
+
+    // Rounded cumulative endpoints can coincide on a tiny source that still has a cost.
+    // Recompute this draw at full precision and settle any residual on the largest weight.
+    guard let largest = slices.indices.max(by: { slices[$0].buy.quantity < slices[$1].buy.quantity }) else {
+      throw AllocationError.unrepresentableSlice
+    }
+    var quantities = self.buys.map { units * $0.quantity / self.pricing.quantity }
+    quantities[largest] += units - quantities.reduce(0,+)
+    guard quantities.allSatisfy({ $0.isFinite && $0 > 0 }),
+          QuantityMaths.isReconciledMatch(requested: units, matched: quantities.reduce(0,+))
+    else {
+      throw AllocationError.unrepresentableSlice
+    }
+    return zip(slices, quantities).map { Slice(buy: $0.buy, quantity: $1, cost: $0.cost) }
+  }
+
+  enum AllocationError: Error, LocalizedError {
+    case unrepresentableSlice
+    var errorDescription: String? { "Acquisition quantities cannot be allocated at the available decimal precision." }
   }
 }
