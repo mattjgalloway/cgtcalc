@@ -4,13 +4,7 @@
 
 `cgtcalc` is a Swift command-line calculator for UK capital gains on shares/funds.
 
-Design goals:
-- explicit tax-rule implementation
-- deterministic, explainable output
-- focused units with direct tests
-- thin CLI over a pure calculation library
-
-Repository shape:
+The CLI handles I/O. Calculation, input validation and report rendering live in the core library so callers can use them without launching a process.
 
 ```text
 cgtcalc-swift/
@@ -25,36 +19,26 @@ cgtcalc-swift/
 
 ## Core Components
 
-### Parser
+### Input and validation
 
-`InputParser`:
-- parses text rows into typed transactions/events
-- performs structural validation (field shape and simple numeric constraints)
-- enforces strict decimal token grammar (optional `£`, valid thousands separators, no scientific notation)
-- assigns source-order metadata for deterministic tie-breaking
+`InputParser` parses rows, checks field counts, rejects precision loss in decimal tokens and records source order. The CLI requests physical line numbers for diagnostics. `DateParser` is the shared, synchronized UTC codec for input, errors and reports.
+
+All six public `CGTEngine.calculate` entry points converge on the structured calculation. `CalculationInputValidator` checks values, single-token asset identifiers and unique IDs within each input type. The engine checks the supported dates and same-day combinations. It prepares copies with UTC days and resolved source orders, retaining exact totals and source IDs. `CalculationResult.transactions` and `assetEvents` preserve input order. Grouped distributions and merged sales expose their contributing IDs in `sourceIDs`.
 
 ### Calculation
 
-`CGTEngine` validates the structured input, checks the source-order range, and normalizes timestamps to UTC calendar days. Transaction IDs must be unique among transactions and event IDs among events. `CalculationSession` owns the mutable state for a single run.
+- `CalculationTimeline` defines day grouping and ordering. `AssetEventValidator` builds a `DistributionPlan` by replaying physical holdings before tax identification.
+- `CalculationSession` prepares immutable per-asset schedules and outbound groups. Every call to `run()` creates fresh ledgers and outputs, so retrying after a failure cannot reuse a partial match.
+- `SameDayDisposalMerger` combines taxable sales, preserving proceeds and expenses. The resulting sale and any spouse transfers out share identification for the day.
+- `AcquisitionDay` prices combined purchases. `BedAndBreakfastMatcher` and `Section104Processor` use the same cumulative cost allocation. `UnitRatio` converts units for physical holdings, repurchases and pool replay.
+- `TaxReturnMath` derives exact and reported figures. `TaxYearSummarizer` validates the provider's annual exemption and calculates relief and closing losses. The provider supplies exemptions only. The default rounding mode remains per disposal.
+- Use `CalculationResult(validating:roundingMode:transactions:assetEvents:holdings:spouseTransfersOut:)` for independently supplied summaries. It checks the disposal equations and annual amounts and derives the carry. It does not replay the supplied transactions. The legacy manual initializer accepts unchecked totals.
 
-- `CalculationTimeline` defines day grouping, supported combinations and the order of events.
-- `AssetEventValidator` builds one `DistributionPlan`. Its `PhysicalHolding` replay determines eligible quantities and the cost of surviving Group II units before any share identification.
-- `SameDayDisposalMerger` preserves total proceeds and expenses when combining taxable sales. Sales and spouse transfers out share identification for the day.
-- `AcquisitionDay` prices a day's combined purchases. Both `BedAndBreakfastMatcher` and `Section104Processor` use the same cumulative cost allocation, so matched shares and the remainder entering the pool reconcile.
-- `UnitRatio` performs the same forward and backward conversions for physical holdings, the pool and repurchases.
-- `TaxReturnMath` separates raw amounts from reported figures. `TaxYearSummarizer` handles the exemption and carries losses across years.
+### Reporting and CLI
 
-### Reporting
+`ReportDocument` projects the result into years and disposals. `DisposalReportEntry` supplies the workings, including effective prices for exact trades and the actual pool denominator on partial sales. The renderers never reprice a disposal from its displayed rate. `TextReportFormatter` is available on all platforms. On macOS, `PDFReportFormatter` uses `PDFLayout` for drawing and `PDFTextPlan` for text measurement and page limits. Oversized calculations can span pages. Fixed-width PDF tables may truncate long amounts and some displayed rates differ in precision between renderers.
 
-`ReportDocument` projects the calculation result into tax years and disposals. `DisposalReportEntry` owns the shared calculations, price display precision and Section 104 descriptions. `TextReportFormatter` and the macOS `PDFReportFormatter` lay out that data. The reporting layer never reprices a disposal from the displayed rates.
-
-### CLI
-
-`cgtcalc` executable:
-- reads file or stdin (`-`)
-- runs parse + calculate + format
-- supports formatter selection via `--format` (`text` on all platforms, `pdf` on macOS)
-- writes to stdout or optional output file
+The executable validates output options, reads a file or stdin (`-`), then parses, calculates and renders. It writes to stdout or a selected file. The executable owns process exit codes and diagnostics.
 
 ## How a run works
 
@@ -79,27 +63,20 @@ flowchart TD
 
 The two balances can differ between a sale and a matched repurchase. Physical trades determine the amounts eligible for a distribution. The Section 104 holding determines pooled disposal prices. A sale matched to a later buy can leave the pool untouched while still reducing the physical balance.
 
-For each asset, `CalculationSession.AssetLedger` stores the pool, buy-date units already used, equalisation already attributed to matches and the previous outbound date. The matcher reserves each future day's own outbounds before earlier disposals can use those purchases. It records the part of each return already used by matched units, including the corresponding cost floor. The pool receives any remaining adjustment once on the event date.
+Each `AssetSchedule` indexes purchase days, same-day reservations, the next outbound and ordered pool actions. The matcher searches from the sale day through day 30. A later purchase first reserves its own day's outbounds. Each `AssetLedger` stores the live pool, buy-date units already used, equalisation attributed to matches and the next action to replay. `CapitalReturnAllocation` records each event's matched units, value and cost. Final settlement requires the physical entitlement and applies any remaining value once.
 
 ### Quantities and costs
 
-A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
+A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. The live `Section104Pool` keeps each source’s ID, order, date and remaining units. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
 
 The precision and carry decisions, including worked examples and follow-ups, are in [TAX_DECISIONS.md](TAX_DECISIONS.md).
 
 ## Testing Strategy
 
-Layered test suite:
-- parser unit tests
-- focused unit tests per calculator component
-- engine smoke tests
-- golden end-to-end example tests
-- golden end-to-end invalid-input tests
-- CLI formatter tests (`Tests/cgtcalcTests`) for formatter behavior
-
-Principle:
-- test behavior at the narrowest useful seam first
-- keep fixture-based integration tests for high-value end-to-end guarantees
+- Test pricing, entitlement, matching, pool accounting and annual reporting directly. `GeneratedMatchingTests` compares two sales against independent integer-pence arithmetic in both modes and input orders.
+- Exercise public contracts through `CGTCalcCorePublicAPITests`. Run invalid examples and output-file checks against the real CLI via `cgtcalcTests`.
+- Read fixtures from the source tree. SwiftPM excludes `TestData` from products. Verification never records missing reports. Private comparisons omit financial values from failure messages.
+- Test text and PDF presentation separately from numerical comparisons. The [README](README.md) covers explicit public snapshot recording and opt-in numerical references for private runs.
 
 ## Current Assumptions and Boundaries
 
