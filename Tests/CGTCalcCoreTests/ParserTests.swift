@@ -516,4 +516,16 @@ final class ParserTests: XCTestCase {
   func testMixedUnicodeDigitsCannotSilentlyTruncatePrice() {
     XCTAssertThrowsError(try InputParser.parse(content: "BUY 01/01/2025 A 1 1０ 0"))
   }
+
+  func testInputDecimalsMustRoundTripWithoutLosingDigits() throws {
+    let exact = "0.12345678901234567890123456789012345678"
+    XCTAssertNoThrow(try InputParser.parse(content: "BUY 01/01/2020 A 1 +£00\(exact)000 -0.00"))
+    for value in [
+      exact + "912345",
+      "1" + String(repeating: "0", count: 180),
+      "0." + String(repeating: "0", count: 150) + "1"
+    ] {
+      XCTAssertThrowsError(try InputParser.parse(content: "BUY 01/01/2020 A 1 \(value) 0"))
+    }
+  }
 }

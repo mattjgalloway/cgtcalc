@@ -307,7 +307,9 @@ public enum InputParser {
       .replacingOccurrences(of: "£", with: "")
       .replacingOccurrences(of: ",", with: "")
 
-    guard let decimal = Decimal.parse(cleaned) else {
+    guard let decimal = Decimal.parse(cleaned), decimal.isFinite,
+          self.canonicalNumber(cleaned) == self.canonicalNumber(decimal.string)
+    else {
       throw ParserError.invalidNumber(string)
     }
     return decimal
@@ -333,5 +335,15 @@ public enum InputParser {
     if let reason = CalculationInputValidator.validationReason(for: value, requirement: .nonNegative) {
       throw ParserError.invalidField(line: lineNumber, field: field, reason: reason)
     }
+  }
+
+  /// Compare decimal digits after removing only insignificant signs and zeros.
+  private static func canonicalNumber(_ token: String) -> String {
+    let unsigned = token.drop(while: { $0 == "+" || $0 == "-" })
+    let parts = unsigned.split(separator: ".", omittingEmptySubsequences: false)
+    let integer = parts[0].drop(while: { $0 == "0" })
+    let fraction = parts.count == 2 ? String(parts[1].reversed().drop(while: { $0 == "0" }).reversed()) : ""
+    let sign = token.hasPrefix("-") && (!integer.isEmpty || !fraction.isEmpty) ? "-" : ""
+    return "\(sign)\(integer).\(fraction)"
   }
 }
