@@ -42,6 +42,7 @@
     private let bodyBoldFont = CTFontCreateWithName("Helvetica-Bold" as CFString, 10, nil)
     private let smallFont = CTFontCreateWithName("Helvetica" as CFString, 9, nil)
     private let monoFont = CTFontCreateWithName("Menlo-Regular" as CFString, 9.5, nil)
+    private let compactMonoFont = CTFontCreateWithName("Menlo-Regular" as CFString, 9, nil)
     private let generatedAt: Date
     public init(generatedAt: Date = Date()) {
       self.generatedAt = generatedAt
@@ -127,15 +128,11 @@
 
         let gainsTotal = aggregate ? "£\(section.totalGains.string)" : ReportDocument.currency(section.totalGains)
         let lossesTotal = aggregate ? "£\(section.totalLosses.string)" : ReportDocument.currency(section.totalLosses)
-        let summaryHeight = layout.drawWrappedText(
+        let summaryPlan = PDFTextPlan(
           "\(section.gainsCount) gains with total \(gainsTotal); \(section.lossesCount) losses with total \(lossesTotal).",
-          x: self.margin,
-          y: layout.y,
-          width: self.contentWidth,
-          lineHeight: 12,
-          font: self.bodyFont,
-          color: self.colorText)
-        layout.y += summaryHeight + 6
+          width: self.contentWidth, lineHeight: 12, font: self.bodyFont)
+        layout.draw(summaryPlan, x: self.margin, y: layout.y, color: self.colorText)
+        layout.y += summaryPlan.height + 6
 
         for (index, entry) in section.disposals.enumerated() {
           let disposal = entry.disposal
@@ -159,11 +156,15 @@
           }
 
           let calculationLine = self.detailedCalculationLine(for: entry)
-          let measuredCardHeight = self.measureDisposalCardHeight(
-            title: title,
-            detailLines: detailLines,
-            calculationLine: calculationLine,
-            layout: layout)
+          let titlePlan = PDFTextPlan(title, width: self.contentWidth - 16, lineHeight: 12, font: self.bodyBoldFont)
+          let details = detailLines.map {
+            PDFTextPlan($0, width: self.contentWidth - 24, lineHeight: 11, font: self.bodyFont)
+          }
+          let calculation = PDFTextPlan(calculationLine, width: self.contentWidth - 24,
+                                        lineHeight: 11, font: self.bodyFont)
+          let detailsHeight = details.reduce(CGFloat.zero) { $0 + $1.height + 2 }
+          let contentHeight = titlePlan.height + 4 + detailsHeight + calculation.height
+          let measuredCardHeight = 8 + contentHeight + 8 + 8 // Top and bottom padding, then the gap between cards.
           let maxCardHeight = layout.pageHeight - (layout.margin * 2)
 
           if measuredCardHeight > maxCardHeight {
@@ -179,37 +180,14 @@
 
           layout.ensureSpace(measuredCardHeight + 2)
           let cardStart = layout.y
-          layout.drawWrappedText(
-            title,
-            x: self.margin + 8,
-            y: layout.y + 8,
-            width: self.contentWidth - 16,
-            lineHeight: 12,
-            font: self.bodyBoldFont,
-            color: self.colorText)
-          layout.y += layout.measureWrappedTextHeight(title, width: self.contentWidth - 16, lineHeight: 12) + 12
-
-          for line in detailLines {
-            let h = layout.drawWrappedText(
-              line,
-              x: self.margin + 16,
-              y: layout.y,
-              width: self.contentWidth - 24,
-              lineHeight: 11,
-              font: self.bodyFont,
-              color: self.colorText)
-            layout.y += h + 2
+          layout.draw(titlePlan, x: self.margin + 8, y: layout.y + 8, color: self.colorText)
+          layout.y += titlePlan.height + 12
+          for detail in details {
+            layout.draw(detail, x: self.margin + 16, y: layout.y, color: self.colorText)
+            layout.y += detail.height + 2
           }
-
-          let calculationHeight = layout.drawWrappedText(
-            calculationLine,
-            x: self.margin + 16,
-            y: layout.y,
-            width: self.contentWidth - 24,
-            lineHeight: 11,
-            font: self.bodyFont,
-            color: self.colorMuted)
-          layout.y += calculationHeight + 8
+          layout.draw(calculation, x: self.margin + 16, y: layout.y, color: self.colorMuted)
+          layout.y += calculation.height + 8
 
           let cardHeight = layout.y - cardStart
           layout.context.setStrokeColor(self.colorBorder)
@@ -223,15 +201,9 @@
 
     private func drawTaxReturnInformation(_ document: ReportDocument, layout: inout PDFLayout) {
       self.drawSectionHeader("Tax Return Information", layout: &layout)
-      let introHeight = layout.drawWrappedText(
-        document.taxReturnNote,
-        x: self.margin,
-        y: layout.y,
-        width: self.contentWidth,
-        lineHeight: 11,
-        font: self.smallFont,
-        color: self.colorMuted)
-      layout.y += introHeight + 8
+      let intro = PDFTextPlan(document.taxReturnNote, width: self.contentWidth, lineHeight: 11, font: self.smallFont)
+      layout.draw(intro, x: self.margin, y: layout.y, color: self.colorMuted)
+      layout.y += intro.height + 8
 
       if document.taxYears.isEmpty {
         layout.drawText("None.", x: self.margin, y: layout.y, font: self.bodyFont, color: self.colorMuted)
@@ -243,13 +215,12 @@
         let summary = year.summary
         let entry = self.taxReturnEntry(for: summary)
         let rows = entry.rows
-        let notes = [entry.exactTotalsLine, entry.specialLine].compactMap(\.self)
-
+        let notes = [entry.exactTotalsLine, entry.specialLine].compactMap(\.self).map {
+          PDFTextPlan($0, width: self.contentWidth - 20, lineHeight: 11, font: self.smallFont)
+        }
         let rowHeight: CGFloat = 18
         let headerHeight: CGFloat = 20
-        let notesHeight = notes.reduce(CGFloat(0)) { height, note in
-          height + layout.measureWrappedTextHeight(note, width: self.contentWidth - 20, lineHeight: 11) + 8
-        }
+        let notesHeight = notes.reduce(CGFloat.zero) { $0 + $1.height + 8 }
         let cardHeight = headerHeight + (CGFloat(rows.count) * rowHeight) + notesHeight + 8
         layout.ensureSpace(cardHeight + 8)
 
@@ -294,15 +265,8 @@
         }
 
         for note in notes {
-          let noteHeight = layout.drawWrappedText(
-            note,
-            x: cardX + 10,
-            y: rowY + 4,
-            width: self.contentWidth - 20,
-            lineHeight: 11,
-            font: self.smallFont,
-            color: self.colorMuted)
-          rowY += noteHeight + 8
+          layout.draw(note, x: cardX + 10, y: rowY + 4, color: self.colorMuted)
+          rowY += note.height + 8
         }
 
         layout.y = max(layout.y + cardHeight, rowY) + 8
@@ -409,25 +373,6 @@
       layout.y += self.rowHeight
     }
 
-    private func measureDisposalCardHeight(
-      title: String,
-      detailLines: [String],
-      calculationLine: String,
-      layout: PDFLayout) -> CGFloat
-    {
-      var total: CGFloat = 0
-      total += 8
-      total += layout.measureWrappedTextHeight(title, width: self.contentWidth - 16, lineHeight: 12)
-      total += 12
-      for line in detailLines {
-        total += layout.measureWrappedTextHeight(line, width: self.contentWidth - 24, lineHeight: 11)
-        total += 2
-      }
-      total += layout.measureWrappedTextHeight(calculationLine, width: self.contentWidth - 24, lineHeight: 11)
-      total += 8
-      return total
-    }
-
     private func drawUnboxedDisposal(
       title: String,
       detailLines: [String],
@@ -476,23 +421,23 @@
     }
 
     private func drawMonospaceLines(_ lines: [String], sectionTitle: String, layout: inout PDFLayout) {
-      let lineHeight: CGFloat = 11.5
+      let available = layout.pageHeight - 2 * layout.margin - self.sectionHeaderHeight
+      let continuation = "\(sectionTitle) (cont.)"
       for line in lines {
-        let lineHeightNeeded = layout
-          .measureWrappedTextHeight(line, width: self.contentWidth, lineHeight: lineHeight) + 2
-        let pageBreak = layout.ensureSpace(lineHeightNeeded)
-        if pageBreak {
-          self.drawSectionHeader("\(sectionTitle) (cont.)", layout: &layout)
+        let plan = PDFTextPlan(line, width: self.contentWidth, lineHeight: 11.5,
+                               font: self.monoFont, compactFont: self.compactMonoFont)
+        // Keep a normal row together. A single long transaction may need several pages.
+        if plan.height + 2 <= available, layout.ensureSpace(plan.height + 2) {
+          self.drawSectionHeader(continuation, layout: &layout)
         }
-        let drawn = layout.drawWrappedText(
-          line,
-          x: self.margin,
-          y: layout.y,
-          width: self.contentWidth,
-          lineHeight: lineHeight,
-          font: self.monoFont,
-          color: self.colorText)
-        layout.y += drawn + 2
+        for fragment in plan.lines {
+          if layout.ensureSpace(plan.lineHeight) {
+            self.drawSectionHeader(continuation, layout: &layout)
+          }
+          layout.drawText(fragment, x: self.margin, y: layout.y, font: plan.font, color: self.colorText)
+          layout.y += plan.lineHeight
+        }
+        layout.y += 2
       }
       layout.y += self.sectionSpacing - 6
     }

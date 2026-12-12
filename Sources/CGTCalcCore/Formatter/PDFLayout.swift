@@ -50,23 +50,13 @@
       CTLineDraw(line, self.context)
     }
 
-    @discardableResult
-    func drawWrappedText(
-      _ text: String,
-      x: CGFloat,
-      y: CGFloat,
-      width: CGFloat,
-      lineHeight: CGFloat,
-      font: CTFont,
-      color: CGColor) -> CGFloat
-    {
-      let lines = PDFTextPlan.preferredLines(text, width: width)
+    /// Draw exactly the lines used to reserve space in the enclosing section.
+    func draw(_ plan: PDFTextPlan, x: CGFloat, y: CGFloat, color: CGColor) {
       var currentY = y
-      for line in lines {
-        self.drawText(line, x: x, y: currentY, font: font, color: color)
-        currentY += lineHeight
+      for line in plan.lines {
+        self.drawText(line, x: x, y: currentY, font: plan.font, color: color)
+        currentY += plan.lineHeight
       }
-      return CGFloat(lines.count) * lineHeight
     }
 
     /// For unboxed disposals a single calculation may span several pages.
@@ -97,11 +87,6 @@
       let width = PDFTextPlan.width(text, font: font)
       let x = max(self.margin, maxX - width)
       self.drawText(text, x: x, y: y, font: font, color: color)
-    }
-
-    func measureWrappedTextHeight(_ text: String, width: CGFloat, lineHeight: CGFloat) -> CGFloat {
-      let lines = PDFTextPlan.preferredLines(text, width: width)
-      return CGFloat(lines.count) * lineHeight
     }
   }
 #endif

@@ -37,6 +37,22 @@
       XCTAssertEqual(plan.rows[1].height, 20)
     }
 
+    func testListingsOnlyUseTheCompactFontWhenItAvoidsWrapping() {
+      let normal = CTFontCreateWithName("Menlo-Regular" as CFString, 9.5, nil)
+      let compact = CTFontCreateWithName("Menlo-Regular" as CFString, 9, nil)
+      for (length, expectedSize, lines) in [(80, 9.5, 1), (95, 9.0, 1), (120, 9.5, 2)] {
+        let text = String(repeating: "W", count: length)
+        let plan = PDFTextPlan(text, width: 523, lineHeight: 11.5, font: normal, compactFont: compact)
+        XCTAssertEqual(CTFontGetSize(plan.font), CGFloat(expectedSize))
+        XCTAssertEqual(plan.lines.count, lines)
+        XCTAssertEqual(plan.lines.joined(), text)
+        XCTAssertEqual(plan.height, CGFloat(lines) * 11.5)
+        for line in plan.lines {
+          XCTAssertLessThanOrEqual(PDFTextPlan.width(line, font: plan.font), 523)
+        }
+      }
+    }
+
     func testLastLineCanTouchTheMarginButCannotCrossIt() {
       XCTAssertTrue(PDFTextPlan.fits(at: 78, height: 12, pageHeight: 100, margin: 10))
       XCTAssertFalse(PDFTextPlan.fits(at: 79, height: 12, pageHeight: 100, margin: 10))

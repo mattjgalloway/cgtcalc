@@ -350,6 +350,39 @@ import XCTest
       XCTAssertTrue(snapshot.contains("Recipient input: SPOUSEIN 01/02/2024 FUND 40 TOTALCOST 420.25"))
     }
 
+    func testLongAssetFitsTheDisposalTitleAndTheTransactionList() throws {
+      let asset = String(repeating: "W", count: 120)
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2020 \(asset) 1 10 0
+      SELL 01/03/2020 \(asset) 1 12 0
+      """)
+      let result = try CGTEngine.calculate(inputData: input)
+      let pdf = try XCTUnwrap(PDFDocument(data: self.renderPDF(result)))
+      // The full PDF string can include glyphs outside the page. Read the visible region only.
+      let visible = try self.visibleContent(pdf).filter { !$0.isWhitespace }
+      XCTAssertTrue(visible.contains("SOLD1\(asset)on01/03/2020"))
+      XCTAssertTrue(visible.contains("BOUGHT1of\(asset)at£10"))
+      XCTAssertTrue(visible.contains("SOLD1of\(asset)at£12"))
+    }
+
+    func testOneOversizedTransactionContinuesAcrossPagesWithoutLosingText() throws {
+      let asset = String(repeating: "W", count: 7600)
+      let input = try InputParser.parse(content: "BUY 01/01/2020 \(asset) 1 10 0")
+      let pdf = try XCTUnwrap(PDFDocument(data: self.renderPDF(CGTEngine.calculate(inputData: input))))
+      let visible = try self.visibleContent(pdf)
+      XCTAssertTrue(visible.contains("Transactions (cont.)"))
+      let joined = visible.replacingOccurrences(of: "Transactions (cont.)", with: "").filter { !$0.isWhitespace }
+      XCTAssertTrue(joined.contains("BOUGHT1of\(asset)at£10with£0expenses"))
+      XCTAssertTrue(joined.contains("AssetEventsNONE"))
+    }
+
+    private func visibleContent(_ pdf: PDFDocument) throws -> String {
+      try (0 ..< pdf.pageCount).map { i in
+        let page = try XCTUnwrap(pdf.page(at: i))
+        return try XCTUnwrap(page.selection(for: page.bounds(for: .mediaBox))?.string)
+      }.joined(separator: "\n")
+    }
+
     func testLargeDisposalPaginatesTheEntireCalculation() throws {
       // Ordinary same-day buys would collapse into one line. Spouse handoffs stay distinct.
       let purchases = String(repeating: "SPOUSEIN 01/07/2022 A 1 10\n", count: 500)

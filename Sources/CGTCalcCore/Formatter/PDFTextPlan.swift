@@ -4,7 +4,31 @@
   import Foundation
 
   /// Text measurements and page limits can be checked without drawing into a PDF.
-  enum PDFTextPlan {
+  struct PDFTextPlan {
+    let lines: [String]
+    let font: CTFont
+    let lineHeight: CGFloat
+    var height: CGFloat { CGFloat(self.lines.count) * self.lineHeight }
+
+    /// Use the preferred breaks where they fit. Listings may use a compact font
+    /// for a slightly wide row. Longer tokens always wrap at measured boundaries.
+    init(_ text: String, width: CGFloat, lineHeight: CGFloat, font: CTFont, compactFont: CTFont? = nil) {
+      let preferred = Self.preferredLines(text, width: width)
+      let widths = preferred.map { Self.width($0, font: font) }
+      self.lineHeight = lineHeight
+      if let compactFont, widths.contains(where: { $0 > width }),
+         preferred.allSatisfy({ Self.width($0, font: compactFont) <= width })
+      {
+        self.font = compactFont
+        self.lines = preferred
+      } else {
+        self.font = font
+        self.lines = zip(preferred, widths).flatMap { line, measured in
+          measured <= width ? [line] : Self.lines(line, width: width, font: font)
+        }
+      }
+    }
+
     static func fits(at y: CGFloat, height: CGFloat, pageHeight: CGFloat, margin: CGFloat) -> Bool {
       y + height <= pageHeight - margin
     }
@@ -36,7 +60,7 @@
     }
 
     /// Keep the established line breaks for ordinary cards and source listings.
-    static func preferredLines(_ text: String, width: CGFloat) -> [String] {
+    private static func preferredLines(_ text: String, width: CGFloat) -> [String] {
       let maxChars = max(24, Int(width / 5.4))
       if text.count <= maxChars { return [text] }
       var lines: [String] = []
