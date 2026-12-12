@@ -34,10 +34,10 @@ public struct AssetEvent {
   }
 
   public let id: UUID
-  /// Input rows represented by this transaction or grouped event, in grouping order.
+  /// Input rows represented by this event, in grouping order.
   public internal(set) var sourceIDs: [UUID]
-  public let sourceOrder: Int?
-  public let date: Date
+  public internal(set) var sourceOrder: Int?
+  public internal(set) var date: Date
   public let asset: String
   public let kind: Kind
 

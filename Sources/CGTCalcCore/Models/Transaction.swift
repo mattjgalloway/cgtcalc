@@ -30,11 +30,11 @@ public enum TransactionType: String {
 
 public struct Transaction: Identifiable {
   public let id: UUID
-  /// Input rows represented by this transaction or grouped event, in grouping order.
+  /// Input rows represented by this transaction, in grouping order.
   public internal(set) var sourceIDs: [UUID]
-  public let sourceOrder: Int?
+  public internal(set) var sourceOrder: Int?
   public let type: TransactionType
-  public let date: Date
+  public internal(set) var date: Date
   public let asset: String
   public let quantity: Decimal
   public let price: Decimal
@@ -44,11 +44,11 @@ public struct Transaction: Identifiable {
   /// Exact total trade value retained when a synthetic transaction represents merged source rows.
   public let explicitTotalValue: Decimal?
 
-  /// Creates a buy or sell transaction row.
+  /// Creates a trade or spouse transfer row.
   /// - Parameters:
   ///   - id: Stable identifier for matching and encoding.
   ///   - sourceOrder: Zero-based parsed row order, if known.
-  ///   - type: `BUY` or `SELL`.
+  ///   - type: Purchase, sale, transfer in or transfer out.
   ///   - date: Trade date.
   ///   - asset: Asset identifier.
   ///   - quantity: Quantity traded.

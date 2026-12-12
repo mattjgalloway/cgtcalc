@@ -193,5 +193,14 @@ final class PublicAPIAssetEventTests: XCTestCase {
     XCTAssertEqual(result.spouseTransfersOut.map(\.transaction.id), [transactions[2].id, transactions[4].id])
     XCTAssertEqual(result.groupedAssetEvents.map(\.sourceIDs), [[events[0].id, events[2].id], [events[1].id]])
     XCTAssertEqual(sale.rawProceeds, 8)
+
+    // Passing already grouped rows through preparation must preserve the original identities.
+    let replay = try CGTEngine.calculate(
+      transactions: [transactions[0], sale.sellTransaction, transactions[2], transactions[4]],
+      assetEvents: result.groupedAssetEvents)
+    XCTAssertEqual(replay.groupedAssetEvents.map(\.sourceIDs), result.groupedAssetEvents.map(\.sourceIDs))
+    let repeated = try XCTUnwrap(replay.taxYearSummaries.first?.disposals.first)
+    XCTAssertEqual(repeated.sellTransaction.sourceIDs, sale.sellTransaction.sourceIDs)
+    XCTAssertEqual(repeated.rawProceeds, sale.rawProceeds)
   }
 }

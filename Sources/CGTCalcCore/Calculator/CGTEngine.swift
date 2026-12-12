@@ -1,15 +1,26 @@
 import Foundation
 
+/// Both public input types carry the same two fields that need normalizing.
+private protocol CalculationRow {
+  var sourceOrder: Int? { get set }
+  var date: Date { get set }
+}
+
+extension Transaction: CalculationRow {}
+extension AssetEvent: CalculationRow {}
+
 public enum CGTEngine {
+  private static let defaultRoundingMode: RoundingMode = .perDisposal
+
   public static func calculate(inputData: [InputData]) throws -> CalculationResult {
-    try self.calculate(inputData: inputData, taxRateProvider: BuiltInTaxRateProvider())
+    try self.calculate(inputData: inputData, roundingMode: self.defaultRoundingMode)
   }
 
   public static func calculate(
     inputData: [InputData],
     taxRateProvider: any TaxRateProvider) throws -> CalculationResult
   {
-    try self.calculate(inputData: inputData, roundingMode: .perDisposal, taxRateProvider: taxRateProvider)
+    try self.calculate(inputData: inputData, roundingMode: self.defaultRoundingMode, taxRateProvider: taxRateProvider)
   }
 
   /// Calculates parsed input with the chosen annual reporting policy.
@@ -41,7 +52,7 @@ public enum CGTEngine {
     try self.calculate(
       transactions: transactions,
       assetEvents: assetEvents,
-      taxRateProvider: BuiltInTaxRateProvider())
+      roundingMode: self.defaultRoundingMode)
   }
 
   public static func calculate(
@@ -52,7 +63,7 @@ public enum CGTEngine {
     try self.calculate(
       transactions: transactions,
       assetEvents: assetEvents,
-      roundingMode: .perDisposal,
+      roundingMode: self.defaultRoundingMode,
       taxRateProvider: taxRateProvider)
   }
 
@@ -68,8 +79,8 @@ public enum CGTEngine {
     try CalculationTimeline.validateSameDateCombinations(transactions: transactions, assetEvents: assetEvents)
 
     // The input model defines calendar days. Normalize once for matching, validation and pool replay.
-    let normalizedTransactions = try self.normalizingSourceOrder(transactions)
-    let normalizedEvents = try self.normalizingSourceOrder(assetEvents)
+    let normalizedTransactions = try self.preparedRows(transactions, kind: "transactions")
+    let normalizedEvents = try self.preparedRows(assetEvents, kind: "asset events")
     let session = try CalculationSession(transactions: normalizedTransactions, calculationEvents: normalizedEvents)
     let sessionOutput = try session.run()
     let summaryResult = try TaxYearSummarizer.summarize(
@@ -87,47 +98,24 @@ public enum CGTEngine {
       roundingMode: roundingMode)
   }
 
-  /// Reserve the whole range before assigning any missing row numbers. Int.max is reserved.
-  private static func normalizedOrders(_ orders: [Int?], kind: String) throws -> [Int] {
-    let last = orders.compactMap(\.self).max() ?? -1
-    let missing = orders.count { $0 == nil }
+  /// Normalize dates and fill missing row numbers on value copies. This preserves
+  /// source IDs, explicit totals and any future fields without rebuilding either model.
+  private static func preparedRows<Row: CalculationRow>(_ rows: [Row], kind: String) throws -> [Row] {
+    let last = rows.compactMap(\.sourceOrder).max() ?? -1
+    let missing = rows.count { $0.sourceOrder == nil }
+    // Reserve the whole range before assigning any missing orders. Int.max is reserved.
     guard last < Int.max - missing else {
       throw CalculationError.sourceOrderOverflow(kind: kind)
     }
     var current = last
-    return orders.map { order in
-      if let order { return order }
-      current += 1
-      return current
-    }
-  }
-
-  private static func normalizingSourceOrder(_ transactions: [Transaction]) throws -> [Transaction] {
-    let orders = try self.normalizedOrders(transactions.map(\.sourceOrder), kind: "transactions")
-    return zip(transactions, orders).map { transaction, order in
-      Transaction(
-        id: transaction.id,
-        sourceOrder: order,
-        type: transaction.type,
-        date: CalculationTimeline.day(for: transaction.date),
-        asset: transaction.asset,
-        quantity: transaction.quantity,
-        price: transaction.price,
-        expenses: transaction.expenses,
-        explicitTotalCost: transaction.explicitTotalCost,
-        explicitTotalValue: transaction.explicitTotalValue)
-    }
-  }
-
-  private static func normalizingSourceOrder(_ assetEvents: [AssetEvent]) throws -> [AssetEvent] {
-    let orders = try self.normalizedOrders(assetEvents.map(\.sourceOrder), kind: "asset events")
-    return zip(assetEvents, orders).map { event, order in
-      AssetEvent(
-        id: event.id,
-        sourceOrder: order,
-        date: CalculationTimeline.day(for: event.date),
-        asset: event.asset,
-        kind: event.kind)
+    return rows.map { row in
+      var prepared = row
+      prepared.date = CalculationTimeline.day(for: row.date)
+      if row.sourceOrder == nil {
+        current += 1
+        prepared.sourceOrder = current
+      }
+      return prepared
     }
   }
 

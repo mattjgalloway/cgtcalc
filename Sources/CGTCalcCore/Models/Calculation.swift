@@ -360,6 +360,7 @@ public struct SpouseTransferOut: Identifiable {
 
 public struct CalculationResult {
   public let taxYearSummaries: [TaxYearSummary]
+  /// Engine results retain input order, with dates normalized to UTC days and missing orders assigned.
   public let transactions: [Transaction]
   public let assetEvents: [AssetEvent]
   public let lossCarryForward: Decimal
@@ -419,8 +420,8 @@ public struct CalculationResult {
   /// Prefer init(validating:...) when composing results from multiple calculations.
   /// - Parameters:
   ///   - taxYearSummaries: Per-year disposal summaries.
-  ///   - transactions: Original parsed transactions in input order.
-  ///   - assetEvents: Original parsed asset events in input order.
+  ///   - transactions: Input transactions. The engine supplies UTC days and resolved source orders.
+  ///   - assetEvents: Input events. The engine supplies UTC days and resolved source orders.
   ///   - lossCarryForward: Remaining carried loss after all years.
   ///   - holdings: Final Section 104 holdings by asset.
   public init(

@@ -54,7 +54,7 @@ enum SameDayDisposalMerger {
           price: weightedPrice,
           expenses: expenses,
           explicitTotalValue: proceeds)
-        merged.sourceIDs = group.sells.map(\.id)
+        merged.sourceIDs = group.sells.flatMap(\.sourceIDs)
         return merged
       }
   }
