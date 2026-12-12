@@ -12,9 +12,23 @@ public enum CalculationInputError: Error, LocalizedError, Equatable {
 }
 
 public enum CalculationInputValidator {
-  enum Requirement {
-    case positive
-    case nonNegative
+  /// Field semantics are identical for text input and direct Swift callers.
+  enum NumericField: String {
+    case quantity, price, expenses, amount, value, multiplier
+    case totalCost = "explicit total cost"
+    case totalValue = "explicit total value"
+    case oldUnits = "ratio old units"
+    case newUnits = "ratio new units"
+
+    func validationReason(for value: Decimal) -> String? {
+      guard value.isFinite else { return "must be finite" }
+      switch self {
+      case .quantity, .amount, .multiplier, .oldUnits, .newUnits:
+        return value > 0 ? nil : "must be greater than zero"
+      case .price, .expenses, .totalCost, .totalValue, .value:
+        return value >= 0 ? nil : "must not be negative"
+      }
+    }
   }
 
   public static func validate(transactions: [Transaction], assetEvents: [AssetEvent]) throws {
@@ -25,36 +39,12 @@ public enum CalculationInputValidator {
           rowType: transaction.type.rawValue, asset: transaction.asset, date: transaction.date,
           field: "id", reason: "must be unique among transactions")
       }
-      try self.validateAsset(transaction.asset, rowType: transaction.type.rawValue, date: transaction.date)
-      try self.validate(
-        transaction.quantity,
-        requirement: .positive,
-        rowType: transaction.type.rawValue,
-        asset: transaction.asset,
-        date: transaction.date,
-        field: "quantity")
-      try self.validate(
-        transaction.price,
-        requirement: .nonNegative,
-        rowType: transaction.type.rawValue,
-        asset: transaction.asset,
-        date: transaction.date,
-        field: "price")
-      try self.validate(
-        transaction.expenses,
-        requirement: .nonNegative,
-        rowType: transaction.type.rawValue,
-        asset: transaction.asset,
-        date: transaction.date,
-        field: "expenses")
-      if let explicitTotalCost = transaction.explicitTotalCost {
-        try self.validate(
-          explicitTotalCost,
-          requirement: .nonNegative,
-          rowType: transaction.type.rawValue,
-          asset: transaction.asset,
-          date: transaction.date,
-          field: "explicit total cost")
+      let row = try Row(type: transaction.type.rawValue, asset: transaction.asset, date: transaction.date)
+      try row.validate(transaction.quantity, as: .quantity)
+      try row.validate(transaction.price, as: .price)
+      try row.validate(transaction.expenses, as: .expenses)
+      if let cost = transaction.explicitTotalCost {
+        try row.validate(cost, as: .totalCost)
       }
       if transaction.explicitTotalValue == nil, transaction.explicitTotalCost == nil {
         let value = transaction.totalValue
@@ -62,14 +52,8 @@ public enum CalculationInputValidator {
           throw ArithmeticRangeError()
         }
       }
-      if let explicitTotalValue = transaction.explicitTotalValue {
-        try self.validate(
-          explicitTotalValue,
-          requirement: .nonNegative,
-          rowType: transaction.type.rawValue,
-          asset: transaction.asset,
-          date: transaction.date,
-          field: "explicit total value")
+      if let value = transaction.explicitTotalValue {
+        try row.validate(value, as: .totalValue)
       }
     }
 
@@ -80,82 +64,41 @@ public enum CalculationInputValidator {
           rowType: event.type.rawValue, asset: event.asset, date: event.date,
           field: "id", reason: "must be unique among asset events")
       }
-      try self.validateAsset(event.asset, rowType: event.type.rawValue, date: event.date)
+      let row = try Row(type: event.type.rawValue, asset: event.asset, date: event.date)
       switch event.kind {
       case .capitalReturn(let amount, let value), .dividend(let amount, let value):
-        try self.validate(
-          amount,
-          requirement: .positive,
-          rowType: event.type.rawValue,
-          asset: event.asset,
-          date: event.date,
-          field: "amount")
-        try self.validate(
-          value,
-          requirement: .nonNegative,
-          rowType: event.type.rawValue,
-          asset: event.asset,
-          date: event.date,
-          field: "value")
+        try row.validate(amount, as: .amount)
+        try row.validate(value, as: .value)
       case .split(let multiplier), .unsplit(let multiplier):
-        try self.validate(
-          multiplier,
-          requirement: .positive,
-          rowType: event.type.rawValue,
-          asset: event.asset,
-          date: event.date,
-          field: "multiplier")
+        try row.validate(multiplier, as: .multiplier)
       case .restruct(let oldUnits, let newUnits):
-        try self.validate(
-          oldUnits,
-          requirement: .positive,
-          rowType: event.type.rawValue,
-          asset: event.asset,
-          date: event.date,
-          field: "ratio old units")
-        try self.validate(
-          newUnits,
-          requirement: .positive,
-          rowType: event.type.rawValue,
-          asset: event.asset,
-          date: event.date,
-          field: "ratio new units")
+        try row.validate(oldUnits, as: .oldUnits)
+        try row.validate(newUnits, as: .newUnits)
       }
     }
   }
 
-  static func validationReason(for value: Decimal, requirement: Requirement) -> String? {
-    guard value.isFinite else { return "must be finite" }
-    return switch requirement {
-    case .positive:
-      value > 0 ? nil : "must be greater than zero"
-    case .nonNegative:
-      value >= 0 ? nil : "must not be negative"
-    }
-  }
+  /// Attach the structured caller's context to a field failure.
+  private struct Row {
+    let type: String
+    let asset: String
+    let date: Date
 
-  private static func validate(
-    _ value: Decimal,
-    requirement: Requirement,
-    rowType: String,
-    asset: String,
-    date: Date,
-    field: String) throws
-  {
-    if let reason = self.validationReason(for: value, requirement: requirement) {
-      throw CalculationInputError.invalidValue(
-        rowType: rowType,
-        asset: asset,
-        date: date,
-        field: field,
-        reason: reason)
+    init(type: String, asset: String, date: Date) throws {
+      guard !asset.isEmpty, !asset.contains(where: \.isWhitespace) else {
+        throw CalculationInputError.invalidValue(rowType: type, asset: asset, date: date, field: "asset",
+                                                 reason: "must be a single non-empty token without whitespace")
+      }
+      self.type = type
+      self.asset = asset
+      self.date = date
     }
-  }
 
-  private static func validateAsset(_ asset: String, rowType: String, date: Date) throws {
-    guard !asset.isEmpty, !asset.contains(where: \.isWhitespace) else {
-      throw CalculationInputError.invalidValue(rowType: rowType, asset: asset, date: date, field: "asset",
-                                               reason: "must be a single non-empty token without whitespace")
+    func validate(_ value: Decimal, as field: NumericField) throws {
+      if let reason = field.validationReason(for: value) {
+        throw CalculationInputError.invalidValue(rowType: self.type, asset: self.asset, date: self.date,
+                                                 field: field.rawValue, reason: reason)
+      }
     }
   }
 }

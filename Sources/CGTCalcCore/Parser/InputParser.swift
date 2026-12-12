@@ -141,7 +141,7 @@ public enum InputParser {
     let date = try DateParser.parse(fields[1])
     let asset = fields[2]
     let quantity = try parseDecimal(fields[3])
-    try self.validatePositive(quantity, field: "quantity", lineNumber: lineNumber)
+    try self.validate(quantity, as: .quantity, lineNumber: lineNumber)
     let price: Decimal
     let expenses: Decimal
     let explicitTotalCost: Decimal?
@@ -154,7 +154,7 @@ public enum InputParser {
     case .spouseIn:
       if fields.count == 6 {
         let totalCost = try self.parseDecimal(fields[5])
-        try self.validateNonNegative(totalCost, field: "total cost", lineNumber: lineNumber)
+        try self.validate(totalCost, as: .totalCost, lineNumber: lineNumber)
         explicitTotalCost = totalCost
         price = totalCost / quantity
       } else {
@@ -168,8 +168,8 @@ public enum InputParser {
       explicitTotalCost = nil
     }
 
-    try self.validateNonNegative(price, field: "price", lineNumber: lineNumber)
-    try self.validateNonNegative(expenses, field: "expenses", lineNumber: lineNumber)
+    try self.validate(price, as: .price, lineNumber: lineNumber)
+    try self.validate(expenses, as: .expenses, lineNumber: lineNumber)
 
     return Transaction(
       sourceOrder: sourceOrder,
@@ -198,8 +198,8 @@ public enum InputParser {
     case .capitalReturn, .dividend:
       let amount = try parseDecimal(fields[3])
       let value = try parseDecimal(fields[4])
-      try self.validatePositive(amount, field: "amount", lineNumber: lineNumber)
-      try self.validateNonNegative(value, field: "value", lineNumber: lineNumber)
+      try self.validate(amount, as: .amount, lineNumber: lineNumber)
+      try self.validate(value, as: .value, lineNumber: lineNumber)
       return try AssetEvent(
         sourceOrder: sourceOrder,
         type: type,
@@ -210,7 +210,7 @@ public enum InputParser {
 
     case .split, .unsplit:
       let multiplier = try parseDecimal(fields[3])
-      try self.validatePositive(multiplier, field: "multiplier", lineNumber: lineNumber)
+      try self.validate(multiplier, as: .multiplier, lineNumber: lineNumber)
       return try AssetEvent(sourceOrder: sourceOrder, type: type, date: date, asset: asset, multiplier: multiplier)
 
     case .restruct:
@@ -229,8 +229,8 @@ public enum InputParser {
     }
     let oldUnits = try self.parseDecimal(String(components[0]))
     let newUnits = try self.parseDecimal(String(components[1]))
-    try self.validatePositive(oldUnits, field: "ratio old units", lineNumber: lineNumber)
-    try self.validatePositive(newUnits, field: "ratio new units", lineNumber: lineNumber)
+    try self.validate(oldUnits, as: .oldUnits, lineNumber: lineNumber)
+    try self.validate(newUnits, as: .newUnits, lineNumber: lineNumber)
     return (oldUnits, newUnits)
   }
 
@@ -255,25 +255,13 @@ public enum InputParser {
     return decimal
   }
 
-  /// Validates that a parsed field is strictly positive.
-  /// - Parameters:
-  ///   - value: Parsed decimal value.
-  ///   - field: Field name for diagnostics.
-  ///   - lineNumber: Source line number for diagnostics.
-  private static func validatePositive(_ value: Decimal, field: String, lineNumber: Int) throws {
-    if let reason = CalculationInputValidator.validationReason(for: value, requirement: .positive) {
-      throw ParserError.invalidField(line: lineNumber, field: field, reason: reason)
-    }
-  }
-
-  /// Validates that a parsed field is not negative.
-  /// - Parameters:
-  ///   - value: Parsed decimal value.
-  ///   - field: Field name for diagnostics.
-  ///   - lineNumber: Source line number for diagnostics.
-  private static func validateNonNegative(_ value: Decimal, field: String, lineNumber: Int) throws {
-    if let reason = CalculationInputValidator.validationReason(for: value, requirement: .nonNegative) {
-      throw ParserError.invalidField(line: lineNumber, field: field, reason: reason)
+  /// Keep physical line numbers and the text format's TOTALCOST field name.
+  private static func validate(_ value: Decimal, as field: CalculationInputValidator.NumericField,
+                               lineNumber: Int) throws
+  {
+    if let reason = field.validationReason(for: value) {
+      let name = field == .totalCost ? "total cost" : field.rawValue
+      throw ParserError.invalidField(line: lineNumber, field: name, reason: reason)
     }
   }
 

@@ -161,4 +161,55 @@ final class PublicAPIInputValidationTests: XCTestCase {
     let recipient = try CGTEngine.calculate(inputData: InputParser.parse(content: String(line.dropFirst(prefix.count))))
     XCTAssertEqual(recipient.holdings["LON:A"]?.costBasis, result.spouseTransfersOut.first?.costBasis)
   }
+
+  func testParserAndDirectInputAgreeOnInvalidNumericFields() {
+    func trade(_ type: TransactionType, quantity: Decimal = 1, price: Decimal = 1,
+               expenses: Decimal = 0, totalCost: Decimal? = nil) -> InputData
+    {
+      .transaction(Transaction(type: type, date: self.date, asset: "A", quantity: quantity,
+                               price: price, expenses: expenses, explicitTotalCost: totalCost))
+    }
+    func event(_ kind: AssetEvent.Kind) -> InputData {
+      .assetEvent(AssetEvent(date: self.date, asset: "A", kind: kind))
+    }
+
+    let cases: [(String, InputData, String)] = [
+      ("BUY 01/01/2020 A 0 1 0", trade(.buy, quantity: 0), "quantity"),
+      ("SELL 01/01/2020 A 1 -1 0", trade(.sell, price: -1), "price"),
+      ("BUY 01/01/2020 A 1 1 -1", trade(.buy, expenses: -1), "expenses"),
+      ("SPOUSEIN 01/01/2020 A 1 TOTALCOST -1", trade(.spouseIn, totalCost: -1), "total cost"),
+      ("SPOUSEOUT 01/01/2020 A -1", trade(.spouseOut, quantity: -1), "quantity"),
+      ("DIVIDEND 01/01/2020 A 0 1", event(.dividend(amount: 0, value: 1)), "amount"),
+      ("CAPRETURN 01/01/2020 A 1 -1", event(.capitalReturn(amount: 1, value: -1)), "value"),
+      ("SPLIT 01/01/2020 A 0", event(.split(multiplier: 0)), "multiplier"),
+      ("UNSPLIT 01/01/2020 A -1", event(.unsplit(multiplier: -1)), "multiplier"),
+      ("RESTRUCT 01/01/2020 A 0:1", event(.restruct(oldUnits: 0, newUnits: 1)), "ratio old units"),
+      ("RESTRUCT 01/01/2020 A 1:0", event(.restruct(oldUnits: 1, newUnits: 0)), "ratio new units")
+    ]
+
+    for (line, row, field) in cases {
+      var parserReason: String?
+      XCTAssertThrowsError(try InputParser.parse(content: "# heading\r\n\r\n" + line)) { error in
+        guard case ParserError.invalidField(3, field, let reason) = error else {
+          return XCTFail("Wrong parser error for \(line): \(error)")
+        }
+        parserReason = reason
+      }
+      XCTAssertThrowsError(try CGTEngine.calculate(inputData: [row])) { error in
+        guard case CalculationInputError.invalidValue(_, _, _, let name, let message) = error else {
+          return XCTFail("Wrong validation error for \(line): \(error)")
+        }
+        XCTAssertEqual(name, field == "total cost" ? "explicit total cost" : field)
+        XCTAssertEqual(message, parserReason)
+      }
+    }
+  }
+
+  func testZeroQuantityIsRejectedBeforeCalculatingASpouseUnitPrice() {
+    XCTAssertThrowsError(try InputParser.parse(content: "SPOUSEIN 01/01/2020 A 0 TOTALCOST 10")) { error in
+      guard case ParserError.invalidField(1, "quantity", "must be greater than zero") = error else {
+        return XCTFail("Unexpected parser error \(error)")
+      }
+    }
+  }
 }
