@@ -1,0 +1,49 @@
+#if os(macOS)
+  import CoreGraphics
+  import CoreText
+  import Foundation
+
+  /// Text measurements and page limits can be checked without drawing into a PDF.
+  enum PDFTextPlan {
+    static func fits(at y: CGFloat, height: CGFloat, pageHeight: CGFloat, margin: CGFloat) -> Bool {
+      y + height <= pageHeight - margin
+    }
+
+    /// Break long tokens at a cluster boundary. The typesetter returns UTF-16 offsets.
+    static func lines(_ text: String, width: CGFloat, font: CTFont) -> [String] {
+      let string = NSAttributedString(
+        string: text,
+        attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+      let typesetter = CTTypesetterCreateWithAttributedString(string)
+      var lines: [String] = []
+      var index = 0
+      while index < string.length {
+        let length = CTTypesetterSuggestLineBreak(typesetter, index, Double(width))
+        let count = length > 0 ? length : (text as NSString).rangeOfComposedCharacterSequence(at: index).length
+        let line = string.attributedSubstring(from: NSRange(location: index, length: count)).string
+        lines.append(line)
+        index += count
+      }
+      return lines
+    }
+
+    /// Keep the established line breaks for ordinary cards and source listings.
+    static func preferredLines(_ text: String, width: CGFloat) -> [String] {
+      let maxChars = max(24, Int(width / 5.4))
+      if text.count <= maxChars { return [text] }
+      var lines: [String] = []
+      var current = ""
+      for word in text.split(separator: " ") {
+        let candidate = current.isEmpty ? String(word) : current + " " + word
+        if candidate.count <= maxChars {
+          current = candidate
+        } else {
+          if !current.isEmpty { lines.append(current) }
+          current = String(word)
+        }
+      }
+      if !current.isEmpty { lines.append(current) }
+      return lines
+    }
+  }
+#endif
