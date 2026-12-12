@@ -14,7 +14,7 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 30 of STOCK on 01/04/2020 for GAIN of £60
 Matches with:
-  - SECTION 104: 80 at cost basis of £10
+  - SECTION 104: 30 of 80 units at average cost £10
 Calculation: (30 * 12 - 0) - ( (30 * 10) ) = 60
 
 

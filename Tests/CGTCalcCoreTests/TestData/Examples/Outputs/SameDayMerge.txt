@@ -14,8 +14,8 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 20 of GB00B41YBW71 on 28/10/2018 for LOSS of £19
 Matches with:
-  - SECTION 104: 30 at cost basis of £8.21667
-Calculation: (20 * 8 - 14.5) - ( (20 * 8.21667) ) = -19
+  - SECTION 104: 20 of 30 units at average cost £8.21667
+Calculation: (20 * 8 - 14.5) - ( (20 * 8.21667) ) = -18.83333 (rounded down to -19)
 
 
 # TAX RETURN INFORMATION

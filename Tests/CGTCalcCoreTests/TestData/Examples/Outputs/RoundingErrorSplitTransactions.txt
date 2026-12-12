@@ -14,13 +14,13 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 72 of GB00B41YBW71 on 10/02/2026 for GAIN of £429
 Matches with:
-  - BED & BREAKFAST: 72 bought on 18/02/2026 at £3.5924050632911392405063291139240506329
-Calculation: (72 * 9.56 - 0) - ( (72 * 3.59241 + 0) ) = 429
+  - BED & BREAKFAST: 72 bought on 18/02/2026 at £3.59241
+Calculation: (72 * 9.56 - 0) - ( (72 * 3.59241 + 0) ) = 429.66684 (rounded down to 429)
 
 2) SOLD 79 of GB00B41YBW71 on 25/02/2026 for GAIN of £232
 Matches with:
-  - SECTION 104: 79 at cost basis of £3.30414
-Calculation: (79 * 6.25 - 0) - ( (79 * 3.30414) ) = 232
+  - SECTION 104: 79 units at average cost £3.30414
+Calculation: (79 * 6.25 - 0) - ( (79 * 3.30414) ) = 232.72316 (rounded down to 232)
 
 
 # TAX RETURN INFORMATION

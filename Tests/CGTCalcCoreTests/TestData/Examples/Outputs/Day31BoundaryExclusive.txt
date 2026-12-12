@@ -14,7 +14,7 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 10 of D31 on 01/01/2020 for GAIN of £60
 Matches with:
-  - SECTION 104: 10 at cost basis of £4
+  - SECTION 104: 10 units at average cost £4
 Calculation: (10 * 10 - 0) - ( (10 * 4) ) = 60
 
 

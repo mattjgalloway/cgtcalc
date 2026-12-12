@@ -15,7 +15,7 @@ Tax year    Gain    Proceeds   Allowable costs   Exemption   Loss carry   Taxabl
 1) SOLD 100 of SPLT on 01/01/2020 for GAIN of £550
 Matches with:
   - BED & BREAKFAST: 50 bought on 20/01/2020 at £3 with restructure multiplier 2
-  - SECTION 104: 100 at cost basis of £4
+  - SECTION 104: 75 of 100 units at average cost £4
 Calculation: (100 * 10 - 0) - ( (50 * 3 + 0) + (75 * 4) ) = 550
 
 2) SOLD 150 of SPLT on 20/01/2020 for GAIN of £1200

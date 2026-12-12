@@ -162,14 +162,13 @@
               " with restructure multiplier \(self.decimalString(self.rounded(match.restructureMultiplier, scale: 5)))" :
               ""
             let offsetSuffix = match.eventAdjustment != 0 ?
-              " with offset of \(self.currency(abs(match.eventAdjustment)))" : ""
+              " with offset of £\(entry.displayed(abs(match.eventAdjustment), places: 2).string)" : ""
             detailLines.append(
-              "\(label): \(match.quantity) at \(self.currency(match.purchasePrice)) on \(DateParser.format(match.date))\(restructureSuffix)\(offsetSuffix)")
+              "\(label): \(match.quantity) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string) on \(DateParser.format(match.date))\(restructureSuffix)\(offsetSuffix)")
           }
 
-          if let section104 = entry.section104 {
-            detailLines.append(
-              "Section 104: \(section104.poolQuantity) units at average cost \(self.currency(self.rounded(section104.averageCost, scale: 5)))")
+          if let detail = entry.section104Detail {
+            detailLines.append("Section 104: \(detail)")
           }
 
           let calculationLine = self.detailedCalculationLine(for: entry)
@@ -534,31 +533,7 @@
     }
 
     func detailedCalculationLine(for entry: DisposalReportEntry) -> String {
-      if let calculation = entry.exactCalculationLine {
-        return calculation
-      }
-      let disposal = entry.disposal
-      let saleExpenses = disposal.sellTransaction.expenses
-      var costParts: [String] = []
-
-      if !entry.acquisitionMatches.isEmpty {
-        for match in entry.acquisitionMatches {
-          let purchasePrice = self.rounded(match.purchasePrice, scale: 5)
-          let roundedExpenses = self.rounded(match.purchaseExpenses, scale: 2)
-          let eventAdjustmentPart = match
-            .eventAdjustment != 0 ? " + \(self.decimalString(self.rounded(match.eventAdjustment, scale: 2)))" : ""
-          let part = "(\(self.decimalString(match.quantity)) * \(self.decimalString(purchasePrice)) + \(self.decimalString(roundedExpenses))\(eventAdjustmentPart))"
-          costParts.append(part)
-        }
-      }
-
-      if let section104 = entry.section104 {
-        let part = "(\(self.decimalString(section104.matchedQuantity)) * \(self.decimalString(self.rounded(section104.averageCost, scale: 5))))"
-        costParts.append(part)
-      }
-
-      let costExpression = "( " + costParts.joined(separator: " + ") + " )"
-      return "Calculation: (\(self.decimalString(disposal.sellTransaction.quantity)) * \(self.decimalString(disposal.sellTransaction.price)) - \(self.decimalString(saleExpenses))) - \(costExpression) = \(self.decimalString(entry.gain))"
+      entry.calculationLine
     }
 
     func taxReturnEntry(for summary: TaxYearSummary) -> TaxReturnEntry {

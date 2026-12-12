@@ -114,7 +114,7 @@ import XCTest
       XCTAssertEqual(line, "Calculation: (100 * 12 - 5) - ( (100 * 8) ) = 395")
     }
 
-    func testPDFDetailedCalculationLineIncludesBedAndBreakfastComponents() {
+    func testPDFDetailedCalculationLineIncludesBedAndBreakfastComponents() throws {
       let sell = Transaction(
         type: .sell,
         date: TestSupport.date("15/11/2024"),
@@ -129,21 +129,34 @@ import XCTest
         quantity: 20,
         price: 12.34567,
         expenses: 2)
-      let match = BedAndBreakfastMatch(
+      let match = try BedAndBreakfastMatch(
         buyTransaction: buy,
-        quantity: 4,
+        quantity: 10,
         buyDateQuantity: 8,
         eventAdjustment: -1.25,
-        cost: 50)
+        cost: XCTUnwrap(Decimal(string: "98.31536")))
       let disposal = Disposal(
         sellTransaction: sell,
         taxYear: TaxYear(startYear: 2024),
         gain: 100,
+        rawAllowableCosts: Decimal(string: "99.31536"),
         section104Matches: [],
         bedAndBreakfastMatches: [match])
 
       let line = PDFReportFormatter().detailedCalculationLine(for: DisposalReportEntry(disposal: disposal))
-      XCTAssertEqual(line, "Calculation: (10 * 20 - 1) - ( (8 * 12.34567 + 0.8 + -1.25) ) = 100")
+      XCTAssertEqual(
+        line,
+        "Calculation: (10 * 20 - 1) - ( (8 * 12.34567 + 0.8 - 1.25) ) = 100.68464 (rounded down to 100)")
+    }
+
+    func testPDFUsesMatchedCostWhenTheDisplayedAverageWouldMisstateTheGain() throws {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2025 A 1000000 1 4
+      SELL 01/02/2025 A 500000 2 0
+      """)
+      let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(CGTEngine.calculate(inputData: input)))
+      XCTAssertTrue(snapshot.contains("500000 of 1000000 units at average cost £1.000004"))
+      XCTAssertTrue(snapshot.contains("(500000 * 2 - 0) - ( (500000 * 1.000004) ) = 499998"))
     }
 
     func testPDFSnapshotForEmptyResultShowsNoneSections() throws {

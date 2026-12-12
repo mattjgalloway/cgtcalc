@@ -8,7 +8,7 @@ Tax Year Details
 Tax Year 2023/2024
 1 gains with total £395; 0 losses with total £0.
 1. SOLD 100 FOO on 01/06/2023 - GAIN £395
-Section 104: 200 units at average cost £8
+Section 104: 100 of 200 units at average cost £8
 Calculation: (100 * 12 - 5) - ( (100 * 8) ) = 395
 Tax Return Information
 Rounding: per-disposal. These totals cover all supplied disposals. Use figures for the relevant

@@ -14,8 +14,8 @@ Tax year    Gain       Proceeds    Allowable costs   Exemption   Loss carry   Ta
 
 1) SOLD 100000000 of TEST on 01/07/2020 for GAIN of £7654321
 Matches with:
-  - SECTION 104: 100000000 at cost basis of £0.12346
-Calculation: (100000000 * 0.2 - 0) - ( (100000000 * 0.12346) ) = 7654321
+  - SECTION 104: 100000000 units at average cost £0.123456789
+Calculation: (100000000 * 0.2 - 0) - ( (100000000 * 0.123456789) ) = 7654321.1 (rounded down to 7654321)
 
 
 # TAX RETURN INFORMATION

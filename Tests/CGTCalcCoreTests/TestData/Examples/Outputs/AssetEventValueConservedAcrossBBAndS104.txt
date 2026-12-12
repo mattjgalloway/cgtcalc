@@ -19,7 +19,7 @@ Calculation: (50 * 20 - 0) - ( (50 * 12 + 0) ) = 400
 
 2) SOLD 50 of TEST on 20/06/2020 for GAIN of £700
 Matches with:
-  - SECTION 104: 100 at cost basis of £11
+  - SECTION 104: 50 of 100 units at average cost £11
 Calculation: (50 * 25 - 0) - ( (50 * 11) ) = 700
 
 

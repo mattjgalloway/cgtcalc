@@ -79,9 +79,64 @@ struct DisposalReportEntry {
     self.roundingMode == .aggregate ? self.disposal.rawGain : self.disposal.gain
   }
 
-  var exactCalculationLine: String? {
-    guard self.roundingMode == .aggregate else { return nil }
-    return "Calculation: \(self.disposal.rawProceeds.string) gross proceeds - \(self.disposal.rawAllowableCosts.string) allowable costs = \(self.gain.string)"
+  /// Share half a penny of display error across the sale rate, pool rate and
+  /// each acquisition's rate, expenses and adjustment. Calculation retains full precision.
+  private var displayTolerance: Decimal {
+    let terms = 1 + (self.section104 == nil ? 0 : 1) + 3 * self.acquisitionMatches.count
+    return Decimal(5) / (1000 * Decimal(terms))
+  }
+
+  /// Keep the usual five-place rates and two-place fees where practical.
+  /// Extra digits are useful when a large trade magnifies unit-price rounding.
+  func displayed(_ value: Decimal, units: Decimal = 1, places: Int = 5) -> Decimal {
+    var scale = places
+    while scale < -value.exponent {
+      let rounded = value.rounded(to: scale)
+      if abs(value - rounded) * units < self.displayTolerance { return rounded }
+      scale += 1
+    }
+    return value
+  }
+
+  /// Use the same rate on the match line and in the calculation.
+  var section104Detail: String? {
+    guard let pool = self.section104 else { return nil }
+    let units = pool.matchedQuantity == pool.poolQuantity ? pool.matchedQuantity.string
+      : "\(pool.matchedQuantity.string) of \(pool.poolQuantity.string)"
+    let price = self.displayed(pool.averageCost, units: pool.matchedQuantity)
+    return "\(units) units at average cost £\(price.string)"
+  }
+
+  /// Both renderers use one format per reporting policy.
+  var calculationLine: String {
+    let raw = self.disposal.rawGain
+    if self.roundingMode == .aggregate {
+      return "Calculation: \(self.disposal.rawProceeds.string) gross proceeds - \(self.disposal.rawAllowableCosts.string) allowable costs = \(raw.string)"
+    }
+    let sale = self.disposal.sellTransaction
+    let salePrice = self.displayed(sale.price, units: sale.quantity)
+    var parts: [String] = []
+    for match in self.acquisitionMatches {
+      let price = self.displayed(match.purchasePrice, units: match.quantity)
+      let expenses = self.displayed(match.purchaseExpenses, places: 2)
+      let offset = self.displayed(match.eventAdjustment, places: 2)
+      let adjustment = offset == 0 ? "" : " \(offset < 0 ? "-" : "+") \(abs(offset).string)"
+      parts.append("(\(match.quantity.string) * \(price.string) + \(expenses.string)\(adjustment))")
+    }
+    if let pool = self.section104 {
+      let price = self.displayed(pool.averageCost, units: pool.matchedQuantity)
+      parts.append("(\(pool.matchedQuantity.string) * \(price.string))")
+    }
+    let salePart = "(\(sale.quantity.string) * \(salePrice.string) - \(sale.expenses.string))"
+    let costs = parts.joined(separator: " + ")
+    // Avoid displaying a value just below a pound as if it had reached the next pound.
+    var places = 5
+    while places < -raw.exponent, TaxMethods.roundedGain(raw.rounded(to: places)) != self.gain {
+      places += 1
+    }
+    let shown = raw.rounded(to: places)
+    let rounding = shown == self.gain ? "" : " (rounded down to \(self.gain.string))"
+    return "Calculation: \(salePart) - ( \(costs) ) = \(shown.string)\(rounding)"
   }
 
   init(disposal: Disposal, roundingMode: RoundingMode = .perDisposal) {
@@ -92,7 +147,7 @@ struct DisposalReportEntry {
       sellDate: disposal.sellTransaction.date)
 
     if let firstMatch = disposal.section104Matches.first {
-      let acquisitionQuantity = disposal.bedAndBreakfastMatches.reduce(Decimal(0)) { $0 + $1.buyDateQuantity }
+      let acquisitionQuantity = disposal.bedAndBreakfastMatches.reduce(Decimal(0)) { $0 + $1.quantity }
       let rawMatchedQuantity = disposal.section104Matches.reduce(Decimal(0)) { $0 + $1.quantity }
       let expectedMatchedQuantity = disposal.sellTransaction.quantity - acquisitionQuantity
       let poolQuantity = QuantityMaths.isArithmeticDust(firstMatch.poolQuantity - expectedMatchedQuantity)

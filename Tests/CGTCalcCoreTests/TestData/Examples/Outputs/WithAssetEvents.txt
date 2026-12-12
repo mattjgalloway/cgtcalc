@@ -14,8 +14,8 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 40 of GB00B3TYHH97 on 05/12/2019 for GAIN of £417
 Matches with:
-  - SECTION 104: 40 at cost basis of £183.47975
-Calculation: (40 * 194.22 - 12.5) - ( (40 * 183.47975) ) = 417
+  - SECTION 104: 40 units at average cost £183.47975
+Calculation: (40 * 194.22 - 12.5) - ( (40 * 183.47975) ) = 417.11 (rounded down to 417)
 
 
 # TAX RETURN INFORMATION

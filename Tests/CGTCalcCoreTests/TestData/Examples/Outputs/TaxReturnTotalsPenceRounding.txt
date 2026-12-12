@@ -14,13 +14,13 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 1 of A on 01/06/2020 for GAIN of £0
 Matches with:
-  - SECTION 104: 1 at cost basis of £1
-Calculation: (1 * 1.99 - 0) - ( (1 * 1) ) = 0
+  - SECTION 104: 1 units at average cost £1
+Calculation: (1 * 1.99 - 0) - ( (1 * 1) ) = 0.99 (rounded down to 0)
 
 2) SOLD 1 of B on 01/06/2020 for GAIN of £0
 Matches with:
-  - SECTION 104: 1 at cost basis of £1
-Calculation: (1 * 1.99 - 0) - ( (1 * 1) ) = 0
+  - SECTION 104: 1 units at average cost £1
+Calculation: (1 * 1.99 - 0) - ( (1 * 1) ) = 0.99 (rounded down to 0)
 
 
 # TAX RETURN INFORMATION

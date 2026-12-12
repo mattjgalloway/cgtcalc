@@ -15,7 +15,7 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 1) SOLD 70 of STOCK on 10/01/2020 for GAIN of £65
 Matches with:
   - BED & BREAKFAST: 10 bought on 20/01/2020 at £1.5
-  - SECTION 104: 100 at cost basis of £1
+  - SECTION 104: 60 of 100 units at average cost £1
 Calculation: (70 * 2 - 0) - ( (10 * 1.5 + 0) + (60 * 1) ) = 65
 
 2) SOLD 50 of STOCK on 20/01/2020 for GAIN of £75

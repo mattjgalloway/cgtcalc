@@ -14,7 +14,7 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 50 of TEST on 20/06/2020 for GAIN of £750
 Matches with:
-  - SECTION 104: 100 at cost basis of £10
+  - SECTION 104: 50 of 100 units at average cost £10
 Calculation: (50 * 25 - 0) - ( (50 * 10) ) = 750
 
 

@@ -88,14 +88,14 @@ final class TextReportFormatterTests: XCTestCase {
   }
 
   func testFormatsBedAndBreakfastRestructureAndOffsetSuffixes() {
-    let buy = TestSupport.buy("10/11/2019", "FUND", 20, 190.19, 2)
+    let buy = TestSupport.buy("10/11/2019", "FUND", 20, 96.6255, 2)
     let sell = TestSupport.sell("05/11/2019", "FUND", 10, 194.22, 12.5)
     let match = BedAndBreakfastMatch(
       buyTransaction: buy,
       quantity: 10,
       buyDateQuantity: 20,
-      eventAdjustment: 15.81,
-      cost: 1918.71)
+      eventAdjustment: -15.81,
+      cost: 1918.70)
     let disposal = Disposal(
       sellTransaction: sell,
       taxYear: TaxYear.from(date: sell.date),
@@ -121,9 +121,9 @@ final class TextReportFormatterTests: XCTestCase {
     let output = TextReportFormatter().format(result)
 
     XCTAssertTrue(output.contains(
-      "  - BED & BREAKFAST: 20 bought on 10/11/2019 at £190.19 with restructure multiplier 2 with offset of £15.81"))
+      "  - BED & BREAKFAST: 20 bought on 10/11/2019 at £96.6255 with restructure multiplier 2 with offset of £15.81"))
     XCTAssertTrue(output.contains(
-      "Calculation: (10 * 194.22 - 12.5) - ( (20 * 190.19 + 2 + 15.81) ) = 11"))
+      "Calculation: (10 * 194.22 - 12.5) - ( (20 * 96.6255 + 2 - 15.81) ) = 11"))
   }
 
   func testFormatsSameDayMatchesWithSameDayLabel() {
@@ -265,5 +265,36 @@ final class TextReportFormatterTests: XCTestCase {
       "Recipient input: SPOUSEIN 01/02/2024 FUND 40 TOTALCOST 420.25"))
     XCTAssertTrue(output.contains("01/02/2024 SPOUSEOUT 40 of FUND"))
     XCTAssertTrue(output.contains("03/02/2024 SPOUSEIN 10 of FUND at £10.5 per unit"))
+  }
+
+  func testPartialPoolCalculationUsesActualCostWhenAverageLosesPrecision() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 1000000 1 4
+    SELL 01/02/2025 A 500000 2 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+      let output = TextReportFormatter().format(result)
+      XCTAssertTrue(output.contains("SECTION 104: 500000 of 1000000 units at average cost £1.000004"))
+      if mode == .aggregate {
+        XCTAssertTrue(output.contains("1000000 gross proceeds - 500002 allowable costs = 499998"))
+      } else {
+        XCTAssertTrue(output.contains("(500000 * 2 - 0) - ( (500000 * 1.000004) ) = 499998"))
+      }
+    }
+  }
+
+  func testRepeatingAndExactAveragesKeepTheSameDetailedFormat() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 3 10 1
+    BUY 01/01/2025 B 2 15 0
+    SELL 01/03/2025 A 3 20 0
+    SELL 02/03/2025 B 2 20 0
+    """)
+    let report = try TextReportFormatter().format(CGTEngine.calculate(inputData: input))
+    XCTAssertTrue(report.contains("SECTION 104: 3 units at average cost £10.33333"))
+    XCTAssertTrue(report.contains("Calculation: (3 * 20 - 0) - ( (3 * 10.33333) ) = 29"))
+    XCTAssertTrue(report.contains("Calculation: (2 * 20 - 0) - ( (2 * 15) ) = 10"))
+    XCTAssertFalse(report.contains("gross proceeds -"))
   }
 }

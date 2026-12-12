@@ -15,7 +15,7 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 1) SOLD 0.0001 of TEST on 01/06/2020 for GAIN of £130
 Matches with:
   - BED & BREAKFAST: 0.0001 bought on 10/06/2020 at £1000000 with offset of £30
-Calculation: (0.0001 * 2000000 - 0) - ( (0.0001 * 1000000 + 0 + -30) ) = 130
+Calculation: (0.0001 * 2000000 - 0) - ( (0.0001 * 1000000 + 0 - 30) ) = 130
 
 
 # TAX RETURN INFORMATION

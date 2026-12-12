@@ -16,7 +16,7 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 1) SOLD 70 of CROSS on 25/03/2020 for GAIN of £260
 Matches with:
   - BED & BREAKFAST: 20 bought on 10/04/2020 at £2
-  - SECTION 104: 100 at cost basis of £1
+  - SECTION 104: 50 of 100 units at average cost £1
 Calculation: (70 * 5 - 0) - ( (20 * 2 + 0) + (50 * 1) ) = 260
 
 ## TAX YEAR 2020/2021

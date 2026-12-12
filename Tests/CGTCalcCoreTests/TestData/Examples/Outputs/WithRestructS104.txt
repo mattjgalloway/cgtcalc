@@ -14,7 +14,7 @@ Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable
 
 1) SOLD 40 of FOO on 01/04/2019 for GAIN of £40
 Matches with:
-  - SECTION 104: 40 at cost basis of £5
+  - SECTION 104: 40 units at average cost £5
 Calculation: (40 * 6 - 0) - ( (40 * 5) ) = 40
 
 

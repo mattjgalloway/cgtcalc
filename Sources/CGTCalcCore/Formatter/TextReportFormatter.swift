@@ -142,49 +142,19 @@ public struct TextReportFormatter {
             let restructureSuffix = hasRestructure ?
               " with restructure multiplier \(restructureMultiplier.rounded(to: 5).string)" : ""
             let eventOffsetSuffix = match
-              .eventAdjustment != 0 ? " with offset of £\(abs(match.eventAdjustment).rounded(to: 2).string)" : ""
+              .eventAdjustment != 0 ?
+              " with offset of £\(entry.displayed(abs(match.eventAdjustment), places: 2).string)" : ""
             let suffix = restructureSuffix + eventOffsetSuffix
             let label = match.kind == .sameDay ? "SAME DAY" : "BED & BREAKFAST"
-            output += "  - \(label): \(self.formatDecimal(match.quantity)) bought on \(matchDate) at £\(self.formatDecimal(match.purchasePrice))\(suffix)\n"
+            output += "  - \(label): \(self.formatDecimal(match.quantity)) bought on \(matchDate) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string)\(suffix)\n"
           }
         }
 
-        if let section104 = entry.section104 {
-          output += "  - SECTION 104: \(self.formatDecimal(section104.poolQuantity)) at cost basis of £\(section104.averageCost.rounded(to: 5).string)\n"
+        if let detail = entry.section104Detail {
+          output += "  - SECTION 104: \(detail)\n"
         }
 
-        if let calculation = entry.exactCalculationLine {
-          output += "\(calculation)\n\n"
-          continue
-        }
-
-        let saleExpenses = disposal.sellTransaction.expenses
-
-        var costStr = "( "
-
-        if !entry.acquisitionMatches.isEmpty {
-          for (index, match) in entry.acquisitionMatches.enumerated() {
-            if index > 0 {
-              costStr += " + "
-            }
-            let eventAdjustmentComponent = match
-              .eventAdjustment != 0 ? " + \(match.eventAdjustment.rounded(to: 2).string)" : ""
-            costStr += "(\(match.quantity) * \(match.purchasePrice.rounded(to: 5).string) + \(match.purchaseExpenses.rounded(to: 2).string)\(eventAdjustmentComponent))"
-          }
-        }
-
-        if let section104 = entry.section104 {
-          if !entry.acquisitionMatches.isEmpty {
-            costStr += " + "
-          }
-          costStr += "(\(section104.matchedQuantity) * \(section104.averageCost.rounded(to: 5).string))"
-        }
-
-        costStr += " )"
-
-        output += "Calculation: (\(self.formatDecimal(disposal.sellTransaction.quantity)) * \(self.formatDecimal(disposal.sellTransaction.price)) - \(self.formatDecimal(saleExpenses))) - \(costStr) = \(self.formatDecimal(entry.gain))\n"
-
-        output += "\n"
+        output += "\(entry.calculationLine)\n\n"
       }
     }
 
