@@ -33,9 +33,7 @@ let package = Package(
       name: "CGTCalcCoreTests",
       dependencies: ["CGTCalcCore"],
       path: "Tests/CGTCalcCoreTests",
-      resources: [
-        .copy("TestData")
-      ]),
+      exclude: ["TestData"]),
     .testTarget(
       name: "CGTCalcCorePublicAPITests",
       dependencies: ["CGTCalcCore"],

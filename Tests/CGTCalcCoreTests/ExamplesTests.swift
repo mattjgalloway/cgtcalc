@@ -36,7 +36,7 @@ final class ExamplesTests: XCTestCase {
       inputsDir: inputsDir,
       outputsDir: outputsDir,
       runLikeCLI: false,
-      failureLabel: "FAILED PRIVATE EXAMPLE")
+      privateSuite: true)
   }
 
   /// Executes one fixture suite by reading inputs, producing output, and either recording or asserting.
@@ -44,19 +44,25 @@ final class ExamplesTests: XCTestCase {
     inputsDir: URL,
     outputsDir: URL,
     runLikeCLI: Bool,
-    failureLabel: String) throws
+    privateSuite: Bool = false, failureLabel: String = "FAILED") throws
   {
     let fileManager = FileManager.default
     let inputFiles = try fileManager.contentsOfDirectory(at: inputsDir, includingPropertiesForKeys: nil)
       .filter { $0.pathExtension == "txt" }
       .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
-    for inputFile in inputFiles {
+    for (index, inputFile) in inputFiles.enumerated() {
       let filename = inputFile.lastPathComponent
       let outputFile = outputsDir.appendingPathComponent(filename)
 
       let input = try String(contentsOf: inputFile, encoding: .utf8)
-      let actualOutput = runLikeCLI ? self.runLikeCLI(content: input) : try self.runStandard(content: input)
+      let actualOutput: String
+      do {
+        actualOutput = runLikeCLI ? self.runLikeCLI(content: input) : try self.runStandard(content: input)
+      } catch where privateSuite {
+        XCTFail("A private example could not be calculated. Inspect it locally.")
+        continue
+      }
 
       if self.recordMode {
         try actualOutput.write(to: outputFile, atomically: true, encoding: .utf8)
@@ -71,6 +77,10 @@ final class ExamplesTests: XCTestCase {
       let expectedOutput = try String(contentsOf: outputFile, encoding: .utf8)
 
       if actualOutput != expectedOutput {
+        if privateSuite {
+          XCTFail("Private example #\(index + 1) differs. Compare the report locally.")
+          continue
+        }
         let tempDir = FileManager.default.temporaryDirectory
         let tempFile = tempDir.appendingPathComponent("cgtcalc_actual_\(filename)")
         try actualOutput.write(to: tempFile, atomically: true, encoding: .utf8)
@@ -157,16 +167,8 @@ final class ExamplesTests: XCTestCase {
       return (inputs: inputs, outputs: outputs)
     }
 
-    if self.recordMode {
-      return (
-        inputs: sourceSuiteDir.appendingPathComponent("Inputs", isDirectory: true),
-        outputs: sourceSuiteDir.appendingPathComponent("Outputs", isDirectory: true))
-    }
-
-    let bundleSuiteDir = try XCTUnwrap(
-      Bundle.module.resourceURL?.appendingPathComponent("TestData/\(suiteName)", isDirectory: true))
     return (
-      inputs: bundleSuiteDir.appendingPathComponent("Inputs", isDirectory: true),
-      outputs: bundleSuiteDir.appendingPathComponent("Outputs", isDirectory: true))
+      inputs: sourceSuiteDir.appendingPathComponent("Inputs", isDirectory: true),
+      outputs: sourceSuiteDir.appendingPathComponent("Outputs", isDirectory: true))
   }
 }
