@@ -113,4 +113,27 @@ final class PublicAPIAssetEventTests: XCTestCase {
       XCTAssertEqual(type, .split)
     }
   }
+
+  func testRemainingPoolEntriesUseTheClosingAverageCost() throws {
+    let trades = """
+    BUY 01/01/2024 A 100 10 0
+    SELL 01/03/2024 A 25 12 0
+    """
+    let partial = try CGTEngine.calculate(inputData: InputParser.parse(content: trades))
+    let entry = try XCTUnwrap(partial.holdings["A"]?.pool.first)
+    XCTAssertEqual(entry.quantity, 75)
+    XCTAssertEqual(entry.cost, 750)
+    XCTAssertEqual(entry.unitCost, 10)
+
+    let input = try InputParser.parse(content: trades + "\n" + """
+    BUY 01/05/2024 A 25 18 0
+    DIVIDEND 01/07/2024 A 100 100
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    let holding = try XCTUnwrap(result.holdings["A"])
+    XCTAssertEqual(holding.pool.map(\.cost), [975, 325])
+    XCTAssertEqual(holding.pool.reduce(0) { $0 + $1.cost }, holding.costBasis)
+    XCTAssertTrue(holding.pool.allSatisfy { $0.poolQuantity == 100 && $0.poolCost == 1300 })
+    XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.section104Matches.first?.poolCost, 1000)
+  }
 }

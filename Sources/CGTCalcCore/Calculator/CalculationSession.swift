@@ -66,7 +66,7 @@ struct CalculationSession {
         usedBuyQuantities: ledger.usedBuyQuantities,
         allocatedCapitalReturns: ledger.allocatedCapitalReturns, groupIICost: self.distributions.groupIICost)
       self.ledgers[asset] = ledger
-      finalHoldings[asset] = ledger.holding
+      finalHoldings[asset] = Section104Processor.closingHolding(ledger.holding)
     }
 
     return Output(

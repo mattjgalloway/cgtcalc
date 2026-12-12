@@ -138,6 +138,28 @@ enum Section104Processor {
     return matches
   }
 
+  /// Price the remaining provenance once at the reporting boundary. Interim
+  /// entries track units only, as later distributions can change the whole basis.
+  static func closingHolding(_ holding: Section104Holding) -> Section104Holding {
+    var closing = holding
+    let pricing = CostAllocation(cost: holding.costBasis, quantity: holding.quantity)
+    var through: Decimal = 0
+    closing.pool = holding.pool.map { entry in
+      let start = through
+      through += entry.quantity
+      return Section104Match(
+        id: entry.id,
+        transactionId: entry.transactionId,
+        sourceOrder: entry.sourceOrder,
+        quantity: entry.quantity,
+        cost: pricing.share(from: start, to: through),
+        date: entry.date,
+        poolQuantity: holding.quantity,
+        poolCost: holding.costBasis)
+    }
+    return closing
+  }
+
   /// Removes matched Section 104 quantity and cost from the live holding.
   /// - Parameters:
   ///   - matches: Pool matches consumed by a disposal.

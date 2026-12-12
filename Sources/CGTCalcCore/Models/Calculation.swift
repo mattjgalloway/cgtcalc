@@ -88,7 +88,7 @@ public struct Section104Match: Identifiable {
   public let quantity: Decimal
   public let cost: Decimal
   public let date: Date
-  // Original pool state at time of sale
+  // Pool at the time of pricing, either a disposal or the closing holding.
   public let poolQuantity: Decimal
   public let poolCost: Decimal
 
