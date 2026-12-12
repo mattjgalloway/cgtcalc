@@ -147,4 +147,18 @@ final class PublicAPIInputValidationTests: XCTestCase {
       XCTAssertThrowsError(try CGTEngine.calculate(transactions: [good], assetEvents: [split]))
     }
   }
+
+  func testTransferAssetIdentifiersMustRoundTripAsOneToken() throws {
+    for asset in ["Two Words", " A", "A ", "A\nB", "A\tB"] {
+      let row = Transaction(type: .spouseOut, date: self.date, asset: asset, quantity: 1, price: 0, expenses: 0)
+      self.assertInvalid(transactions: [row], assetEvents: [])
+    }
+    let rows = try InputParser.parse(content: "BUY 01/01/2020 LON:A 3 0.11 1\nSPOUSEOUT 02/01/2020 LON:A 1")
+    let result = try CGTEngine.calculate(inputData: rows)
+    let prefix = "Recipient input: "
+    let report = TextReportFormatter().format(result)
+    let line = try XCTUnwrap(report.split(separator: "\n").first { $0.hasPrefix(prefix) })
+    let recipient = try CGTEngine.calculate(inputData: InputParser.parse(content: String(line.dropFirst(prefix.count))))
+    XCTAssertEqual(recipient.holdings["LON:A"]?.costBasis, result.spouseTransfersOut.first?.costBasis)
+  }
 }

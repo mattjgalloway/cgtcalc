@@ -13,7 +13,6 @@ public enum CalculationInputError: Error, LocalizedError, Equatable {
 
 public enum CalculationInputValidator {
   enum Requirement {
-    case nonEmpty
     case positive
     case nonNegative
   }
@@ -26,13 +25,7 @@ public enum CalculationInputValidator {
           rowType: transaction.type.rawValue, asset: transaction.asset, date: transaction.date,
           field: "id", reason: "must be unique among transactions")
       }
-      try self.validate(
-        transaction.asset,
-        requirement: .nonEmpty,
-        rowType: transaction.type.rawValue,
-        asset: transaction.asset,
-        date: transaction.date,
-        field: "asset")
+      try self.validateAsset(transaction.asset, rowType: transaction.type.rawValue, date: transaction.date)
       try self.validate(
         transaction.quantity,
         requirement: .positive,
@@ -87,13 +80,7 @@ public enum CalculationInputValidator {
           rowType: event.type.rawValue, asset: event.asset, date: event.date,
           field: "id", reason: "must be unique among asset events")
       }
-      try self.validate(
-        event.asset,
-        requirement: .nonEmpty,
-        rowType: event.type.rawValue,
-        asset: event.asset,
-        date: event.date,
-        field: "asset")
+      try self.validateAsset(event.asset, rowType: event.type.rawValue, date: event.date)
       switch event.kind {
       case .capitalReturn(let amount, let value), .dividend(let amount, let value):
         try self.validate(
@@ -144,17 +131,6 @@ public enum CalculationInputValidator {
       value > 0 ? nil : "must be greater than zero"
     case .nonNegative:
       value >= 0 ? nil : "must not be negative"
-    case .nonEmpty:
-      nil
-    }
-  }
-
-  static func validationReason(for value: String, requirement: Requirement) -> String? {
-    switch requirement {
-    case .nonEmpty:
-      value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "must not be empty" : nil
-    case .positive, .nonNegative:
-      nil
     }
   }
 
@@ -176,21 +152,10 @@ public enum CalculationInputValidator {
     }
   }
 
-  private static func validate(
-    _ value: String,
-    requirement: Requirement,
-    rowType: String,
-    asset: String,
-    date: Date,
-    field: String) throws
-  {
-    if let reason = self.validationReason(for: value, requirement: requirement) {
-      throw CalculationInputError.invalidValue(
-        rowType: rowType,
-        asset: asset,
-        date: date,
-        field: field,
-        reason: reason)
+  private static func validateAsset(_ asset: String, rowType: String, date: Date) throws {
+    guard !asset.isEmpty, !asset.contains(where: \.isWhitespace) else {
+      throw CalculationInputError.invalidValue(rowType: rowType, asset: asset, date: date, field: "asset",
+                                               reason: "must be a single non-empty token without whitespace")
     }
   }
 }

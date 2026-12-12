@@ -227,7 +227,7 @@ public struct TextReportFormatter {
       let tx = transfer.transaction
       let dateStr = DateParser.format(tx.date)
       output += "\(dateStr) SPOUSEOUT \(self.formatDecimal(tx.quantity)) of \(tx.asset) at transferred cost basis £\(transfer.costBasis.rounded(to: 2).string) (£\(transfer.averageCost.rounded(to: 5).string) per unit, informational)\n"
-      output += "Recipient input: SPOUSEIN \(dateStr) \(tx.asset) \(self.formatDecimal(tx.quantity)) TOTALCOST \(self.formatDecimal(transfer.costBasis))\n"
+      output += "Recipient input: \(transfer.recipientInput)\n"
     }
     return output
   }

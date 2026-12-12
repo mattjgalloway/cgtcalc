@@ -231,3 +231,10 @@ struct DisposalReportEntry {
     return abs(quantity - wholeQuantity) <= decimalNoise ? wholeQuantity : quantity
   }
 }
+
+extension SpouseTransferOut {
+  /// The recipient must be able to parse the exact basis independently of any displayed unit rate.
+  var recipientInput: String {
+    "SPOUSEIN \(DateParser.format(transaction.date)) \(transaction.asset) \(transaction.quantity.string) TOTALCOST \(costBasis.string)"
+  }
+}

@@ -108,6 +108,8 @@ The 2024/25 rate-period subtotals in aggregate mode are unrounded workings for t
 
 ### Input data
 
+Use a non-empty asset identifier without whitespace in both text and Swift inputs. This keeps each identifier unambiguous in copied spouse transfer rows.
+
 Each row of the input file starts with the kind of data followed by details. For example a buy transaction, for 200 shares of LON:FOOBAR on 01/01/2020 at £1.50 with £20 expenses would be as follows:
 
 ```

@@ -350,7 +350,7 @@
         let date = DateParser.format(tx.date)
         return [
           "\(date) SPOUSEOUT \(self.decimalString(tx.quantity)) of \(tx.asset) at transferred cost basis \(self.currency(self.rounded(transfer.costBasis, scale: 2))) (\(self.currency(self.rounded(transfer.averageCost, scale: 5))) per unit, informational)",
-          "Recipient input: SPOUSEIN \(date) \(tx.asset) \(self.decimalString(tx.quantity)) TOTALCOST \(self.decimalString(transfer.costBasis))"
+          "Recipient input: \(transfer.recipientInput)"
         ]
       }
       self.drawMonospaceLines(lines, sectionTitle: "Spouse Transfers Out", layout: &layout)
