@@ -13,19 +13,33 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v2
+    - name: Show Swift version
+      run: swift --version
     - name: Build
       run: swift build -v
     - name: Run tests
       run: swift test -v --enable-code-coverage
-    - name: Generate lcov report
-      run: xcrun llvm-cov export -format="lcov" .build/debug/cgtcalcPackageTests.xctest/Contents/MacOS/cgtcalcPackageTests -instr-profile .build/debug/codecov/default.profdata > info.lcov
+    - name: Generate and verify core and CLI coverage
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin="$(swift build --show-bin-path)"
+        objects=()
+        for bundle in "$bin"/*.xctest; do
+          test -d "$bundle" || continue
+          objects+=(-object "$bundle/Contents/MacOS/$(basename "$bundle" .xctest)")
+        done
+        test "${#objects[@]}" -gt 0
+        xcrun llvm-cov export -format=lcov "$bin/cgtcalc" "${objects[@]}" \
+          -instr-profile "$bin/codecov/default.profdata" Sources/CGTCalcCore Sources/cgtcalc > info.lcov
+        grep -q 'CGTCalcCore/Calculator/CGTEngine.swift' info.lcov
+        grep -q 'cgtcalc/cgtcalc.swift' info.lcov
     - name: Upload code coverage to Codecov
       uses: codecov/codecov-action@v5
-    - name: Upload test results to Codecov
-      uses: codecov/codecov-action@v5
       with:
-        report_type: test_results
-  
+        files: info.lcov
+        disable_search: true
+
   test-linux:
     runs-on: ubuntu-latest
     strategy:
