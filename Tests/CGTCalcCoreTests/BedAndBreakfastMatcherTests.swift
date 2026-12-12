@@ -359,7 +359,12 @@ private extension BedAndBreakfastMatcher {
       buys: buys.filter { $0.asset == sell.asset },
       outbounds: allOutbounds,
       events: sortedEvents)
-    return try self.findMatches(for: sell, schedule: schedule, usedBuyQuantities: usedBuyQuantities,
-                                allocatedCapitalReturns: &allocatedCapitalReturns, unavailableAtClose: [:])
+    return try self.findMatches(
+      on: sell.date,
+      quantity: sell.quantity,
+      schedule: schedule,
+      usedBuyQuantities: usedBuyQuantities,
+      allocatedCapitalReturns: &allocatedCapitalReturns,
+      unavailableAtClose: [:])
   }
 }

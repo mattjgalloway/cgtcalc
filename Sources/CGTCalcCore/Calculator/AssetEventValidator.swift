@@ -46,9 +46,11 @@ enum AssetEventValidator {
         } else {
           plan.groupIICost[event.id] = holding.groupIICost + uplift
         }
-        try plan.events.append(AssetEvent(
+        var normalized = try AssetEvent(
           id: event.id, sourceOrder: event.sourceOrder, type: event.type, date: event.date, asset: event.asset,
-          distributionAmount: expected, distributionValue: event.distributionValue))
+          distributionAmount: expected, distributionValue: event.distributionValue)
+        normalized.sourceIDs = event.sourceIDs
+        plan.events.append(normalized)
       }
       if dayEvents.contains(where: { $0.distributionType != nil }) {
         holding.closePeriod()

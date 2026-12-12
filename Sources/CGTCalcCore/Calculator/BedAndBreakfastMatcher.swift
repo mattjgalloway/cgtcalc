@@ -5,7 +5,7 @@ import Foundation
 enum BedAndBreakfastMatcher {
   /// Match purchase days in order. Only later purchases reserve their own outflows.
   static func findMatches(
-    for sell: Transaction,
+    on date: Date, quantity: Decimal,
     schedule: AssetSchedule,
     usedBuyQuantities: [UUID: Decimal],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
@@ -14,14 +14,14 @@ enum BedAndBreakfastMatcher {
   {
     var matches: [BedAndBreakfastMatch] = []
     var matched: Decimal = 0
-    var remaining = sell.quantity
-    guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: sell.date) else { throw ArithmeticRangeError() }
-    for purchase in schedule.candidates(from: sell.date, through: end) {
+    var remaining = quantity
+    guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: date) else { throw ArithmeticRangeError() }
+    for purchase in schedule.candidates(from: date, through: end) {
       guard remaining > 0 else { break }
       let result = try self.matchGroup(
         purchase.rows, remainingToMatch: remaining, usedBuyQuantities: usedBuyQuantities,
-        reserved: purchase.date == sell.date ? 0 : purchase.reserved,
-        sellDate: sell.date, sortedEvents: schedule.events, nextOutbound: purchase.nextOutbound,
+        reserved: purchase.date == date ? 0 : purchase.reserved,
+        sellDate: date, sortedEvents: schedule.events, nextOutbound: purchase.nextOutbound,
         previouslyAllocated: allocatedCapitalReturns, unavailableAtClose: unavailableAtClose)
       matches.append(contentsOf: result.matches)
       allocatedCapitalReturns.merge(result.allocatedCapitalReturns, uniquingKeysWith: CapitalReturnAllocation.adding)

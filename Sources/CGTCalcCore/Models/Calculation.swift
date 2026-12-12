@@ -360,6 +360,12 @@ public struct CalculationResult {
   public let spouseTransfersOut: [SpouseTransferOut]
   public let roundingMode: RoundingMode
 
+  /// Distribution rows before entitlement normalization, grouped with their original input IDs.
+  /// Restructures remain individual events.
+  public var groupedAssetEvents: [AssetEvent] {
+    CalculationTimeline.groupDistributions(self.assetEvents)
+  }
+
   /// Creates the full calculator output model.
   /// - Parameters:
   ///   - taxYearSummaries: Per-year disposal summaries.

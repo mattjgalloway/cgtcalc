@@ -30,6 +30,8 @@ public enum TransactionType: String {
 
 public struct Transaction: Identifiable {
   public let id: UUID
+  /// Input rows represented by this transaction or grouped event, in grouping order.
+  public internal(set) var sourceIDs: [UUID]
   public let sourceOrder: Int?
   public let type: TransactionType
   public let date: Date
@@ -65,6 +67,7 @@ public struct Transaction: Identifiable {
     explicitTotalValue: Decimal? = nil)
   {
     self.id = id
+    self.sourceIDs = [id]
     self.sourceOrder = sourceOrder
     self.type = type
     self.date = date

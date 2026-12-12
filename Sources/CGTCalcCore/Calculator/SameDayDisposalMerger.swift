@@ -45,7 +45,7 @@ enum SameDayDisposalMerger {
         let weightedPrice = quantity > 0 ? proceeds / quantity : 0
         let firstSell = group.sells[0]
 
-        return Transaction(
+        var merged = Transaction(
           sourceOrder: firstSell.sourceOrder,
           type: .sell,
           date: firstSell.date,
@@ -54,6 +54,8 @@ enum SameDayDisposalMerger {
           price: weightedPrice,
           expenses: expenses,
           explicitTotalValue: proceeds)
+        merged.sourceIDs = group.sells.map(\.id)
+        return merged
       }
   }
 }

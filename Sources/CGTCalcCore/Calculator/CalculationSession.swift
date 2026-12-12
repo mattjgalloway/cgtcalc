@@ -16,7 +16,13 @@ struct CalculationSession {
 
   private let schedules: [String: AssetSchedule]
   private let distributions: DistributionPlan
-  private let groups: [[Transaction]]
+  private struct OutboundDay {
+    let first: Transaction
+    let rows: [Transaction]
+    var quantity: Decimal { self.rows.reduce(0) { $0 + $1.quantity }}
+  }
+
+  private let groups: [OutboundDay]
   private struct Execution {
     var ledgers: [String: AssetLedger] = [:]
     var disposals: [Disposal] = []
@@ -48,7 +54,9 @@ struct CalculationSession {
     // Dictionary grouping retains each group's already canonical transaction order.
     self.groups = Dictionary(grouping: outbounds) {
       CalculationTimeline.dayKey(asset: $0.asset, date: $0.date)
-    }.values.sorted { CalculationTimeline.transactionSortsBefore($0[0], $1[0]) }
+    }.values.compactMap { rows in
+      rows.first.map { OutboundDay(first: $0, rows: rows) }
+    }.sorted { CalculationTimeline.transactionSortsBefore($0.first, $1.first) }
   }
 
   /// Advance the same cursor for disposal-day replay and final settlement.
@@ -88,14 +96,14 @@ struct CalculationSession {
       })
   }
 
-  private func process(_ outboundGroup: [Transaction], state: inout Execution) throws {
-    let asset = outboundGroup[0].asset
+  private func process(_ outboundGroup: OutboundDay, state: inout Execution) throws {
+    let asset = outboundGroup.first.asset
     guard let schedule = self.schedules[asset] else { throw ConsistencyError.missingAllocation }
     let result = try self.processOutboundGroup(
       outboundGroup,
       schedule: schedule,
       ledger: state.ledgers[asset, default: AssetLedger()])
-    for outbound in outboundGroup {
+    for outbound in outboundGroup.rows {
       guard let allocation = result.allocationByOutbound[outbound.id] else {
         throw ConsistencyError.missingAllocation
       }
@@ -126,25 +134,16 @@ struct CalculationSession {
   }
 
   private func processOutboundGroup(
-    _ outboundGroup: [Transaction],
+    _ outboundGroup: OutboundDay,
     schedule: AssetSchedule,
     ledger: AssetLedger) throws -> OutboundGroupProcessResult
   {
     var ledger = ledger
-    let asset = outboundGroup[0].asset
-    let outboundDate = outboundGroup[0].date
-    let groupedQuantity = outboundGroup.reduce(Decimal(0)) { $0 + $1.quantity }
-    let groupedOutbound = Transaction(
-      sourceOrder: outboundGroup[0].sourceOrder,
-      type: .sell,
-      date: outboundDate,
-      asset: asset,
-      quantity: groupedQuantity,
-      price: 0,
-      expenses: 0)
-
+    let asset = outboundGroup.first.asset
+    let outboundDate = outboundGroup.first.date
+    let groupedQuantity = outboundGroup.quantity
     let identification = try BedAndBreakfastMatcher.findMatches(
-      for: groupedOutbound,
+      on: outboundDate, quantity: groupedQuantity,
       schedule: schedule,
       usedBuyQuantities: ledger.usedBuyQuantities,
       allocatedCapitalReturns: &ledger.allocatedCapitalReturns,
@@ -182,7 +181,7 @@ struct CalculationSession {
     }
 
     let allocationByOutbound = self.allocateMatchBreakdown(
-      outbounds: outboundGroup,
+      outbounds: outboundGroup.rows,
       bnbMatches: identification.matches,
       section104Matches: section104Matches)
     ledger.holding = Section104Processor.applyMatches(section104Matches, to: processedHolding)

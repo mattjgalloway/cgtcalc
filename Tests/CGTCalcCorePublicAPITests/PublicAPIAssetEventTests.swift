@@ -173,4 +173,25 @@ final class PublicAPIAssetEventTests: XCTestCase {
     let partial = try CGTEngine.calculate(transactions: [buy, sell], assetEvents: [])
     XCTAssertTrue(text.format(partial).contains("(5 * 3 + 0.5) ) = 34.5"))
   }
+
+  func testGroupedTradesAndDistributionsRetainOriginalIDs() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2020 A 10 1 0
+    DIVIDEND 02/01/2020 A 6 1
+    CAPRETURN 02/01/2020 A 10 1
+    DIVIDEND 02/01/2020 A 4 1
+    SELL 01/02/2020 A 1 2 0
+    SPOUSEOUT 01/02/2020 A 1
+    SELL 01/02/2020 A 2 3 0
+    SPOUSEOUT 01/02/2020 A 1
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    let transactions = result.transactions
+    let events = result.assetEvents
+    let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+    XCTAssertEqual(sale.sellTransaction.sourceIDs, [transactions[1].id, transactions[3].id])
+    XCTAssertEqual(result.spouseTransfersOut.map(\.transaction.id), [transactions[2].id, transactions[4].id])
+    XCTAssertEqual(result.groupedAssetEvents.map(\.sourceIDs), [[events[0].id, events[2].id], [events[1].id]])
+    XCTAssertEqual(sale.rawProceeds, 8)
+  }
 }

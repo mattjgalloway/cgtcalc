@@ -87,12 +87,14 @@ enum CalculationTimeline {
       case .split, .unsplit, .restruct:
         preconditionFailure("Only distribution events can be grouped")
       }
-      return AssetEvent(
+      var groupedEvent = AssetEvent(
         id: event.id,
         sourceOrder: event.sourceOrder,
         date: event.date,
         asset: event.asset,
         kind: kind)
+      groupedEvent.sourceIDs = groupedEvents.map(\.id)
+      return groupedEvent
     }.sorted(by: self.assetEventSortsBefore)
   }
 
