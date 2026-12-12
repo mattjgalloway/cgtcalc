@@ -150,7 +150,8 @@ enum CalculationTimeline {
   }
 
   static func priority(for transaction: Transaction) -> Int {
-    transaction.type.isAcquisition ? 0 : 1
+    // Outbound quantities are already expressed in the post-restructure units.
+    transaction.type.isAcquisition ? 0 : 5
   }
 
   private static func dayKeySortsBefore(_ lhs: DayKey, _ rhs: DayKey) -> Bool {

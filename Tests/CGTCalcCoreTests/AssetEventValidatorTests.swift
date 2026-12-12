@@ -257,4 +257,25 @@ final class AssetEventValidatorTests: XCTestCase {
         XCTAssertEqual(actual, Decimal(string: "100.002"))
       }
   }
+
+  func testSameDayRestructurePrecedesPhysicalDisposalAndDistributionChecks() throws {
+    for (change, remaining) in [
+      ("SPLIT 01/02/2024 A 2", 150),
+      ("UNSPLIT 01/02/2024 A 2", 0),
+      ("RESTRUCT 01/02/2024 A 2:3", 100)
+    ] {
+      for outbound in ["SELL 01/02/2024 A 50 8 0", "SPOUSEOUT 01/02/2024 A 50"] {
+        let rows = [
+          "BUY 01/01/2024 A 100 10 0",
+          outbound,
+          change,
+          "BUY 15/03/2024 A 10 1 0",
+          "DIVIDEND 20/03/2024 A \(remaining + 10) 1",
+          "CAPRETURN 20/03/2024 A \(remaining + 10) 1"
+        ]
+        let result = try CGTEngine.calculate(inputData: InputParser.parse(content: rows.joined(separator: "\n")))
+        XCTAssertEqual(result.holdings["A"]?.quantity, Decimal(remaining + 10))
+      }
+    }
+  }
 }
