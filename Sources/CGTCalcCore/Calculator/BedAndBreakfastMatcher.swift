@@ -336,14 +336,22 @@ enum BedAndBreakfastMatcher {
       return ([], 0, [:])
     }
 
-    let actualMatchQty = min(remainingToMatch, totalAdjustedQuantity)
+    // Equivalent old and new unit counts can differ in the final digit after a ratio change.
+    let reconciled = QuantityMaths.isReconciledMatch(requested: remainingToMatch, matched: totalAdjustedQuantity)
+    let consumesGroup = reconciled || totalAdjustedQuantity <= remainingToMatch
+    let actualMatchQty = reconciled ? remainingToMatch : min(remainingToMatch, totalAdjustedQuantity)
+    var remainingSellQuantity = actualMatchQty
     var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
-    let matches = try availableBuys.compactMap { availableBuy -> BedAndBreakfastMatch? in
-      let matchQuantity = actualMatchQty * availableBuy.adjustedRemainingQuantity / totalAdjustedQuantity
+    let matches = try availableBuys.enumerated().compactMap { index, availableBuy -> BedAndBreakfastMatch? in
+      let matchQuantity = index == availableBuys.count - 1
+        ? remainingSellQuantity
+        : actualMatchQty * availableBuy.adjustedRemainingQuantity / totalAdjustedQuantity
       guard matchQuantity > 0 else { return nil }
+      remainingSellQuantity -= matchQuantity
 
-      let buyDateMatchQty = availableBuy.buyDateQuantityRemaining * matchQuantity / availableBuy
-        .adjustedRemainingQuantity
+      let buyDateMatchQty = consumesGroup
+        ? availableBuy.buyDateQuantityRemaining
+        : availableBuy.buyDateQuantityRemaining * actualMatchQty / totalAdjustedQuantity
       let previouslyUsedQuantity = usedBuyQuantities[availableBuy.buy.id, default: 0]
       let acquisitionCost = EventAllocationMath.cumulativeValue(
         totalValue: availableBuy.buy.totalCost,

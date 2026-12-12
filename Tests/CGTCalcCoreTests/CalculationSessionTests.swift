@@ -133,6 +133,25 @@ final class CalculationSessionTests: XCTestCase {
     XCTAssertEqual(result.holdings["A"]?.quantity, 0)
   }
 
+  func testExactRepurchaseAcrossSplitNeverConsumesPoolDust() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 100 10 0
+    SELL 05/04/2025 A 100 11 0
+    SPLIT 10/04/2025 A 3
+    BUY 15/04/2025 A 100 4 0
+    BUY 16/04/2025 A 200 4 0
+    SELL 01/06/2025 A 300 7 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+      XCTAssertEqual(result.taxYearSummaries.map(\.netGain), [-100, 1100])
+      let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      XCTAssertTrue(sale.section104Matches.isEmpty)
+      XCTAssertEqual(sale.bedAndBreakfastMatches.map(\.buyDateQuantity), [100, 200])
+      XCTAssertEqual(result.holdings["A"]?.quantity, 0)
+    }
+  }
+
   func testApproximateMultiplierCanCloseWholeUnitsWithoutErasingAnExactTrade() throws {
     let result = try CGTEngine.calculate(inputData: InputParser.parse(content: """
     BUY 01/01/2024 A 4 3 0
