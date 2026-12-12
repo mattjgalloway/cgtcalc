@@ -64,14 +64,17 @@ enum AssetEventValidator {
         case .transaction(let transaction):
           switch transaction.type {
           case .buy, .spouseIn:
+            // A later buy first closes any previously identified shortfall.
+            let eligible = transaction.quantity + min(0, holding.quantity)
             holding.quantity += transaction.quantity
+            guard eligible > 0 else { continue }
             holding.pool.append(PoolEntry(
               transactionId: transaction.id,
               sourceOrder: transaction.sourceOrder,
-              quantity: transaction.quantity,
+              quantity: eligible,
               date: transaction.date))
           case .sell, .spouseOut:
-            holding.quantity = max(0, holding.quantity - transaction.quantity)
+            holding.quantity -= transaction.quantity
             holding.pool = self.depletingPool(holding.pool, by: transaction.quantity)
           }
 
@@ -192,7 +195,7 @@ enum AssetEventValidator {
     expected: Decimal,
     actual: Decimal) throws
   {
-    guard self.amountsMatch(expected, actual) else {
+    guard expected > 0, self.amountsMatch(expected, actual) else {
       throw CalculationError.invalidAssetEventAmount(
         asset: asset,
         date: date,

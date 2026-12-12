@@ -278,4 +278,32 @@ final class AssetEventValidatorTests: XCTestCase {
       }
     }
   }
+
+  func testLaterBuyDoesNotCreatePhantomDividendUnits() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 20 10 0
+    SELL 01/04/2024 A 100 20 0
+    BUY 02/04/2024 A 100 18 0
+    DIVIDEND 01/07/2024 A 100 200
+    SELL 01/08/2024 A 20 30 0
+    """)
+    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) {
+      guard case CalculationError.invalidAssetEventAmount(_, _, _, let expected, _) = $0 else {
+        return XCTFail("Unexpected error: \($0)")
+      }
+      XCTAssertEqual(expected, 20)
+    }
+  }
+
+  func testRebuyRestoresOnlyNetPhysicalUnits() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 20 10 0
+    SELL 01/04/2024 A 100 20 0
+    BUY 02/04/2024 A 100 18 0
+    DIVIDEND 01/07/2024 A 20 40
+    SELL 01/08/2024 A 20 30 0
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    XCTAssertEqual(result.taxYearSummaries.last?.disposals.first?.rawGain, 360)
+  }
 }
