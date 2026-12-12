@@ -114,7 +114,7 @@ struct DisposalReportEntry {
       return "Calculation: \(self.disposal.rawProceeds.string) gross proceeds - \(self.disposal.rawAllowableCosts.string) allowable costs = \(raw.string)"
     }
     let sale = self.disposal.sellTransaction
-    let salePrice = self.displayed(sale.price, units: sale.quantity)
+    let salePrice = self.displayed(sale.reportPricing.price, units: sale.quantity)
     var parts: [String] = []
     for match in self.acquisitionMatches {
       let price = self.displayed(match.purchasePrice, units: match.quantity)
@@ -202,12 +202,12 @@ struct DisposalReportEntry {
         buyDateQuantity += match.buyDateQuantity
         sellDateQuantity += match.quantity
         purchased += buy.quantity
-        purchaseValue += buy.totalValue
-        purchaseExpenses += buy.expenses * match.buyDateQuantity / buy.quantity
+        purchaseValue += buy.reportPricing.value
+        purchaseExpenses += buy.reportPricing.expenses * match.buyDateQuantity / buy.quantity
         eventAdjustment += match.eventAdjustment
         cost += match.cost
       }
-      let purchasePrice = group.count > 1 && purchased > 0 ? purchaseValue / purchased : first.price
+      let purchasePrice = group.count > 1 && purchased > 0 ? purchaseValue / purchased : first.reportPricing.price
       let multiplier = sellDateQuantity == 0 ? 1 : buyDateQuantity / sellDateQuantity
       let quantity = group.count > 1 ? Self.displayQuantity(buyDateQuantity) : buyDateQuantity
       return AcquisitionMatch(

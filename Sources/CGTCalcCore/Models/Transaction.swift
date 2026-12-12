@@ -76,6 +76,17 @@ public struct Transaction: Identifiable {
     self.explicitTotalValue = explicitTotalValue
   }
 
+  /// Exact acquisition costs already include fees. Merged trade values exclude them.
+  var reportPricing: (price: Decimal, value: Decimal, expenses: Decimal) {
+    if self.type.isAcquisition, let cost = explicitTotalCost {
+      return (self.quantity > 0 ? cost / self.quantity : 0, cost, 0)
+    }
+    if let value = explicitTotalValue {
+      return (self.quantity > 0 ? value / self.quantity : 0, value, self.expenses)
+    }
+    return (self.price, self.totalValue, self.expenses)
+  }
+
   public var totalValue: Decimal {
     self.explicitTotalValue ?? (self.quantity.scaled(by: self.price))
   }

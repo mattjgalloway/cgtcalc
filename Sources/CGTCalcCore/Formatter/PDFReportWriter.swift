@@ -367,14 +367,14 @@
       let lines = transactions.map { tx in
         switch tx.type {
         case .buy:
-          "\(DateParser.format(tx.date)) BOUGHT \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.price)) with \(self.currency(tx.expenses)) expenses"
+          "\(DateParser.format(tx.date)) BOUGHT \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.reportPricing.price)) with \(self.currency(tx.reportPricing.expenses)) expenses"
         case .sell:
-          "\(DateParser.format(tx.date)) SOLD \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.price)) with \(self.currency(tx.expenses)) expenses"
+          "\(DateParser.format(tx.date)) SOLD \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.reportPricing.price)) with \(self.currency(tx.reportPricing.expenses)) expenses"
         case .spouseIn:
           if let totalCost = tx.explicitTotalCost {
             "\(DateParser.format(tx.date)) SPOUSEIN \(self.decimalString(tx.quantity)) of \(tx.asset) with exact total cost \(self.currency(totalCost))"
           } else {
-            "\(DateParser.format(tx.date)) SPOUSEIN \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.price)) per unit"
+            "\(DateParser.format(tx.date)) SPOUSEIN \(self.decimalString(tx.quantity)) of \(tx.asset) at \(self.currency(tx.reportPricing.price)) per unit"
           }
         case .spouseOut:
           "\(DateParser.format(tx.date)) SPOUSEOUT \(self.decimalString(tx.quantity)) of \(tx.asset)"

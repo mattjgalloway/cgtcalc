@@ -136,4 +136,41 @@ final class PublicAPIAssetEventTests: XCTestCase {
     XCTAssertTrue(holding.pool.allSatisfy { $0.poolQuantity == 100 && $0.poolCost == 1300 })
     XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.section104Matches.first?.poolCost, 1000)
   }
+
+  func testAuthoritativeTotalsDriveSaleAndAcquisitionWorkings() throws {
+    let day = try self.date("01/06/2020")
+    let recipient = Transaction(
+      type: .spouseIn,
+      date: day,
+      asset: "A",
+      quantity: 5,
+      price: 0,
+      expenses: 0,
+      explicitTotalCost: 10)
+    let sell = Transaction(
+      type: .sell,
+      date: day,
+      asset: "A",
+      quantity: 5,
+      price: 9,
+      expenses: 0,
+      explicitTotalValue: 50)
+    let direct = try CGTEngine.calculate(transactions: [recipient, sell], assetEvents: [])
+    let parsed = try CGTEngine
+      .calculate(inputData: InputParser
+        .parse(content: "SPOUSEIN 01/06/2020 A 5 TOTALCOST 10\nSELL 01/06/2020 A 5 10 0"))
+    let text = TextReportFormatter()
+    XCTAssertEqual(text.format(direct), text.format(parsed))
+    XCTAssertTrue(text.format(direct).contains("(5 * 10 - 0) - ( (5 * 2 + 0) ) = 40"))
+    let buy = Transaction(
+      type: .buy,
+      date: day,
+      asset: "A",
+      quantity: 10,
+      price: 0,
+      expenses: 1,
+      explicitTotalValue: 30)
+    let partial = try CGTEngine.calculate(transactions: [buy, sell], assetEvents: [])
+    XCTAssertTrue(text.format(partial).contains("(5 * 3 + 0.5) ) = 34.5"))
+  }
 }

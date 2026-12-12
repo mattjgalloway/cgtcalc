@@ -248,14 +248,14 @@ public struct TextReportFormatter {
       let dateStr = DateParser.format(transaction.date)
       let line = switch transaction.type {
       case .buy:
-        "\(dateStr) BOUGHT \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.price)) with £\(self.formatDecimal(transaction.expenses)) expenses"
+        "\(dateStr) BOUGHT \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.reportPricing.price)) with £\(self.formatDecimal(transaction.reportPricing.expenses)) expenses"
       case .sell:
-        "\(dateStr) SOLD \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.price)) with £\(self.formatDecimal(transaction.expenses)) expenses"
+        "\(dateStr) SOLD \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.reportPricing.price)) with £\(self.formatDecimal(transaction.reportPricing.expenses)) expenses"
       case .spouseIn:
         if let totalCost = transaction.explicitTotalCost {
           "\(dateStr) SPOUSEIN \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) with exact total cost £\(self.formatDecimal(totalCost))"
         } else {
-          "\(dateStr) SPOUSEIN \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.price)) per unit"
+          "\(dateStr) SPOUSEIN \(self.formatDecimal(transaction.quantity)) of \(transaction.asset) at £\(self.formatDecimal(transaction.reportPricing.price)) per unit"
         }
       case .spouseOut:
         "\(dateStr) SPOUSEOUT \(self.formatDecimal(transaction.quantity)) of \(transaction.asset)"
