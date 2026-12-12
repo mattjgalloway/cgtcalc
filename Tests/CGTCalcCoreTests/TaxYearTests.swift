@@ -105,4 +105,14 @@ final class TaxYearTests: XCTestCase {
     XCTAssertTrue(TaxYear.from(date: instant).contains(instant))
     XCTAssertFalse(TaxYear.from(date: instant).contains(instant.addingTimeInterval(1)))
   }
+
+  func testMissingLegacyRatesIdentifyTheBuiltInTable() {
+    XCTAssertThrowsError(try TaxRateLookup.rates(for: TaxYear(startYear: 2000))) { error in
+      guard case TaxRateLookup.LookupError.missingTaxRates(let year) = error else {
+        return XCTFail("Unexpected lookup error")
+      }
+      XCTAssertEqual(year, 2000)
+      XCTAssertTrue(error.localizedDescription.contains("BuiltInTaxRateProvider"))
+    }
+  }
 }

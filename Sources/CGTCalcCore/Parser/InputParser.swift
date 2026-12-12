@@ -1,45 +1,4 @@
 import Foundation
-import Synchronization
-
-// MARK: - Date Formatter
-
-public enum DateParser {
-  private static let formatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "dd/MM/yyyy"
-    formatter.locale = Locale(identifier: "en_GB")
-    formatter.calendar = UTC.calendar
-    formatter.timeZone = UTC.timeZone
-    return formatter
-  }()
-
-  private static let formatterMutex = Mutex<Void>(())
-
-  /// Parses a `dd/MM/yyyy` date string into a `Date`.
-  /// - Parameter string: The raw date string from input.
-  /// - Returns: The parsed date.
-  public static func parse(_ string: String) throws -> Date {
-    try self.formatterMutex.withLock { _ in
-      try self.parseLocked(string)
-    }
-  }
-
-  private static func parseLocked(_ string: String) throws -> Date {
-    guard let date = self.formatter.date(from: string), self.formatter.string(from: date) == string else {
-      throw ParserError.invalidDate(string)
-    }
-    return date
-  }
-
-  /// Formats a `Date` using the project input/output date format.
-  /// - Parameter date: The date to render.
-  /// - Returns: A `dd/MM/yyyy` string.
-  public static func format(_ date: Date) -> String {
-    self.formatterMutex.withLock { _ in
-      self.formatter.string(from: date)
-    }
-  }
-}
 
 // MARK: - Parser Error
 

@@ -142,6 +142,8 @@ public struct BuiltInTaxRateProvider: TaxRateProvider {
 
 // MARK: - Tax Rates Lookup
 
+/// Compatibility wrapper for callers that expect a throwing lookup.
+/// The calculation engine accepts an injected TaxRateProvider.
 public enum TaxRateLookup {
   public enum LookupError: Error, LocalizedError {
     case missingTaxRates(startYear: Int)
@@ -149,7 +151,7 @@ public enum TaxRateLookup {
     public var errorDescription: String? {
       switch self {
       case .missingTaxRates(let startYear):
-        "Missing tax rates for year \(startYear). Please add rates to TaxRateLookup."
+        "Missing tax rates for year \(startYear). Please add rates to BuiltInTaxRateProvider."
       }
     }
   }
