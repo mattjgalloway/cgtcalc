@@ -74,6 +74,7 @@ enum Section104Processor {
             poolCost: updatedHolding.costBasis)
           updatedHolding.quantity += remainingQuantity
           updatedHolding.costBasis += remainingCost
+          updatedHolding.pricingBasis = nil
           updatedHolding.pool.append(match)
           updatedHolding.groupIIEntries.append(GroupIICostEntry(
             transactionId: buy.id,
@@ -112,11 +113,13 @@ enum Section104Processor {
     let poolCostBasis = holding.costBasis
     let consumesEntirePool = holding.isFullDisposal(quantityNeeded)
     let targetQuantity = consumesEntirePool ? quantityNeeded : min(quantityNeeded, poolQuantity)
-    let targetCost = consumesEntirePool
-      ? poolCostBasis
-      : poolCostBasis * targetQuantity / poolQuantity
+    // Re-dividing the remainder after every sale compounds rounding error. Price
+    // successive draws on the same original ratio until a basis-changing action.
+    let basis = holding.pricingBasis ?? CostAllocation(cost: poolCostBasis, quantity: poolQuantity)
+    let targetCost = consumesEntirePool ? poolCostBasis : basis.draw(
+      targetQuantity, remainingQuantity: poolQuantity, remainingCost: poolCostBasis)
+    let pricing = CostAllocation(cost: targetCost, quantity: targetQuantity)
     var remainingQuantity = targetQuantity
-    var remainingCost = targetCost
     var cumulativeMatchedQuantity: Decimal = 0
     var matches: [Section104Match] = []
 
@@ -126,12 +129,9 @@ enum Section104Processor {
 
       let isFinalFullPoolMatch = consumesEntirePool && index == poolMatches.index(before: poolMatches.endIndex)
       let matchQty = isFinalFullPoolMatch ? remainingQuantity : min(remainingQuantity, match.quantity)
+      let previous = cumulativeMatchedQuantity
       cumulativeMatchedQuantity += matchQty
-      let matchCost: Decimal = if cumulativeMatchedQuantity >= targetQuantity {
-        remainingCost
-      } else {
-        poolCostBasis * matchQty / poolQuantity
-      }
+      let matchCost = pricing.share(from: previous, to: cumulativeMatchedQuantity)
       matches.append(Section104Match(
         transactionId: match.transactionId,
         sourceOrder: match.sourceOrder,
@@ -141,7 +141,6 @@ enum Section104Processor {
         poolQuantity: consumesEntirePool ? targetQuantity : poolQuantity,
         poolCost: poolCostBasis))
       remainingQuantity -= matchQty
-      remainingCost -= matchCost
     }
 
     return matches
@@ -158,9 +157,13 @@ enum Section104Processor {
     var updatedHolding = holding
     let totalUsed = matches.reduce(Decimal(0)) { $0 + $1.quantity }
     let matchedCost = matches.reduce(Decimal(0)) { $0 + $1.cost }
+    updatedHolding.pricingBasis = holding.pricingBasis ?? CostAllocation(
+      cost: holding.costBasis,
+      quantity: holding.quantity)
     updatedHolding.quantity -= totalUsed
     updatedHolding.costBasis -= matchedCost
     if holding.isFullDisposal(totalUsed) {
+      updatedHolding.pricingBasis = nil
       updatedHolding.hasDecimalMultiplier = false
       updatedHolding.quantity = 0
     }
@@ -218,12 +221,14 @@ enum Section104Processor {
       try CapitalReturnValidator.validate(
         asset: event.asset, date: event.date, value: poolReduction, availableCost: holding.costBasis)
       // Only the documented monetary tolerance can reach this floor.
+      if poolReduction > 0 { adjustedHolding.pricingBasis = nil }
       adjustedHolding.costBasis = max(0, holding.costBasis - poolReduction)
       adjustedHolding.groupIIEntries = self.applyingGroupIIAdjustment(-residualValue, to: holding.groupIIEntries)
       return adjustedHolding
     case .dividend(let amount, let value):
       guard holding.quantity > 0 else { return holding }
       var adjustedHolding = holding
+      if value > 0 { adjustedHolding.pricingBasis = nil }
       adjustedHolding.costBasis += value
       let groupIIQuantity = holding.groupIIEntries.reduce(Decimal(0)) { $0 + $1.quantity }
       let groupIIAdjustment = EventAllocationMath.proportionalValue(
@@ -251,6 +256,9 @@ enum Section104Processor {
         adjustedHolding.hasDecimalMultiplier = true
       }
       adjustedHolding.quantity = ratio.forward(adjustedHolding.quantity)
+      if let basis = adjustedHolding.pricingBasis {
+        adjustedHolding.pricingBasis = CostAllocation(cost: basis.cost, quantity: ratio.forward(basis.quantity))
+      }
       self.rescaleGroupIIEntries(&adjustedHolding.groupIIEntries, by: ratio)
       for i in adjustedHolding.pool.indices {
         let match = adjustedHolding.pool[i]

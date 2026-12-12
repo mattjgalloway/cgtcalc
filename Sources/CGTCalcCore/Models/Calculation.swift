@@ -47,6 +47,8 @@ public struct Section104Holding {
   public var costBasis: Decimal
   public var pool: [Section104Match]
   var groupIIEntries: [GroupIICostEntry]
+  // A sale preserves the pool average. Keep the pre-sale ratio until another action changes it.
+  var pricingBasis: CostAllocation?
   var hasDecimalMultiplier = false
 
   /// Fractional legacy multipliers can approximate an exact restructure ratio.

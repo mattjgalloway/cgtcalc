@@ -386,4 +386,76 @@ final class Section104ProcessorTests: XCTestCase {
     guard case .event(let firstEvent) = actions[0] else { return XCTFail("Expected event first") }
     XCTAssertEqual(firstEvent.id, firstID)
   }
+
+  func testFullPoolPriceIsInvariantUnderBuyPermutation() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/05/2025 A 1 10 1
+    BUY 01/05/2025 A 1 10 0
+    BUY 01/05/2025 A 4 10 0
+    SELL 01/06/2025 A 6 20 0
+    """)
+    for rows in [input, Array(input.reversed())] {
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let year = try XCTUnwrap(CGTEngine.calculate(inputData: rows, roundingMode: mode).taxYearSummaries.first)
+        XCTAssertEqual(year.netGain, 59)
+        XCTAssertEqual(year.reportedAllowableCosts, 61)
+        XCTAssertEqual(year.disposals.first?.rawAllowableCosts, 61)
+      }
+    }
+  }
+
+  func testSuccessivePartialSalesReconcileToOriginalCost() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/05/2025 A 6 10 1
+    SELL 01/06/2025 A 1 20 0
+    SELL 01/07/2025 A 1 20 0
+    SELL 01/08/2025 A 4 20 0
+    """)
+    let year = try XCTUnwrap(CGTEngine.calculate(inputData: input, roundingMode: .aggregate).taxYearSummaries.first)
+    XCTAssertEqual(year.totalGain, 59)
+    XCTAssertEqual(year.reportedAllowableCosts, 61)
+  }
+
+  func testRepeatedSalesKeepTheOriginalAverageUntilTheBasisChanges() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 6 1 2
+    SELL 01/03/2025 A 1 5 0
+    SELL 02/03/2025 A 1 5 0
+    SELL 03/03/2025 A 3 5 0
+    DIVIDEND 04/03/2025 A 1 2
+    SELL 05/03/2025 A 0.5 10 0
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    let sales = try XCTUnwrap(result.taxYearSummaries.first?.disposals)
+    XCTAssertEqual(sales[2].rawAllowableCosts, 4)
+    XCTAssertEqual(sales[2].gain, 11)
+    let remaining = try XCTUnwrap(result.holdings["A"]?.costBasis)
+    XCTAssertEqual(sales[3].rawAllowableCosts.rounded(to: 2), Decimal.parse("1.67"))
+    XCTAssertEqual(sales.reduce(remaining) { $0 + $1.rawAllowableCosts }, 10)
+  }
+
+  func testThreeRepeatingDrawsDoNotChangeTheFinalWholePoundCost() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 6 1 2
+    SELL 01/03/2025 A 1 5 0
+    SELL 02/03/2025 A 1 5 0
+    SELL 03/03/2025 A 1 5 0
+    SELL 04/03/2025 A 3 5 0
+    """)
+    let year = try XCTUnwrap(CGTEngine.calculate(inputData: input).taxYearSummaries.first)
+    XCTAssertEqual(year.disposals.last?.rawAllowableCosts, 4)
+    XCTAssertEqual(year.disposals.last?.gain, 11)
+    XCTAssertEqual(year.disposals.reduce(0) { $0 + $1.rawAllowableCosts }, 8)
+  }
+
+  func testNonConsecutiveLossesUseTheSamePoolAverage() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 21 42 14
+    SELL 25/04/2025 A 4 24 0
+    SELL 06/05/2025 A 7 54 1
+    SELL 18/05/2025 A 8 18 2
+    """)
+    let result = try CGTEngine.calculate(inputData: input, roundingMode: .aggregate)
+    XCTAssertEqual(result.taxYearSummaries.first?.totalLoss, 274)
+  }
 }
