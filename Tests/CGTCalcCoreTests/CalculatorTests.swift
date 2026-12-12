@@ -815,4 +815,22 @@ final class CalculatorTests: XCTestCase {
     let result = try CGTEngine.calculate(inputData: input)
     XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 12990)
   }
+
+  func testRejectsEqualisationThatWouldSilentlyExhaustTheRemainingPool() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 990 1 0
+    DIVIDEND 01/03/2025 A 990 0
+    BUY 01/04/2025 A 10 201 0
+    SELL 04/04/2025 A 990 200 0
+    CAPRETURN 05/05/2025 A 10 40
+    SELL 01/06/2025 A 10 201 0
+    """)
+    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) {
+      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let available) = $0 else {
+        return XCTFail("Unexpected error: \($0)")
+      }
+      XCTAssertEqual(value, 40)
+      XCTAssertEqual(available, 30)
+    }
+  }
 }

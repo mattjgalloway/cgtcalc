@@ -213,7 +213,11 @@ enum Section104Processor {
         availableCost: availableCost)
       // Any matched equalisation covered by a dividend reduces the uplift already credited to this pool.
       let matchedDividendReduction = matchedReturn.attributedValue - matchedReturn.matchedCostReduction
-      adjustedHolding.costBasis = max(0, adjustedHolding.costBasis - residualValue - matchedDividendReduction)
+      let poolReduction = residualValue + matchedDividendReduction
+      try CapitalReturnValidator.validate(
+        asset: event.asset, date: event.date, value: poolReduction, availableCost: holding.costBasis)
+      // Only the documented monetary tolerance can reach this floor.
+      adjustedHolding.costBasis = max(0, holding.costBasis - poolReduction)
       adjustedHolding.groupIIEntries = self.applyingGroupIIAdjustment(-residualValue, to: holding.groupIIEntries)
       return adjustedHolding
     case .dividend(let amount, let value):
