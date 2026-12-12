@@ -286,56 +286,19 @@ import XCTest
       XCTAssertTrue(snapshot.contains("Recipient input: SPOUSEIN 01/02/2024 FUND 40 TOTALCOST 420.25"))
     }
 
-    func testPDFSnapshotWithVeryLargeDisposalUsesUnboxedFallback() throws {
-      let hugeAsset = String(repeating: "EXTREMELY-LONG-ASSET-NAME-", count: 50)
-      let sell = Transaction(
-        type: .sell,
-        date: TestSupport.date("01/06/2023"),
-        asset: hugeAsset,
-        quantity: 100,
-        price: 12,
-        expenses: 3)
-
-      let bedAndBreakfastMatches: [BedAndBreakfastMatch] = (0 ..< 180).map { idx in
-        let buy = Transaction(
-          type: .buy,
-          date: TestSupport.date("01/06/2023"),
-          asset: hugeAsset,
-          quantity: 200,
-          price: 10 + Decimal(idx % 5),
-          expenses: 2)
-        return BedAndBreakfastMatch(
-          buyTransaction: buy,
-          quantity: 1,
-          buyDateQuantity: 1,
-          eventAdjustment: idx.isMultiple(of: 2) ? 0 : -0.01,
-          cost: 10)
-      }
-
-      let disposal = Disposal(
-        sellTransaction: sell,
-        taxYear: TaxYear(startYear: 2023),
-        gain: 1,
-        section104Matches: [],
-        bedAndBreakfastMatches: bedAndBreakfastMatches)
-      let summary = TaxYearSummary(
-        taxYear: TaxYear(startYear: 2023),
-        disposals: [disposal],
-        totalGain: 1,
-        totalLoss: 0,
-        netGain: 1,
-        exemption: 6000,
-        taxableGain: 0,
-        lossCarryForward: 0)
-      let result = CalculationResult(
-        taxYearSummaries: [summary],
-        transactions: [],
-        assetEvents: [],
-        lossCarryForward: 0,
-        holdings: [:])
-
-      let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(result))
-      XCTAssertTrue(snapshot.contains("Same day:"))
+    func testLargeDisposalPaginatesTheEntireCalculation() throws {
+      // Ordinary same-day buys would collapse into one line. Spouse handoffs stay distinct.
+      let purchases = String(repeating: "SPOUSEIN 01/07/2022 A 1 10\n", count: 500)
+      let input = try InputParser.parse(content: purchases + "SELL 01/07/2022 A 500 12 0")
+      let result = try CGTEngine.calculate(inputData: input)
+      let data = try self.renderPDF(result)
+      let pdf = try XCTUnwrap(PDFDocument(data: data))
+      let contents = try XCTUnwrap(pdf.string).filter { !$0.isWhitespace }
+      let expected = try XCTUnwrap(TextReportFormatter().format(result).split(separator: "\n")
+        .first { $0.hasPrefix("Calculation:") })
+      XCTAssertTrue(contents.contains(String(expected.filter { !$0.isWhitespace })))
+      XCTAssertEqual(contents.components(separatedBy: "(1*10+0)").count - 1, 500)
+      XCTAssertTrue(contents.contains("=1000TaxReturnInformation"))
     }
 
     private func makePDFFormatter() throws -> PDFReportFormatter {

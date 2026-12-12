@@ -491,39 +491,14 @@
       calculationLine: String,
       layout: inout PDFLayout)
     {
-      layout.ensureSpace(16)
-      layout.drawWrappedText(
-        title,
-        x: self.margin,
-        y: layout.y,
-        width: self.contentWidth,
-        lineHeight: 12,
-        font: self.bodyBoldFont,
-        color: self.colorText)
-      layout.y += layout.measureWrappedTextHeight(title, width: self.contentWidth, lineHeight: 12) + 4
-
+      layout.flow(title, indent: 0, lineHeight: 12, font: self.bodyBoldFont, color: self.colorText)
+      layout.y += 4
       for line in detailLines {
-        let h = layout.drawWrappedText(
-          line,
-          x: self.margin + 8,
-          y: layout.y,
-          width: self.contentWidth - 8,
-          lineHeight: 11,
-          font: self.bodyFont,
-          color: self.colorText)
-        layout.y += h + 2
-        _ = layout.ensureSpace(14)
+        layout.flow(line, indent: 8, lineHeight: 11, font: self.bodyFont, color: self.colorText)
+        layout.y += 2
       }
-
-      let calculationHeight = layout.drawWrappedText(
-        calculationLine,
-        x: self.margin + 8,
-        y: layout.y,
-        width: self.contentWidth - 8,
-        lineHeight: 11,
-        font: self.bodyFont,
-        color: self.colorMuted)
-      layout.y += calculationHeight + 4
+      layout.flow(calculationLine, indent: 8, lineHeight: 11, font: self.bodyFont, color: self.colorMuted)
+      layout.y += 4
       layout.context.setStrokeColor(self.colorBorder)
       layout.context.strokeLineSegments(
         between: [
@@ -662,6 +637,27 @@
         currentY += lineHeight
       }
       return CGFloat(lines.count) * lineHeight
+    }
+
+    /// For unboxed disposals a single calculation may span several pages.
+    /// Use the actual font to break lines, including long unbroken asset identifiers.
+    mutating func flow(_ text: String, indent: CGFloat, lineHeight: CGFloat, font: CTFont, color: CGColor) {
+      let x = self.margin + indent
+      let width = self.pageWidth - self.margin - x
+      let string = NSAttributedString(
+        string: text,
+        attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+      let typesetter = CTTypesetterCreateWithAttributedString(string)
+      var index = 0
+      while index < string.length {
+        let length = CTTypesetterSuggestLineBreak(typesetter, index, Double(width))
+        let count = length > 0 ? length : (text as NSString).rangeOfComposedCharacterSequence(at: index).length
+        let line = string.attributedSubstring(from: NSRange(location: index, length: count)).string
+        self.ensureSpace(lineHeight)
+        self.drawText(line, x: x, y: self.y, font: font, color: color)
+        self.y += lineHeight
+        index += count
+      }
     }
 
     func drawTruncatedText(_ text: String, in rect: CGRect, font: CTFont, color: CGColor) {
