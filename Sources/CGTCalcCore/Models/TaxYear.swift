@@ -35,7 +35,8 @@ public struct TaxYear: Comparable, Hashable {
   /// - Parameter date: The date to test.
   /// - Returns: `true` when the date is between 6 April and the following 5 April.
   public func contains(_ date: Date) -> Bool {
-    date >= self.startDate && date <= self.endDate
+    let day = UTC.calendar.startOfDay(for: date)
+    return day >= self.startDate && day <= self.endDate
   }
 
   /// Derives the UK tax year containing a given date.

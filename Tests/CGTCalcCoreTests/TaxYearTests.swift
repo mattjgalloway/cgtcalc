@@ -99,4 +99,10 @@ final class TaxYearTests: XCTestCase {
     let rates = try TaxRateLookup.rates(for: TaxYear(startYear: 2026))
     XCTAssertEqual(rates.exemption, 3000)
   }
+
+  func testLastDayIncludesTimesAfterMidnight() throws {
+    let instant = try self.date("05/04/2024").addingTimeInterval(86399)
+    XCTAssertTrue(TaxYear.from(date: instant).contains(instant))
+    XCTAssertFalse(TaxYear.from(date: instant).contains(instant.addingTimeInterval(1)))
+  }
 }
