@@ -81,29 +81,7 @@ final class ExamplesTests: XCTestCase {
           XCTFail("Private example #\(index + 1) differs. Compare the report locally.")
           continue
         }
-        let tempDir = FileManager.default.temporaryDirectory
-        let tempFile = tempDir.appendingPathComponent("cgtcalc_actual_\(filename)")
-        try actualOutput.write(to: tempFile, atomically: true, encoding: .utf8)
-
-        let diffProcess = Process()
-        diffProcess.executableURL = URL(fileURLWithPath: "/usr/bin/diff")
-        diffProcess.arguments = ["-u", outputFile.path, tempFile.path]
-
-        let diffPipe = Pipe()
-        diffProcess.standardOutput = diffPipe
-        diffProcess.standardError = diffPipe
-
-        try diffProcess.run()
-        diffProcess.waitUntilExit()
-
-        let diffData = diffPipe.fileHandleForReading.readDataToEndOfFile()
-        let diffOutput = String(data: diffData, encoding: .utf8) ?? ""
-
-        print("=== \(failureLabel): \(filename) ===")
-        print("=== Unified Diff: ===")
-        print(diffOutput)
-
-        XCTAssertEqual(actualOutput, expectedOutput, "Output mismatch for \(filename)")
+        XCTFail("\(failureLabel) \(filename): \(Self.firstDifference(actualOutput, expectedOutput))")
       }
     }
   }
@@ -170,5 +148,21 @@ final class ExamplesTests: XCTestCase {
     return (
       inputs: sourceSuiteDir.appendingPathComponent("Inputs", isDirectory: true),
       outputs: sourceSuiteDir.appendingPathComponent("Outputs", isDirectory: true))
+  }
+
+  private static func firstDifference(_ actual: String, _ expected: String) -> String {
+    let a = actual.split(separator: "\n", omittingEmptySubsequences: false)
+    let e = expected.split(separator: "\n", omittingEmptySubsequences: false)
+    for (i, pair) in zip(a, e).enumerated() where pair.0 != pair.1 {
+      return "Line \(i + 1), expected '\(pair.1.prefix(160))', got '\(pair.0.prefix(160))'"
+    }
+    return "Expected \(e.count) lines, got \(a.count)"
+  }
+
+  func testLargeDiffIsBounded() {
+    let line = String(repeating: "X", count: 120000)
+    let message = Self.firstDifference("same\n" + line, "same\nchanged")
+    XCTAssertTrue(message.hasPrefix("Line 2"))
+    XCTAssertLessThan(message.count, 400)
   }
 }

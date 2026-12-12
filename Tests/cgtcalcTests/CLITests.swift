@@ -167,25 +167,44 @@ final class CLITests: XCTestCase {
     process.executableURL = try self.cliBinaryURL()
     process.arguments = arguments
 
-    let stdoutPipe = Pipe()
-    let stderrPipe = Pipe()
-    process.standardOutput = stdoutPipe
-    process.standardError = stderrPipe
+    return try self.capture(process, input: input)
+  }
 
-    if let input {
-      let stdinPipe = Pipe()
-      process.standardInput = stdinPipe
-      try process.run()
-      stdinPipe.fileHandleForWriting.write(input)
-      stdinPipe.fileHandleForWriting.closeFile()
-    } else {
-      try process.run()
+  private enum CaptureError: Error { case timeout, abnormalExit }
+
+  /// Use regular files so stdin, stdout and stderr can never block each other on a full pipe.
+  private func capture(_ process: Process, input: Data?, timeout: TimeInterval = 20) throws -> CLIResult {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: dir) }
+    let stdin = dir.appendingPathComponent("stdin")
+    let stdout = dir.appendingPathComponent("stdout")
+    let stderr = dir.appendingPathComponent("stderr")
+    try (input ?? Data()).write(to: stdin)
+    try Data().write(to: stdout)
+    try Data().write(to: stderr)
+    let reader = try FileHandle(forReadingFrom: stdin)
+    let out = try FileHandle(forWritingTo: stdout)
+    let err = try FileHandle(forWritingTo: stderr)
+    defer {
+      try? reader.close()
+      try? out.close()
+      try? err.close()
     }
-
-    process.waitUntilExit()
-    let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-    let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-
+    process.standardInput = reader
+    process.standardOutput = out
+    process.standardError = err
+    let exited = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in exited.signal() }
+    try process.run()
+    guard exited.wait(timeout: .now() + timeout) == .success else {
+      if process.isRunning { process.terminate() }
+      throw CaptureError.timeout
+    }
+    guard process.terminationReason == .exit else { throw CaptureError.abnormalExit }
+    let stdoutData = try Data(contentsOf: stdout)
+    let stderrData = try Data(contentsOf: stderr)
     return CLIResult(
       status: process.terminationStatus,
       stdout: String(data: stdoutData, encoding: .utf8) ?? "",
@@ -209,5 +228,25 @@ final class CLITests: XCTestCase {
       .appendingPathComponent("cgtcalc_cli_test_\(UUID().uuidString).txt")
     try contents.write(to: inputURL, atomically: true, encoding: .utf8)
     return inputURL
+  }
+
+  func testLargeCommandOutputIsCapturedWithoutBlocking() throws {
+    let result = try self.runCLI(arguments: ["-"], stdin: String(repeating: "BUY 01/01/2021 A 1 1 0\n", count: 1900))
+    XCTAssertEqual(result.status, 0)
+    XCTAssertGreaterThan(result.stdout.utf8.count, 90000)
+    let invalid = try self.runCLI(
+      arguments: ["-"],
+      stdin: "BUY 01/01/2021 A 1 x" + String(repeating: "x", count: 100000) + " 0")
+    XCTAssertNotEqual(invalid.status, 0)
+    XCTAssertGreaterThan(invalid.stderr.utf8.count, 90000)
+  }
+
+  func testCaptureTimesOutForStalledProcess() {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    process.arguments = ["2"]
+    XCTAssertThrowsError(try self.capture(process, input: nil, timeout: 0.1)) { error in
+      XCTAssertEqual(error as? CaptureError, .timeout)
+    }
   }
 }
