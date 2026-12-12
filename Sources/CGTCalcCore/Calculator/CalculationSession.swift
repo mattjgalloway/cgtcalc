@@ -53,7 +53,8 @@ struct CalculationSession {
       .union(self.spouseOutsByAsset.keys)
       .union(self.eventsByAsset.keys)
     var finalHoldings: [String: Section104Holding] = [:]
-    for asset in assets {
+    // Closing errors follow asset order, then event date within the asset.
+    for asset in assets.sorted() {
       var ledger = self.ledgers[asset, default: AssetLedger()]
       let actions = Section104Processor.actions(
         buys: self.buysByAsset[asset, default: []],

@@ -180,4 +180,23 @@ final class CalculationSessionTests: XCTestCase {
       XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 22)
     }
   }
+
+  func testClosingErrorsFollowAssetOrderThenDate() throws {
+    for secondDate in ["02/07/2022", "03/07/2022"] {
+      let input = [
+        "BUY 01/07/2022 B 1 1 0", "BUY 01/07/2022 A 1 1 0",
+        "CAPRETURN 02/07/2022 B 1 3", "CAPRETURN \(secondDate) A 1 2"
+      ]
+      for rows in [input, Array(input.reversed())] {
+        let data = try InputParser.parse(content: rows.joined(separator: "\n"))
+        XCTAssertThrowsError(try CGTEngine.calculate(inputData: data)) { error in
+          guard case CalculationError.unsupportedCapitalReturn(let asset, let date, _, _) = error else {
+            return XCTFail("Unexpected error \(error)")
+          }
+          XCTAssertEqual(asset, "A")
+          XCTAssertEqual(DateParser.format(date), secondDate)
+        }
+      }
+    }
+  }
 }
