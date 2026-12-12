@@ -120,4 +120,28 @@ final class CalculationSessionTests: XCTestCase {
     XCTAssertEqual(result.holdings["GB00B41YBW71"]?.quantity, 0)
     XCTAssertEqual(result.holdings["GB00B41YBW71"]?.costBasis, 0)
   }
+
+  func testPreservesAnExactHundredMillionthForTheNextSale() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 A 1 10 0
+    SELL 01/02/2024 A 0.99999999 20 0
+    SELL 01/03/2024 A 0.00000001 20 0
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    let sales = try XCTUnwrap(result.taxYearSummaries.first?.disposals)
+    XCTAssertEqual(sales[1].rawAllowableCosts, Decimal.parse("0.0000001"))
+    XCTAssertEqual(result.holdings["A"]?.quantity, 0)
+  }
+
+  func testApproximateMultiplierCanCloseWholeUnitsWithoutErasingAnExactTrade() throws {
+    let result = try CGTEngine.calculate(inputData: InputParser.parse(content: """
+    BUY 01/01/2024 A 4 3 0
+    UNSPLIT 02/01/2024 A 1.3333333333333333
+    SELL 01/03/2024 A 3 5 0
+    BUY 01/06/2024 A 1.0000000000000001 10 0
+    SELL 01/08/2024 A 1 10 0
+    """))
+    XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 3)
+    XCTAssertEqual(result.holdings["A"]?.quantity, Decimal.parse("0.0000000000000001"))
+  }
 }

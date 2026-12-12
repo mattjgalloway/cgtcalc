@@ -141,19 +141,8 @@ enum BedAndBreakfastMatcher {
     var adjustedQuantity = buyDateQuantity ?? buy.quantity
 
     for event in self.restructureEvents(in: sortedEvents, after: sellDate, through: buy.date) {
-      let ratio: (oldUnits: Decimal, newUnits: Decimal)? = switch event.kind {
-      case .split(let multiplier):
-        (oldUnits: 1, newUnits: multiplier)
-      case .unsplit(let multiplier):
-        (oldUnits: multiplier, newUnits: 1)
-      case .restruct(let oldUnits, let newUnits):
-        (oldUnits: oldUnits, newUnits: newUnits)
-      case .capitalReturn, .dividend:
-        nil
-      }
-
-      if let ratio {
-        adjustedQuantity = adjustedQuantity * ratio.oldUnits / ratio.newUnits
+      if let ratio = UnitRatio(event) {
+        adjustedQuantity = ratio.backward(adjustedQuantity)
       }
     }
 
@@ -290,19 +279,8 @@ enum BedAndBreakfastMatcher {
     var adjustedQuantity = buyDateQuantity
 
     for event in self.restructureEvents(in: sortedEvents, after: buy.date, through: date) {
-      let ratio: (oldUnits: Decimal, newUnits: Decimal)? = switch event.kind {
-      case .split(let multiplier):
-        (oldUnits: 1, newUnits: multiplier)
-      case .unsplit(let multiplier):
-        (oldUnits: multiplier, newUnits: 1)
-      case .restruct(let oldUnits, let newUnits):
-        (oldUnits: oldUnits, newUnits: newUnits)
-      case .capitalReturn, .dividend:
-        nil
-      }
-
-      if let ratio {
-        adjustedQuantity = adjustedQuantity * ratio.newUnits / ratio.oldUnits
+      if let ratio = UnitRatio(event) {
+        adjustedQuantity = ratio.forward(adjustedQuantity)
       }
     }
 

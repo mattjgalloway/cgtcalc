@@ -1,21 +1,21 @@
 import Foundation
 
 enum QuantityMaths {
-  static let arithmeticDustTolerance = Decimal(1) / 100000000
+  /// Division and reciprocal ratios can lose the last few significant digits in Decimal.
+  /// Never erase a small balance just because its absolute size is small.
+  static let arithmeticDustTolerance = Decimal(sign: .plus, exponent: -28, significand: 1)
 
   static func isArithmeticDust(_ value: Decimal) -> Bool {
     abs(value) <= self.arithmeticDustTolerance
   }
 
   static func isNearFullPoolConsumption(requested: Decimal, available: Decimal) -> Bool {
-    requested > 0 && available > 0 && self.isArithmeticDust(requested - available)
+    self.isReconciledMatch(requested: requested, matched: available)
   }
 
   static func isReconciledMatch(requested: Decimal, matched: Decimal) -> Bool {
-    requested > 0 && matched > 0 && self.isArithmeticDust(requested - matched)
-  }
-
-  static func normalizingArithmeticZero(_ value: Decimal) -> Decimal {
-    self.isArithmeticDust(value) ? 0 : value
+    guard requested > 0, matched > 0 else { return false }
+    let limit = min(1, min(requested, matched)) * self.arithmeticDustTolerance
+    return abs(requested - matched) <= limit
   }
 }

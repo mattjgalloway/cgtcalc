@@ -79,24 +79,13 @@ enum AssetEventValidator {
           }
 
         case .event(let event):
-          let ratio: (oldUnits: Decimal, newUnits: Decimal)? = switch event.kind {
-          case .split(let multiplier):
-            (oldUnits: 1, newUnits: multiplier)
-          case .unsplit(let multiplier):
-            (oldUnits: multiplier, newUnits: 1)
-          case .restruct(let oldUnits, let newUnits):
-            (oldUnits: oldUnits, newUnits: newUnits)
-          case .capitalReturn, .dividend:
-            nil
-          }
-
-          if let ratio {
-            holding.quantity = holding.quantity * ratio.newUnits / ratio.oldUnits
+          if let ratio = UnitRatio(event) {
+            holding.quantity = ratio.forward(holding.quantity)
             holding.pool = holding.pool.map { entry in
               PoolEntry(
                 transactionId: entry.transactionId,
                 sourceOrder: entry.sourceOrder,
-                quantity: entry.quantity * ratio.newUnits / ratio.oldUnits,
+                quantity: ratio.forward(entry.quantity),
                 date: entry.date)
             }
           }

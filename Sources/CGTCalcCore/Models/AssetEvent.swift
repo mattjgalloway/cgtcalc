@@ -180,3 +180,37 @@ extension AssetEvent {
     }
   }
 }
+
+/// The same unit conversion applies to physical holdings, pooled units and later purchases.
+struct UnitRatio {
+  let oldUnits: Decimal
+  let newUnits: Decimal
+  let decimalMultiplier: Bool
+
+  init?(_ event: AssetEvent) {
+    switch event.kind {
+    case .split(let factor):
+      self.oldUnits = 1
+      self.newUnits = factor
+      self.decimalMultiplier = factor.exponent < 0
+    case .unsplit(let factor):
+      self.oldUnits = factor
+      self.newUnits = 1
+      self.decimalMultiplier = factor.exponent < 0
+    case .restruct(let old, let new):
+      self.oldUnits = old
+      self.newUnits = new
+      self.decimalMultiplier = false
+    case .dividend, .capitalReturn:
+      return nil
+    }
+  }
+
+  func forward(_ quantity: Decimal) -> Decimal {
+    quantity * self.newUnits / self.oldUnits
+  }
+
+  func backward(_ quantity: Decimal) -> Decimal {
+    quantity * self.oldUnits / self.newUnits
+  }
+}

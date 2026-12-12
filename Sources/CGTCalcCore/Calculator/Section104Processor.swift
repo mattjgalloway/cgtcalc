@@ -110,9 +110,7 @@ enum Section104Processor {
     guard poolQuantity > 0 else { return [] }
 
     let poolCostBasis = holding.costBasis
-    let consumesEntirePool = QuantityMaths.isNearFullPoolConsumption(
-      requested: quantityNeeded,
-      available: poolQuantity)
+    let consumesEntirePool = holding.isFullDisposal(quantityNeeded)
     let targetQuantity = consumesEntirePool ? quantityNeeded : min(quantityNeeded, poolQuantity)
     let targetCost = consumesEntirePool
       ? poolCostBasis
@@ -140,7 +138,7 @@ enum Section104Processor {
         quantity: matchQty,
         cost: matchCost,
         date: match.date,
-        poolQuantity: poolQuantity,
+        poolQuantity: consumesEntirePool ? targetQuantity : poolQuantity,
         poolCost: poolCostBasis))
       remainingQuantity -= matchQty
       remainingCost -= matchCost
@@ -162,7 +160,10 @@ enum Section104Processor {
     let matchedCost = matches.reduce(Decimal(0)) { $0 + $1.cost }
     updatedHolding.quantity -= totalUsed
     updatedHolding.costBasis -= matchedCost
-    updatedHolding.quantity = QuantityMaths.normalizingArithmeticZero(updatedHolding.quantity)
+    if holding.isFullDisposal(totalUsed) {
+      updatedHolding.hasDecimalMultiplier = false
+      updatedHolding.quantity = 0
+    }
     if updatedHolding.quantity == 0 {
       updatedHolding.costBasis = 0
     }
@@ -245,54 +246,22 @@ enum Section104Processor {
     var adjustedHolding = holding
 
     for event in events {
-      switch event.kind {
-      case .split(let multiplier):
-        let ratio = (oldUnits: Decimal(1), newUnits: multiplier)
-        adjustedHolding.quantity = adjustedHolding.quantity * ratio.newUnits / ratio.oldUnits
-        self.rescaleGroupIIEntries(&adjustedHolding.groupIIEntries, by: ratio)
-        for i in 0 ..< adjustedHolding.pool.count {
-          let match = adjustedHolding.pool[i]
-          adjustedHolding.pool[i] = Section104Match(
-            transactionId: match.transactionId,
-            sourceOrder: match.sourceOrder,
-            quantity: match.quantity * ratio.newUnits / ratio.oldUnits,
-            cost: match.cost,
-            date: match.date,
-            poolQuantity: match.poolQuantity * ratio.newUnits / ratio.oldUnits,
-            poolCost: match.poolCost)
-        }
-      case .unsplit(let multiplier):
-        let ratio = (oldUnits: multiplier, newUnits: Decimal(1))
-        adjustedHolding.quantity = adjustedHolding.quantity * ratio.newUnits / ratio.oldUnits
-        self.rescaleGroupIIEntries(&adjustedHolding.groupIIEntries, by: ratio)
-        for i in 0 ..< adjustedHolding.pool.count {
-          let match = adjustedHolding.pool[i]
-          adjustedHolding.pool[i] = Section104Match(
-            transactionId: match.transactionId,
-            sourceOrder: match.sourceOrder,
-            quantity: match.quantity * ratio.newUnits / ratio.oldUnits,
-            cost: match.cost,
-            date: match.date,
-            poolQuantity: match.poolQuantity * ratio.newUnits / ratio.oldUnits,
-            poolCost: match.poolCost)
-        }
-      case .restruct(let oldUnits, let newUnits):
-        let ratio = (oldUnits: oldUnits, newUnits: newUnits)
-        adjustedHolding.quantity = adjustedHolding.quantity * ratio.newUnits / ratio.oldUnits
-        self.rescaleGroupIIEntries(&adjustedHolding.groupIIEntries, by: ratio)
-        for i in 0 ..< adjustedHolding.pool.count {
-          let match = adjustedHolding.pool[i]
-          adjustedHolding.pool[i] = Section104Match(
-            transactionId: match.transactionId,
-            sourceOrder: match.sourceOrder,
-            quantity: match.quantity * ratio.newUnits / ratio.oldUnits,
-            cost: match.cost,
-            date: match.date,
-            poolQuantity: match.poolQuantity * ratio.newUnits / ratio.oldUnits,
-            poolCost: match.poolCost)
-        }
-      case .capitalReturn, .dividend:
-        continue
+      guard let ratio = UnitRatio(event) else { continue }
+      if adjustedHolding.quantity > 0, ratio.decimalMultiplier {
+        adjustedHolding.hasDecimalMultiplier = true
+      }
+      adjustedHolding.quantity = ratio.forward(adjustedHolding.quantity)
+      self.rescaleGroupIIEntries(&adjustedHolding.groupIIEntries, by: ratio)
+      for i in adjustedHolding.pool.indices {
+        let match = adjustedHolding.pool[i]
+        adjustedHolding.pool[i] = Section104Match(
+          transactionId: match.transactionId,
+          sourceOrder: match.sourceOrder,
+          quantity: ratio.forward(match.quantity),
+          cost: match.cost,
+          date: match.date,
+          poolQuantity: ratio.forward(match.poolQuantity),
+          poolCost: match.poolCost)
       }
     }
 
@@ -425,10 +394,10 @@ enum Section104Processor {
 
   private static func rescaleGroupIIEntries(
     _ entries: inout [GroupIICostEntry],
-    by ratio: (oldUnits: Decimal, newUnits: Decimal))
+    by ratio: UnitRatio)
   {
     for index in entries.indices {
-      entries[index].quantity = entries[index].quantity * ratio.newUnits / ratio.oldUnits
+      entries[index].quantity = ratio.forward(entries[index].quantity)
     }
   }
 

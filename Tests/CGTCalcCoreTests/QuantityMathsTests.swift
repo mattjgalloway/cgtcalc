@@ -3,11 +3,12 @@ import XCTest
 
 final class QuantityMathsTests: XCTestCase {
   func testArithmeticDustIncludesExactToleranceBoundary() throws {
-    XCTAssertTrue(try QuantityMaths.isArithmeticDust(XCTUnwrap(Decimal.parse("0.00000001"))))
+    XCTAssertTrue(QuantityMaths.isArithmeticDust(QuantityMaths.arithmeticDustTolerance))
+    XCTAssertFalse(try QuantityMaths.isArithmeticDust(XCTUnwrap(Decimal.parse("0.00000001"))))
   }
 
-  func testArithmeticDustExcludesValueImmediatelyBeyondTolerance() throws {
-    XCTAssertFalse(try QuantityMaths.isArithmeticDust(XCTUnwrap(Decimal.parse("0.0000000100000001"))))
+  func testArithmeticDustExcludesValueImmediatelyBeyondTolerance() {
+    XCTAssertFalse(QuantityMaths.isArithmeticDust(2 * QuantityMaths.arithmeticDustTolerance))
   }
 
   func testNearFullPoolConsumptionRequiresPositiveAvailableQuantity() throws {
