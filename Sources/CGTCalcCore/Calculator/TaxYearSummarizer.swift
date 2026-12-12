@@ -26,6 +26,11 @@ enum TaxYearSummarizer {
           startYear: taxYear.startYear,
           providerIdentifier: taxRateProvider.identifier)
       }
+      guard rates.exemption.isFinite, rates.exemption >= 0 else {
+        throw TaxRateProviderError.invalidExemption(
+          startYear: taxYear.startYear,
+          providerIdentifier: taxRateProvider.identifier)
+      }
       let taxReturn = TaxReturnMath(taxYear: taxYear, disposals: yearDisposals, roundingMode: roundingMode)
       for totals in [taxReturn.exact, taxReturn.reported] {
         try ArithmeticRangeError.check(totals.proceeds, totals.allowableCosts, totals.gains, totals.losses)

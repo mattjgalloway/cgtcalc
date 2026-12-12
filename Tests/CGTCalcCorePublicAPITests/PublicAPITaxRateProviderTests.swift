@@ -102,4 +102,30 @@ final class PublicAPITaxRateProviderTests: XCTestCase {
         expenses: 0)
     ]
   }
+
+  func testCustomExemptionMustBeFiniteAndNonNegative() throws {
+    let input = try self.futureTransactions()
+    for mode: RoundingMode in [.perDisposal, .aggregate] {
+      for amount: Decimal in [-100, .nan] {
+        let provider = FixedProvider(identifier: "invalid", startYear: 2030, exemption: amount)
+        XCTAssertThrowsError(try CGTEngine.calculate(
+          transactions: input,
+          assetEvents: [],
+          roundingMode: mode,
+          taxRateProvider: provider))
+        {
+          XCTAssertEqual(
+            $0 as? TaxRateProviderError,
+            .invalidExemption(startYear: 2030, providerIdentifier: "invalid"))
+        }
+      }
+      let zero = FixedProvider(identifier: "none", startYear: 2030, exemption: 0)
+      let result = try CGTEngine.calculate(
+        transactions: input,
+        assetEvents: [],
+        roundingMode: mode,
+        taxRateProvider: zero)
+      XCTAssertEqual(result.taxYearSummaries.first?.taxableGain, 10000)
+    }
+  }
 }

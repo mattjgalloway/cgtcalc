@@ -100,9 +100,12 @@ public protocol TaxRateProvider: Sendable {
 
 public enum TaxRateProviderError: Error, LocalizedError, Equatable {
   case missingTaxRates(startYear: Int, providerIdentifier: String)
+  case invalidExemption(startYear: Int, providerIdentifier: String)
 
   public var errorDescription: String? {
     switch self {
+    case .invalidExemption(let startYear, let providerIdentifier):
+      "Invalid exemption for year \(startYear) from provider \(providerIdentifier). Expected a finite, non-negative amount."
     case .missingTaxRates(let startYear, let providerIdentifier):
       "Missing tax rates for year \(startYear) from provider \(providerIdentifier)."
     }
