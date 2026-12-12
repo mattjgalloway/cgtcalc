@@ -249,4 +249,41 @@ final class CLITests: XCTestCase {
       XCTAssertEqual(error as? CaptureError, .timeout)
     }
   }
+
+  func testInvalidExamplesAgainstExecutable() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("CGTCalcCoreTests/TestData/InvalidExamples")
+    let inputs = root.appendingPathComponent("Inputs")
+    let outputs = root.appendingPathComponent("Outputs")
+    func files(_ dir: URL) throws -> [String] {
+      try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".txt") }.sorted()
+    }
+    let names = try files(inputs)
+    XCTAssertFalse(names.isEmpty)
+    XCTAssertEqual(try files(outputs), names)
+    for name in names {
+      let run = try self.runCLI(arguments: [inputs.appendingPathComponent(name).path])
+      XCTAssertEqual(run.status, 1, name)
+      XCTAssertEqual(run.stdout, "", name)
+      XCTAssertEqual(try String(contentsOf: outputs.appendingPathComponent(name), encoding: .utf8), run.stderr, name)
+    }
+  }
+
+  func testOutputFileWritesExactReportWithoutStdoutTerminator() throws {
+    let input = "BUY 01/01/2020 A 10 1 0"
+    let file = try self.writeTempInputFile(contents: "")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let stdout = try self.runCLI(arguments: ["-"], stdin: input)
+    let written = try self.runCLI(arguments: ["-", "-o", file.path], stdin: input)
+    XCTAssertEqual(written.status, 0)
+    XCTAssertEqual(written.stdout, "")
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8) + "\n", stdout.stdout)
+    #if os(macOS)
+      let pdf = try self.runCLI(arguments: ["-", "--format", "pdf", "-o", file.path], stdin: input)
+      XCTAssertEqual(pdf.status, 0)
+      XCTAssertTrue(try Data(contentsOf: file).starts(with: Data("%PDF".utf8)))
+      let invalid = try self.runCLI(arguments: ["-", "--format", "pdf"], stdin: "bad input")
+      XCTAssertTrue(invalid.stderr.contains("requires"))
+    #endif
+  }
 }

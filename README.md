@@ -264,7 +264,7 @@ The tests that take sample input and assert on the required output are the most 
 
 The test that controls these tests can be found here: [Tests/CGTCalcCoreTests/ExamplesTests.swift](Tests/CGTCalcCoreTests/ExamplesTests.swift)
 
-First the test looks for all the [input data files](Tests/CGTCalcCoreTests/TestData/Examples/Inputs). Then it iterates over each of them and runs `cgtcalc` on the file. It finds the corresponding file in the [output files](Tests/CGTCalcCoreTests/TestData/Examples/Outputs) and checks that the output is identical. Any difference is reported and the test failed.
+First the test looks for all the [input data files](Tests/CGTCalcCoreTests/TestData/Examples/Inputs). Then it iterates over each of them and calls the parser, engine and text formatter directly. It finds the corresponding file in the [output files](Tests/CGTCalcCoreTests/TestData/Examples/Outputs) and checks that the output is identical. Differences fail the test. Invalid examples run through the executable and verify its exit status, stdout and stderr.
 
 It is also possible to have private tests which according to `.gitignore` will not be added to the repo. These live in [Tests/CGTCalcCoreTests/TestData/PrivateExamples/](Tests/CGTCalcCoreTests/TestData/PrivateExamples/). They can be used to have additional tests just on your local checkout. You might want to use this to put your inputs/outputs used for Self Assessment. Then each year when you update the software, you can check that nothing has changed.
 

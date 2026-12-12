@@ -55,6 +55,15 @@ struct CGTCalcCommand: ParsableCommand {
   @Option(help: "Rounding policy: per-disposal or aggregate")
   var rounding: RoundingOption = .perDisposal
 
+  /// Reject incomplete output options before reading stdin or running the engine.
+  func validate() throws {
+    #if os(macOS)
+      if self.format == .pdf, self.outputFile == nil {
+        throw ValidationError("`--format pdf` requires `--output-file <path>`.")
+      }
+    #endif
+  }
+
   /// Parses input, runs the calculator, and writes the formatted report to stdout or a file.
   mutating func run() throws {
     // Parse input from file or stdin
@@ -70,9 +79,6 @@ struct CGTCalcCommand: ParsableCommand {
         let fileURL = URL(fileURLWithPath: filename)
         inputData = try InputParser.parse(fileURL: fileURL)
       }
-    } catch let error as ParserError {
-      writeStderr("Error parsing input: \(formatError(error))")
-      throw ExitCode(1)
     } catch {
       writeStderr("Error parsing input: \(formatError(error))")
       throw ExitCode(1)
@@ -105,28 +111,24 @@ struct CGTCalcCommand: ParsableCommand {
       throw ExitCode(1)
     }
 
+    let data: Data
     switch rendered {
     case .text(let output):
-      if let outputFile {
-        do {
-          try output.write(toFile: outputFile, atomically: true, encoding: .utf8)
-        } catch {
-          writeStderr("Error writing output file: \(formatError(error))")
-          throw ExitCode(1)
-        }
-      } else {
+      guard self.outputFile != nil else {
+        // Historically stdout adds a newline after the exact report file content.
         print(output)
+        return
       }
-    case .binary(let data):
-      guard let outputFile else {
-        throw ValidationError("`--format \(self.format.rawValue)` requires `--output-file <path>`.")
-      }
-      do {
-        try data.write(to: URL(fileURLWithPath: outputFile), options: .atomic)
-      } catch {
-        writeStderr("Error writing output file: \(formatError(error))")
-        throw ExitCode(1)
-      }
+      data = Data(output.utf8)
+    case .binary(let bytes):
+      data = bytes
+    }
+    guard let outputFile else { throw ValidationError("Missing output file.") }
+    do {
+      try data.write(to: URL(fileURLWithPath: outputFile), options: .atomic)
+    } catch {
+      writeStderr("Error writing output file: \(formatError(error))")
+      throw ExitCode(1)
     }
   }
 }

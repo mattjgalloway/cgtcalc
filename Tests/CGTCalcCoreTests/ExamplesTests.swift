@@ -13,19 +13,7 @@ final class ExamplesTests: XCTestCase {
     try self.runFixtureSuite(
       inputsDir: inputsDir,
       outputsDir: outputsDir,
-      runLikeCLI: false,
       failureLabel: "FAILED")
-  }
-
-  func testAllInvalidExamples() throws {
-    let (inputsDir, outputsDir) = try self.fixtureDirectories(
-      suiteName: "InvalidExamples",
-      privateSuite: false)
-    try self.runFixtureSuite(
-      inputsDir: inputsDir,
-      outputsDir: outputsDir,
-      runLikeCLI: true,
-      failureLabel: "FAILED INVALID EXAMPLE")
   }
 
   func testAllPrivateExamples() throws {
@@ -35,7 +23,6 @@ final class ExamplesTests: XCTestCase {
     try self.runFixtureSuite(
       inputsDir: inputsDir,
       outputsDir: outputsDir,
-      runLikeCLI: false,
       privateSuite: true)
   }
 
@@ -43,7 +30,6 @@ final class ExamplesTests: XCTestCase {
   private func runFixtureSuite(
     inputsDir: URL,
     outputsDir: URL,
-    runLikeCLI: Bool,
     privateSuite: Bool = false, failureLabel: String = "FAILED") throws
   {
     let fileManager = FileManager.default
@@ -58,7 +44,7 @@ final class ExamplesTests: XCTestCase {
       let input = try String(contentsOf: inputFile, encoding: .utf8)
       let actualOutput: String
       do {
-        actualOutput = runLikeCLI ? self.runLikeCLI(content: input) : try self.runStandard(content: input)
+        actualOutput = try self.runStandard(content: input)
       } catch where privateSuite {
         XCTFail("A private example could not be calculated. Inspect it locally.")
         continue
@@ -89,32 +75,6 @@ final class ExamplesTests: XCTestCase {
   private func runStandard(content: String) throws -> String {
     let data = try InputParser.parse(content: content)
     let result = try CGTEngine.calculate(inputData: data)
-    return TextReportFormatter().format(result)
-  }
-
-  /// Mirrors CLI parse/calculate/format behavior for invalid fixture expectations.
-  private func runLikeCLI(content: String) -> String {
-    func formatError(_ error: Error) -> String {
-      if let localized = error as? LocalizedError, let description = localized.errorDescription {
-        return description
-      }
-      return String(describing: error)
-    }
-
-    let inputData: [InputData]
-    do {
-      inputData = try InputParser.parse(content: content)
-    } catch {
-      return "Error parsing input: \(formatError(error))\n"
-    }
-
-    let result: CalculationResult
-    do {
-      result = try CGTEngine.calculate(inputData: inputData)
-    } catch {
-      return "Error calculating CGT: \(formatError(error))\n"
-    }
-
     return TextReportFormatter().format(result)
   }
 
