@@ -833,4 +833,32 @@ final class CalculatorTests: XCTestCase {
       XCTAssertEqual(available, 30)
     }
   }
+
+  func testPartialMatchAndPoolReconcileExpensesBeforeCarry() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/05/2025 A 3 10 2
+    SELL 01/05/2025 A 1 10 0
+    SELL 01/06/2025 A 2 11 0
+    BUY 01/05/2026 B 1 100 0
+    SELL 01/06/2026 B 1 3101 0
+    """)
+    let result = try CGTEngine.calculate(inputData: input, roundingMode: .aggregate)
+    let first = try XCTUnwrap(result.taxYearSummaries.first)
+    XCTAssertEqual(first.reportedAllowableCosts, 32)
+    XCTAssertEqual(first.lossCarryForward, 0)
+    XCTAssertEqual(result.taxYearSummaries.last?.taxableGain, 1)
+  }
+
+  func testRepeatingSourceSharesKeepTheSameAcquisitionDayCost() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2025 A 1 11 0
+    BUY 01/01/2025 A 1 11 0
+    BUY 01/01/2025 A 1 11 0
+    SELL 01/01/2025 A 1 20 0
+    SELL 01/03/2025 A 2 20 0
+    """)
+    let year = try XCTUnwrap(CGTEngine.calculate(inputData: input).taxYearSummaries.first)
+    XCTAssertEqual(year.disposals.map(\.rawAllowableCosts), [11, 22])
+    XCTAssertEqual(year.totalGain, 27)
+  }
 }

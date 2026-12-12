@@ -100,15 +100,11 @@ enum BedAndBreakfastMatcher {
         .reduce(Decimal(0)) { total, sameDaySell in
           total + sameDaySell.quantity
         }
-      let reservedByBuyID = self.reservedBuyDateQuantities(
-        for: buyGroup,
-        sameDaySellQuantity: sameDaySellQuantity)
-
       let groupResult = try self.matchGroup(
         buyGroup,
         remainingToMatch: remainingToMatch,
         usedBuyQuantities: usedBuyQuantities,
-        reservedBuyDateQuantities: reservedByBuyID,
+        reserved: sameDaySellQuantity,
         sellDate: sellDate,
         sortedEvents: sortedEvents,
         allOutbounds: allOutbounds,
@@ -202,7 +198,7 @@ enum BedAndBreakfastMatcher {
     for event in relevantEvents where event.date == distributionDate {
       let matchedQuantityOnEventDateBasis = self.quantityOnDateBasis(
         buyDateQuantity: matchedBuyQuantity,
-        for: buy,
+        from: buy.date,
         at: event.date,
         sortedEvents: sortedEvents)
       switch event.kind {
@@ -271,14 +267,14 @@ enum BedAndBreakfastMatcher {
   /// SPLIT/UNSPLIT/RESTRUCT events.
   private static func quantityOnDateBasis(
     buyDateQuantity: Decimal,
-    for buy: Transaction,
+    from startDate: Date,
     at date: Date,
     sortedEvents: [AssetEvent]) -> Decimal
   {
     guard buyDateQuantity > 0 else { return 0 }
     var adjustedQuantity = buyDateQuantity
 
-    for event in self.restructureEvents(in: sortedEvents, after: buy.date, through: date) {
+    for event in self.restructureEvents(in: sortedEvents, after: startDate, through: date) {
       if let ratio = UnitRatio(event) {
         adjustedQuantity = ratio.forward(adjustedQuantity)
       }
@@ -297,7 +293,7 @@ enum BedAndBreakfastMatcher {
     _ buys: [Transaction],
     remainingToMatch: Decimal,
     usedBuyQuantities: [UUID: Decimal],
-    reservedBuyDateQuantities: [UUID: Decimal] = [:],
+    reserved: Decimal = 0,
     sellDate: Date,
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction],
@@ -306,68 +302,31 @@ enum BedAndBreakfastMatcher {
     quantityMatched: Decimal,
     allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
-    struct AvailableBuy {
-      let buy: Transaction
-      let buyDateQuantityRemaining: Decimal
-      let adjustedRemainingQuantity: Decimal
-    }
-
-    let availableBuys = buys.compactMap { buy -> AvailableBuy? in
-      let usedBuyDateQuantity = usedBuyQuantities[buy.id, default: 0]
-      let reservedBuyDateQuantity = reservedBuyDateQuantities[buy.id, default: 0]
-      let buyDateQuantityRemaining = max(0, buy.quantity - usedBuyDateQuantity - reservedBuyDateQuantity)
-      guard buyDateQuantityRemaining > 0 else { return nil }
-
-      let adjustedRemainingQuantity = self.adjustedQuantity(
-        for: buy,
-        buyDateQuantity: buyDateQuantityRemaining,
-        relativeTo: sellDate,
-        sortedEvents: sortedEvents)
-      guard adjustedRemainingQuantity > 0 else { return nil }
-
-      return AvailableBuy(
-        buy: buy,
-        buyDateQuantityRemaining: buyDateQuantityRemaining,
-        adjustedRemainingQuantity: adjustedRemainingQuantity)
-    }
-
-    let totalAdjustedQuantity = availableBuys.reduce(Decimal(0)) { $0 + $1.adjustedRemainingQuantity }
-    guard totalAdjustedQuantity > 0 else {
-      return ([], 0, [:])
-    }
-
-    // Equivalent old and new unit counts can differ in the final digit after a ratio change.
-    let reconciled = QuantityMaths.isReconciledMatch(requested: remainingToMatch, matched: totalAdjustedQuantity)
-    let consumesGroup = reconciled || totalAdjustedQuantity <= remainingToMatch
-    let actualMatchQty = reconciled ? remainingToMatch : min(remainingToMatch, totalAdjustedQuantity)
-    var remainingSellQuantity = actualMatchQty
+    let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
+    let available = day.remaining - reserved
+    guard let buy = buys.first, available > 0 else { return ([], 0, [:]) }
+    let adjusted = self.adjustedQuantity(
+      for: buy, buyDateQuantity: available, relativeTo: sellDate, sortedEvents: sortedEvents)
+    let reconciled = QuantityMaths.isReconciledMatch(requested: remainingToMatch, matched: adjusted)
+    let actualMatchQty = reconciled ? remainingToMatch : min(remainingToMatch, adjusted)
+    let buyUnits = reconciled || adjusted <= remainingToMatch ? available : self.quantityOnDateBasis(
+      buyDateQuantity: actualMatchQty, from: sellDate, at: buy.date, sortedEvents: sortedEvents)
+    let sellUnits = CostAllocation(cost: actualMatchQty, quantity: buyUnits)
+    var through: Decimal = 0
     var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
-    let matches = try availableBuys.enumerated().compactMap { index, availableBuy -> BedAndBreakfastMatch? in
-      let matchQuantity = index == availableBuys.count - 1
-        ? remainingSellQuantity
-        : actualMatchQty * availableBuy.adjustedRemainingQuantity / totalAdjustedQuantity
-      guard matchQuantity > 0 else { return nil }
-      remainingSellQuantity -= matchQuantity
-
-      let buyDateMatchQty = consumesGroup
-        ? availableBuy.buyDateQuantityRemaining
-        : availableBuy.buyDateQuantityRemaining * actualMatchQty / totalAdjustedQuantity
-      let previouslyUsedQuantity = usedBuyQuantities[availableBuy.buy.id, default: 0]
-      let acquisitionCost = EventAllocationMath.cumulativeValue(
-        totalValue: availableBuy.buy.totalCost,
-        allocatedQuantity: previouslyUsedQuantity + buyDateMatchQty,
-        totalQuantity: availableBuy.buy.quantity) - EventAllocationMath.cumulativeValue(
-        totalValue: availableBuy.buy.totalCost,
-        allocatedQuantity: previouslyUsedQuantity,
-        totalQuantity: availableBuy.buy.quantity)
+    let matches = try day.slices(taking: buyUnits).map { slice in
+      let buyDateMatchQty = slice.quantity
+      let acquisitionCost = slice.cost
+      let matchQuantity = sellUnits.share(from: through, to: through + buyDateMatchQty)
+      through += buyDateMatchQty
       let nextOutboundDate = allOutbounds
         .filter { outbound in
-          outbound.asset == availableBuy.buy.asset && outbound.date > availableBuy.buy.date
+          outbound.asset == slice.buy.asset && outbound.date > slice.buy.date
         }
         .map(\.date)
         .min()
       let eventAllocation = try self.eventAdjustmentAllocation(
-        for: availableBuy.buy,
+        for: slice.buy,
         through: nextOutboundDate,
         sortedEvents: sortedEvents,
         matchedBuyQuantity: buyDateMatchQty,
@@ -382,7 +341,7 @@ enum BedAndBreakfastMatcher {
       let actualCost = acquisitionCost + eventAdjustment
 
       return BedAndBreakfastMatch(
-        buyTransaction: availableBuy.buy,
+        buyTransaction: slice.buy,
         quantity: matchQuantity,
         buyDateQuantity: buyDateMatchQty,
         eventAdjustment: eventAdjustment,
@@ -390,26 +349,5 @@ enum BedAndBreakfastMatcher {
     }
 
     return (matches, actualMatchQty, allocatedCapitalReturns)
-  }
-
-  /// Reserves a pro-rata portion of buys on a day for that day's same-day disposal before earlier disposals can use
-  /// the remainder under 30-day matching.
-  private static func reservedBuyDateQuantities(
-    for buys: [Transaction],
-    sameDaySellQuantity: Decimal) -> [UUID: Decimal]
-  {
-    guard sameDaySellQuantity > 0 else { return [:] }
-    let totalBuyQuantity = buys.reduce(Decimal(0)) { $0 + $1.quantity }
-    guard totalBuyQuantity > 0 else { return [:] }
-
-    let totalReserved = min(sameDaySellQuantity, totalBuyQuantity)
-    var reservedByBuyID: [UUID: Decimal] = [:]
-
-    for buy in buys {
-      let proRataReserved = totalReserved * buy.quantity / totalBuyQuantity
-      reservedByBuyID[buy.id] = proRataReserved
-    }
-
-    return reservedByBuyID
   }
 }

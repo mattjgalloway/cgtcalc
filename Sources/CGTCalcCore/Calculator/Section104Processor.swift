@@ -56,39 +56,40 @@ enum Section104Processor {
       .sorted(by: { $0.key < $1.key })
       .map({ $0.value.sorted(by: self.actionSortsBefore) })
     {
-      for action in actionsOnDate {
-        switch action {
-        case .buy(let buy):
-          if updatedHolding.pool.contains(where: { $0.transactionId == buy.id }) { continue }
-          let remainingQuantity = max(0, buy.quantity - usedBuyQuantities[buy.id, default: 0])
-          guard remainingQuantity > 0 else { continue }
-          let remainingCost = buy.totalCost * remainingQuantity / buy.quantity
-
-          let match = Section104Match(
-            transactionId: buy.id,
-            sourceOrder: buy.sourceOrder,
-            quantity: remainingQuantity,
-            cost: remainingCost,
-            date: buy.date,
-            poolQuantity: updatedHolding.quantity,
-            poolCost: updatedHolding.costBasis)
-          updatedHolding.quantity += remainingQuantity
-          updatedHolding.costBasis += remainingCost
-          updatedHolding.pricingBasis = nil
-          updatedHolding.pool.append(match)
-          updatedHolding.groupIIEntries.append(GroupIICostEntry(
-            transactionId: buy.id,
-            sourceOrder: buy.sourceOrder,
-            date: buy.date,
-            quantity: remainingQuantity,
-            cost: remainingCost))
-
-        case .event(let event):
-          updatedHolding = try self.applyAssetEvent(
-            event,
-            to: updatedHolding,
-            matchedCapitalReturn: allocatedCapitalReturns[event.id])
-        }
+      let buys = actionsOnDate.compactMap { action -> Transaction? in
+        guard case .buy(let buy) = action else { return nil }
+        return buy
+      }
+      let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
+      for slice in day.slices(taking: day.remaining) {
+        let buy = slice.buy
+        if updatedHolding.pool.contains(where: { $0.transactionId == buy.id }) { continue }
+        let remainingQuantity = slice.quantity
+        let remainingCost = slice.cost
+        let match = Section104Match(
+          transactionId: buy.id,
+          sourceOrder: buy.sourceOrder,
+          quantity: remainingQuantity,
+          cost: remainingCost,
+          date: buy.date,
+          poolQuantity: updatedHolding.quantity,
+          poolCost: updatedHolding.costBasis)
+        updatedHolding.quantity += remainingQuantity
+        updatedHolding.costBasis += remainingCost
+        updatedHolding.pricingBasis = nil
+        updatedHolding.pool.append(match)
+        updatedHolding.groupIIEntries.append(GroupIICostEntry(
+          transactionId: buy.id,
+          sourceOrder: buy.sourceOrder,
+          date: buy.date,
+          quantity: remainingQuantity,
+          cost: remainingCost))
+      }
+      for case .event(let event) in actionsOnDate {
+        updatedHolding = try self.applyAssetEvent(
+          event,
+          to: updatedHolding,
+          matchedCapitalReturn: allocatedCapitalReturns[event.id])
       }
 
       if actionsOnDate.contains(where: \.isDistributionEvent) {

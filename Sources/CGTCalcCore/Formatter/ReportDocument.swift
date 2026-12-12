@@ -137,6 +137,7 @@ struct DisposalReportEntry {
       let first = group[0].buyTransaction
       var buyDateQuantity: Decimal = 0
       var sellDateQuantity: Decimal = 0
+      var purchased: Decimal = 0
       var purchaseValue: Decimal = 0
       var purchaseExpenses: Decimal = 0
       var eventAdjustment: Decimal = 0
@@ -145,12 +146,13 @@ struct DisposalReportEntry {
         let buy = match.buyTransaction
         buyDateQuantity += match.buyDateQuantity
         sellDateQuantity += match.quantity
-        purchaseValue += match.buyDateQuantity * buy.price
+        purchased += buy.quantity
+        purchaseValue += buy.totalValue
         purchaseExpenses += buy.expenses * match.buyDateQuantity / buy.quantity
         eventAdjustment += match.eventAdjustment
         cost += match.cost
       }
-      let purchasePrice = group.count > 1 && buyDateQuantity > 0 ? purchaseValue / buyDateQuantity : first.price
+      let purchasePrice = group.count > 1 && purchased > 0 ? purchaseValue / purchased : first.price
       let multiplier = sellDateQuantity == 0 ? 1 : buyDateQuantity / sellDateQuantity
       let quantity = group.count > 1 ? Self.displayQuantity(buyDateQuantity) : buyDateQuantity
       return AcquisitionMatch(
