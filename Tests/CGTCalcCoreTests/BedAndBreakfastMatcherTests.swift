@@ -133,13 +133,10 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       TestSupport.capReturn("30/06/2020", "TEST", 200, 100)
     ]
 
-    let adjustment = try BedAndBreakfastMatcher.eventAdjustment(
-      for: buy,
-      through: nil,
-      sortedEvents: events,
-      matchedBuyQuantity: 100)
-
-    XCTAssertEqual(adjustment, -100, accuracy: 0.00001)
+    let sale = TestSupport.sell("01/06/2020", "TEST", 100, 12, 0)
+    let (matches, _) = try BedAndBreakfastMatcher.findMatches(
+      for: sale, from: [buy], usedBuyQuantities: [:], sortedEvents: events, allOutbounds: [sale])
+    XCTAssertEqual(matches.map(\.eventAdjustment), [-100])
   }
 
   func testEventAdjustmentScalesMatchedQuantityAcrossUnsplitBeforeCapitalReturn() throws {
@@ -149,13 +146,10 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       TestSupport.capReturn("30/06/2020", "TEST", 50, 100)
     ]
 
-    let adjustment = try BedAndBreakfastMatcher.eventAdjustment(
-      for: buy,
-      through: nil,
-      sortedEvents: events,
-      matchedBuyQuantity: 50)
-
-    XCTAssertEqual(adjustment, -50, accuracy: 0.00001)
+    let sale = TestSupport.sell("01/06/2020", "TEST", 50, 12, 0)
+    let (matches, _) = try BedAndBreakfastMatcher.findMatches(
+      for: sale, from: [buy], usedBuyQuantities: [:], sortedEvents: events, allOutbounds: [sale])
+    XCTAssertEqual(matches.map(\.eventAdjustment), [-50])
   }
 
   func testAllowsPartialReuseOfSingleRebuyAcrossMultipleEarlierSells() throws {
@@ -285,19 +279,15 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 
   func testEventAdjustmentExcludesEventsAfterEndDate() throws {
     let buy = TestSupport.buy("01/06/2019", "TEST", 100, 10, 0)
-    let endDate = TestSupport.date("15/06/2019")
-    let events = [
-      TestSupport.capReturn("10/06/2019", "TEST", 100, 20),
-      TestSupport.capReturn("20/06/2019", "TEST", 100, 10)
-    ]
-
-    let adjustment = try BedAndBreakfastMatcher.eventAdjustment(
-      for: buy,
-      through: endDate,
-      sortedEvents: events,
-      matchedBuyQuantity: 100)
-
-    XCTAssertEqual(adjustment, -20, accuracy: 0.00001)
+    let sale = TestSupport.sell("30/05/2019", "TEST", 100, 12, 0)
+    let later = TestSupport.sell("15/06/2019", "TEST", 10, 10, 0)
+    let event = TestSupport.capReturn("20/06/2019", "TEST", 100, 10)
+    var allocated: [UUID: CapitalReturnAllocation] = [:]
+    let (matches, _) = try BedAndBreakfastMatcher.findMatches(
+      for: sale, from: [buy], usedBuyQuantities: [:], sortedEvents: [event],
+      allOutbounds: [sale, later], allocatedCapitalReturns: &allocated)
+    XCTAssertEqual(matches.map(\.eventAdjustment), [0])
+    XCTAssertTrue(allocated.isEmpty)
   }
 
   func testSameDayBuyOrderingUsesTimestampBeforeSourceOrder() throws {

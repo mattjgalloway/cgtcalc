@@ -21,7 +21,7 @@ This is not legal advice. It is a project decision log.
   - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
   - `Sources/CGTCalcCore/Models/Calculation.swift`
 - Tests:
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testPre2008InputDateThrowsUnsupportedScopeError`
+  - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testPre2008InputDateThrowsUnsupportedScopeError`
   - `Tests/CGTCalcCoreTests/TestData/InvalidExamples/Inputs/UnsupportedPre2008Date.txt`
 
 ### Built-in disposal tax years are supported from 2013/2014 onwards
@@ -52,7 +52,7 @@ This is not legal advice. It is a project decision log.
   - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
   - `Sources/CGTCalcCore/Models/Calculation.swift`
 - Tests:
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testUnsupportedLaterAcquisitionFallbackThrowsSpecificError`
+  - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testUnsupportedLaterAcquisitionFallbackThrowsSpecificError`
   - `Tests/CGTCalcCoreTests/TestData/InvalidExamples/Inputs/UnsupportedLaterAcquisitionFallback.txt`
 
 ## Share Identification
@@ -128,7 +128,7 @@ Regression standard:
   - `Sources/CGTCalcCore/Calculator/SameDayDisposalMerger.swift`
 - Tests:
   - `Tests/CGTCalcCoreTests/SameDayDisposalMergerTests.swift`
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSameDaySellsAreMergedBeforeRounding`
+  - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSameDaySellsAreMergedBeforeRounding`
 
 ### Same-day mixed `SELL` and `SPOUSEOUT` share one identification pool
 
@@ -140,7 +140,7 @@ Regression standard:
 - Code:
   - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
 - Tests:
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSameDaySellAndSpouseOutUseCombinedIdentificationRegardlessOfSourceOrder`
+  - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSameDaySellAndSpouseOutUseCombinedIdentificationRegardlessOfSourceOrder`
   - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/SameDaySellAndSpouseOutSellFirst.txt`
   - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/SameDaySellAndSpouseOutSpouseFirst.txt`
 
@@ -154,8 +154,8 @@ Regression standard:
 - Code:
   - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
 - Tests:
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSpouseOutUsesSameDayAcquisitionPriorityBeforeSection104Pool`
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSpouseOutUsesThirtyDayAcquisitionPriorityBeforeSection104Pool`
+  - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSpouseOutUsesSameDayAcquisitionPriorityBeforeSection104Pool`
+  - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSpouseOutUsesThirtyDayAcquisitionPriorityBeforeSection104Pool`
 
 ### `SPOUSEIN` uses a lossless manual carry-over basis
 
@@ -176,7 +176,7 @@ Regression standard:
 - Why: same-day priority on the future day should win before earlier 30-day matching consumes the buy.
 - Status: intended tax behavior within the current matching model.
 - Tests:
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSpouseOutRespectsFutureBuyReservedForLaterSameDaySell`
+  - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSpouseOutRespectsFutureBuyReservedForLaterSameDaySell`
 
 ## Fund Event Semantics
 
@@ -205,7 +205,7 @@ Regression standard:
 - Code:
   - `Sources/CGTCalcCore/Calculator/Section104Processor.swift`
 - Tests:
-  - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testCapitalReturnUsesHighCostGroupIITrancheInsteadOfPoolAverage`
+  - `Tests/CGTCalcCoreTests/GroupIIEntitlementTests.swift` `testCapitalReturnUsesHighCostGroupIITrancheInsteadOfPoolAverage`
   - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/GroupIICapitalReturnUsesAttributableCost.txt`
   - `Tests/CGTCalcCoreTests/TestData/InvalidExamples/Inputs/GroupIICapitalReturnExceedsAttributableCost.txt`
 

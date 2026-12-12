@@ -55,27 +55,6 @@ enum BedAndBreakfastMatcher {
     return adjustedQuantity
   }
 
-  /// Calculates the equalisation adjustment to a matched rebuy's acquisition cost.
-  /// - Parameters:
-  ///   - buy: The rebuy transaction.
-  ///   - endDate: Optional last date to include when scanning later events.
-  ///   - sortedEvents: Asset events for the same asset in chronological order.
-  ///   - matchedBuyQuantity: Quantity matched on the rebuy's own date basis.
-  /// - Returns: The net cost-basis adjustment to add to the matched rebuy cost.
-  static func eventAdjustment(
-    for buy: Transaction,
-    through endDate: Date?,
-    sortedEvents: [AssetEvent],
-    matchedBuyQuantity: Decimal) throws -> Decimal
-  {
-    try self.eventAdjustmentAllocation(
-      for: buy,
-      through: endDate,
-      sortedEvents: sortedEvents,
-      matchedBuyQuantity: matchedBuyQuantity,
-      acquisitionCost: buy.totalCost * matchedBuyQuantity / buy.quantity).adjustment
-  }
-
   private static func eventAdjustmentAllocation(
     for buy: Transaction,
     through endDate: Date?,
