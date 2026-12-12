@@ -62,7 +62,9 @@ struct CGTCalcCommand: ParsableCommand {
     do {
       if self.filename == "-" {
         // Read from stdin
-        let content = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        guard let content = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) else {
+          throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
         inputData = try InputParser.parse(content: content)
       } else {
         let fileURL = URL(fileURLWithPath: filename)

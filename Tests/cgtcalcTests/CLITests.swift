@@ -152,6 +152,17 @@ final class CLITests: XCTestCase {
   }
 
   private func runCLI(arguments: [String], stdin: String? = nil) throws -> CLIResult {
+    try self.runCLIBytes(arguments: arguments, input: stdin.map { Data($0.utf8) })
+  }
+
+  func testMalformedStdinDoesNotProduceAnEmptyTaxReport() throws {
+    let output = try self.runCLIBytes(arguments: ["-"], input: Data([0xa3]))
+    XCTAssertNotEqual(output.status, 0)
+    XCTAssertTrue(output.stderr.contains("Error parsing input"))
+    XCTAssertTrue(output.stdout.isEmpty)
+  }
+
+  private func runCLIBytes(arguments: [String], input: Data?) throws -> CLIResult {
     let process = Process()
     process.executableURL = try self.cliBinaryURL()
     process.arguments = arguments
@@ -161,13 +172,11 @@ final class CLITests: XCTestCase {
     process.standardOutput = stdoutPipe
     process.standardError = stderrPipe
 
-    if let stdin {
+    if let input {
       let stdinPipe = Pipe()
       process.standardInput = stdinPipe
       try process.run()
-      if let data = stdin.data(using: .utf8) {
-        stdinPipe.fileHandleForWriting.write(data)
-      }
+      stdinPipe.fileHandleForWriting.write(input)
       stdinPipe.fileHandleForWriting.closeFile()
     } else {
       try process.run()
