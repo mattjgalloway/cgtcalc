@@ -277,6 +277,38 @@ import XCTest
       XCTAssertTrue(snapshot.contains("DIVIDEND on 10 for £6"))
     }
 
+    func testWideHoldingAmountsRemainCompleteInsideTheTable() throws {
+      let price = "123456789012345678901234567890123456"
+      let units = "1.2345678901234567890123456789"
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2020 A 1 \(price) 0
+      BUY 01/01/2020 B \(units) 1 0
+      """)
+      let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(CGTEngine.calculate(inputData: input)))
+      let start = try XCTUnwrap(snapshot.range(of: "Holdings\n")).upperBound
+      let end = try XCTUnwrap(snapshot.range(of: "Transactions\n")).lowerBound
+      let table = snapshot[start ..< end].split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertTrue(table.contains("A 1 £" + price))
+      XCTAssertTrue(table.contains("B " + units + " £1"))
+    }
+
+    func testTableWrapsWidePricesAcrossPagesWithoutDroppingDigits() throws {
+      // A long asset leaves no spare column width. Prices must wrap within their row.
+      let asset = String(repeating: "W", count: 32)
+      let price = "123456789012345678901234567890123456"
+      let input = (1 ... 40).map { "BUY 01/01/2020 \(asset)\($0) 1 \(price) 0" }.joined(separator: "\n")
+      let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input))
+      let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+      let start = try XCTUnwrap(snapshot.range(of: "Holdings\n")).upperBound
+      let end = try XCTUnwrap(snapshot.range(of: "Transactions\n")).lowerBound
+      let table = snapshot[start ..< end].filter { !$0.isWhitespace }
+      // PDFKit may read the page by columns, so check the individual headings.
+      for heading in ["Asset", "Quantity", "Averagecostbasis"] {
+        XCTAssertGreaterThanOrEqual(table.components(separatedBy: heading).count - 1, 2)
+      }
+      XCTAssertEqual(table.components(separatedBy: "£" + price).count - 1, 40)
+    }
+
     func testPDFSnapshotWithLargeHoldingsRepeatsTableHeaderAndTruncatesText() throws {
       let veryLongAsset = String(repeating: "LONG-ASSET-NAME-", count: 15)
       var holdings: [String: Section104Holding] = [:]

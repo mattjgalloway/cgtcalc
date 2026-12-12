@@ -83,14 +83,7 @@
 
     func drawTruncatedText(_ text: String, in rect: CGRect, font: CTFont, color: CGColor) {
       var out = text
-      while out.count > 1 {
-        let attrs: [NSAttributedString.Key: Any] = [
-          NSAttributedString.Key(kCTFontAttributeName as String): font
-        ]
-        let ns = NSAttributedString(string: out, attributes: attrs)
-        let line = CTLineCreateWithAttributedString(ns)
-        let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-        if lineWidth <= rect.width { break }
+      while out.count > 1, PDFTextPlan.width(out, font: font) > rect.width {
         out.removeLast()
       }
       if out.count < text.count, out.count > 1 {
@@ -101,11 +94,7 @@
     }
 
     func drawRightAlignedText(_ text: String, maxX: CGFloat, y: CGFloat, font: CTFont, color: CGColor) {
-      let attrs: [NSAttributedString.Key: Any] = [
-        NSAttributedString.Key(kCTFontAttributeName as String): font
-      ]
-      let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
-      let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+      let width = PDFTextPlan.width(text, font: font)
       let x = max(self.margin, maxX - width)
       self.drawText(text, x: x, y: y, font: font, color: color)
     }

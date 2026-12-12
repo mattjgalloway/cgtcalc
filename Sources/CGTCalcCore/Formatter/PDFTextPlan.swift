@@ -9,6 +9,14 @@
       y + height <= pageHeight - margin
     }
 
+    /// Measure using the same typeface and size as the rendered line.
+    static func width(_ text: String, font: CTFont) -> CGFloat {
+      let string = NSAttributedString(
+        string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+      let line = CTLineCreateWithAttributedString(string)
+      return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+    }
+
     /// Break long tokens at a cluster boundary. The typesetter returns UTF-16 offsets.
     static func lines(_ text: String, width: CGFloat, font: CTFont) -> [String] {
       let string = NSAttributedString(

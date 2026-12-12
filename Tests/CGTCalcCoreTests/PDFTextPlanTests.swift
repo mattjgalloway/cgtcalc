@@ -22,6 +22,21 @@
       }
     }
 
+    func testNumericCellsWrapWhenTheLabelColumnHasNoSpaceToGive() {
+      let font = CTFontCreateWithName("Helvetica" as CFString, 10, nil)
+      let amount = "£123456789012345678901234567890123456"
+      let plan = PDFTablePlan(header: ["Tax year", "Gain"], rows: [["2023/2024", amount], ["2024/2025", "£2"]],
+                              widths: [70, 66], font: font, headerFont: font)
+      let lines = plan.rows[0].cells[1]
+      XCTAssertEqual(lines.joined(), amount)
+      XCTAssertGreaterThan(lines.count, 1)
+      for line in lines {
+        XCTAssertLessThanOrEqual(PDFTextPlan.width(line, font: font), 66 - 2 * PDFTablePlan.insetX)
+      }
+      XCTAssertEqual(plan.rows[0].height, CGFloat(lines.count) * PDFTablePlan.lineHeight + 2 * PDFTablePlan.insetY)
+      XCTAssertEqual(plan.rows[1].height, 20)
+    }
+
     func testLastLineCanTouchTheMarginButCannotCrossIt() {
       XCTAssertTrue(PDFTextPlan.fits(at: 78, height: 12, pageHeight: 100, margin: 10))
       XCTAssertFalse(PDFTextPlan.fits(at: 79, height: 12, pageHeight: 100, margin: 10))

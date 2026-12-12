@@ -27,6 +27,7 @@
     private let contentWidth: CGFloat = 523
     private let rowHeight: CGFloat = 20
     private let sectionSpacing: CGFloat = 18
+    private let sectionHeaderHeight: CGFloat = 24
 
     private let colorPrimary = CGColor(red: 0.08, green: 0.23, blue: 0.43, alpha: 1)
     private let colorHeaderFill = CGColor(red: 0.93, green: 0.96, blue: 1.0, alpha: 1)
@@ -98,11 +99,10 @@
     }
 
     private func drawSummary(_ rows: [[String]], layout: inout PDFLayout) {
-      self.drawSectionHeader("Summary", layout: &layout)
       let header = ReportDocument.summaryHeader
       let widths: [CGFloat] = [0.14, 0.13, 0.14, 0.17, 0.13, 0.13, 0.16]
       let values = rows.isEmpty ? [Array(repeating: "-", count: header.count)] : rows
-      self.drawTable(header: header, rows: values, widthRatios: widths, layout: &layout)
+      self.drawTable(title: "Summary", header: header, rows: values, widthRatios: widths, layout: &layout)
     }
 
     private func drawTaxYearDetails(_ sections: [TaxYearReportSection], layout: inout PDFLayout) {
@@ -311,8 +311,8 @@
     }
 
     private func drawHoldings(_ holdings: [ReportDocument.HoldingRow], layout: inout PDFLayout) {
-      self.drawSectionHeader("Holdings", layout: &layout)
       if holdings.isEmpty {
+        self.drawSectionHeader("Holdings", layout: &layout)
         layout.drawText("None.", x: self.margin, y: layout.y, font: self.bodyFont, color: self.colorMuted)
         layout.y += self.sectionSpacing
         return
@@ -321,7 +321,7 @@
       let header = ["Asset", "Quantity", "Average cost basis"]
       let widths: [CGFloat] = [0.46, 0.24, 0.30]
       let rows = holdings.map { [$0.asset, $0.quantity, $0.averageCost] }
-      self.drawTable(header: header, rows: rows, widthRatios: widths, layout: &layout)
+      self.drawTable(title: "Holdings", header: header, rows: rows, widthRatios: widths, layout: &layout)
     }
 
     private func drawListing(_ lines: [String], title: String, layout: inout PDFLayout) {
@@ -339,39 +339,53 @@
       layout.context.setFillColor(self.colorHeaderFill)
       layout.context.fill(CGRect(x: self.margin, y: layout.y, width: self.contentWidth, height: 20))
       layout.drawText(title, x: self.margin + 8, y: layout.y + 5, font: self.sectionFont, color: self.colorPrimary)
-      layout.y += 24
+      layout.y += self.sectionHeaderHeight
     }
 
     private func drawTable(
+      title: String,
       header: [String],
       rows: [[String]],
       widthRatios: [CGFloat],
       layout: inout PDFLayout)
     {
-      precondition(header.count == widthRatios.count)
-      let widths = widthRatios.map { self.contentWidth * $0 }
-      let minimumSpace = self.rowHeight * CGFloat(rows.count + 1) + 6
-      layout.ensureSpace(minimumSpace)
-      self.drawTableHeader(header: header, widths: widths, layout: &layout)
+      let plan = PDFTablePlan(header: header, rows: rows, widths: widthRatios.map { self.contentWidth * $0 },
+                              font: self.bodyFont, headerFont: self.bodyBoldFont)
+      // A multi-page table only needs room for its headings and first row to get started.
+      let tableHeight = plan.rows.reduce(self.rowHeight + 6) { $0 + $1.height }
+      let fitsOnPage = tableHeight + self.sectionHeaderHeight <= layout.pageHeight - 2 * layout.margin
+      if !fitsOnPage {
+        layout.ensureSpace(self.sectionHeaderHeight + self.rowHeight + (plan.rows.first?.height ?? 0) + 2)
+      }
+      self.drawSectionHeader(title, layout: &layout)
+      if fitsOnPage { layout.ensureSpace(tableHeight) }
+      self.drawTableHeader(header: header, widths: plan.widths, layout: &layout)
 
-      for (rowIndex, row) in rows.enumerated() {
-        let pageBreak = layout.ensureSpace(self.rowHeight + 2)
-        if pageBreak {
-          self.drawTableHeader(header: header, widths: widths, layout: &layout)
+      for (rowIndex, row) in plan.rows.enumerated() {
+        if layout.ensureSpace(row.height + 2) {
+          self.drawTableHeader(header: header, widths: plan.widths, layout: &layout)
         }
         var x = self.margin
         if rowIndex.isMultiple(of: 2) {
           layout.context.setFillColor(self.colorAltRowFill)
-          layout.context.fill(CGRect(x: self.margin, y: layout.y, width: self.contentWidth, height: self.rowHeight))
+          layout.context.fill(CGRect(x: self.margin, y: layout.y, width: self.contentWidth, height: row.height))
         }
-        for (columnIndex, value) in row.enumerated() {
-          let rect = CGRect(x: x, y: layout.y, width: widths[columnIndex], height: self.rowHeight)
+        for (columnIndex, lines) in row.cells.enumerated() {
+          let rect = CGRect(x: x, y: layout.y, width: plan.widths[columnIndex], height: row.height)
           layout.context.setStrokeColor(self.colorBorder)
           layout.context.stroke(rect)
-          layout.drawTruncatedText(value, in: rect.insetBy(dx: 6, dy: 4), font: self.bodyFont, color: self.colorText)
-          x += widths[columnIndex]
+          let cell = rect.insetBy(dx: PDFTablePlan.insetX, dy: PDFTablePlan.insetY)
+          if columnIndex == 0, let label = lines.first {
+            layout.drawTruncatedText(label, in: cell, font: self.bodyFont, color: self.colorText)
+          } else {
+            for (index, line) in lines.enumerated() {
+              layout.drawText(line, x: cell.minX, y: cell.minY + CGFloat(index) * PDFTablePlan.lineHeight,
+                              font: self.bodyFont, color: self.colorText)
+            }
+          }
+          x += rect.width
         }
-        layout.y += self.rowHeight
+        layout.y += row.height
       }
 
       layout.y += self.sectionSpacing - 4
@@ -385,7 +399,11 @@
         layout.context.fill(rect)
         layout.context.setStrokeColor(self.colorBorder)
         layout.context.stroke(rect)
-        layout.drawTruncatedText(column, in: rect.insetBy(dx: 6, dy: 4), font: self.bodyBoldFont, color: self.colorText)
+        layout.drawTruncatedText(
+          column,
+          in: rect.insetBy(dx: PDFTablePlan.insetX, dy: PDFTablePlan.insetY),
+          font: self.bodyBoldFont,
+          color: self.colorText)
         x += widths[index]
       }
       layout.y += self.rowHeight
