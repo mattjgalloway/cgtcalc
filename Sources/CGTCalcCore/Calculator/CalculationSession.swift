@@ -10,7 +10,7 @@ struct CalculationSession {
   struct AssetLedger {
     var holding = Section104Holding()
     var usedBuyQuantities: [UUID: Decimal] = [:]
-    var allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:]
+    var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
     var nextAction = 0
   }
 

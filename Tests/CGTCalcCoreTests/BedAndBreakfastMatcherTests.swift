@@ -8,7 +8,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let buy = TestSupport.buy("10/06/2020", "TEST", 50, 12, 0)
     let event = TestSupport.capReturn("15/06/2020", "TEST", 100, 100)
     let laterSell = TestSupport.sell("20/06/2020", "TEST", 50, 25, 0)
-    var allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:]
+    var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
 
     _ = try BedAndBreakfastMatcher.findMatches(
       for: sell,

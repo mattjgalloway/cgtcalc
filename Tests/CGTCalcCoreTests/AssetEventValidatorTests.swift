@@ -306,4 +306,20 @@ final class AssetEventValidatorTests: XCTestCase {
     let result = try CGTEngine.calculate(inputData: input)
     XCTAssertEqual(result.taxYearSummaries.last?.disposals.first?.rawGain, 360)
   }
+
+  func testReturnSettlementChecksResidualAndDividendFundedAmountSeparately() throws {
+    let event = TestSupport.capReturn("01/05/2021", "A", 10, 100)
+    let start = CapitalReturnAllocation()
+    XCTAssertEqual(try start.poolReduction(for: event, groupIICost: 100, poolCost: 200), 100)
+    let partial = try start.allocate(event, eventUnits: 4, attributableCost: 50, remainingMatchedCost: 30)
+    XCTAssertEqual(partial.attributedValue, 40)
+    XCTAssertEqual(partial.matchedCostReduction, 30)
+    XCTAssertEqual(try partial.poolReduction(for: event, groupIICost: 110, poolCost: 70), 70)
+    XCTAssertThrowsError(try partial.poolReduction(for: event, groupIICost: 109, poolCost: 1000))
+    XCTAssertThrowsError(try partial.poolReduction(for: event, groupIICost: 110, poolCost: 69))
+    let last = try partial.allocate(event, eventUnits: 6, attributableCost: 60, remainingMatchedCost: 60)
+    let completed = CapitalReturnAllocation.adding(partial, last)
+    XCTAssertEqual(completed.matchedCostReduction, 90)
+    XCTAssertEqual(try completed.poolReduction(for: event, groupIICost: 110, poolCost: 10), 10)
+  }
 }

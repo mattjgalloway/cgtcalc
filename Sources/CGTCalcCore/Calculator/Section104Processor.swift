@@ -48,8 +48,8 @@ enum Section104Processor {
     _ actions: [Action],
     into holding: Section104Holding,
     usedBuyQuantities: [UUID: Decimal],
-    allocatedCapitalReturns: [UUID: BedAndBreakfastMatcher.CapitalReturnAllocation] = [:],
-    groupIICost: [UUID: Decimal] = [:]) throws -> Section104Holding
+    allocatedCapitalReturns: [UUID: CapitalReturnAllocation],
+    groupIICost: [UUID: Decimal]) throws -> Section104Holding
   {
     var updatedHolding = holding
 
@@ -204,27 +204,20 @@ enum Section104Processor {
   static func applyAssetEvent(
     _ event: AssetEvent,
     to holding: Section104Holding,
-    matchedCapitalReturn: BedAndBreakfastMatcher.CapitalReturnAllocation? = nil,
+    matchedCapitalReturn: CapitalReturnAllocation? = nil,
     groupIICost: Decimal? = nil) throws -> Section104Holding
   {
     switch event.kind {
     case .split, .unsplit, .restruct:
       return self.applyRestructureEvents([event], to: holding)
-    case .capitalReturn(_, let value):
+    case .capitalReturn:
       var adjustedHolding = holding
-      let matchedReturn = matchedCapitalReturn ?? BedAndBreakfastMatcher.CapitalReturnAllocation()
-      let residualValue = max(0, value - matchedReturn.attributedValue)
-      let availableCost = max(0, (groupIICost ?? holding.costBasis) - matchedReturn.attributableCost)
-      try CapitalReturnValidator.validate(
-        asset: event.asset,
-        date: event.date,
-        value: residualValue,
-        availableCost: availableCost)
-      // Any matched equalisation covered by a dividend reduces the uplift already credited to this pool.
-      let matchedDividendReduction = matchedReturn.attributedValue - matchedReturn.matchedCostReduction
-      let poolReduction = residualValue + matchedDividendReduction
-      try CapitalReturnValidator.validate(
-        asset: event.asset, date: event.date, value: poolReduction, availableCost: holding.costBasis)
+      guard let groupIICost else { throw CapitalReturnAllocation.SettlementError.missingEntitlement }
+      let matchedReturn = matchedCapitalReturn ?? CapitalReturnAllocation()
+      let poolReduction = try matchedReturn.poolReduction(
+        for: event,
+        groupIICost: groupIICost,
+        poolCost: holding.costBasis)
       // Only the documented monetary tolerance can reach this floor.
       if poolReduction > 0 { adjustedHolding.pricingBasis = nil }
       adjustedHolding.costBasis = max(0, holding.costBasis - poolReduction)

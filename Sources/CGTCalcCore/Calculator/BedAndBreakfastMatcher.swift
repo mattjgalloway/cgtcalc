@@ -3,21 +3,6 @@ import Foundation
 // MARK: - Bed and Breakfast Matcher
 
 enum BedAndBreakfastMatcher {
-  struct CapitalReturnAllocation {
-    var quantity: Decimal = 0
-    var attributedValue: Decimal = 0
-    var attributableCost: Decimal = 0
-    var matchedCostReduction: Decimal = 0
-
-    static func adding(_ lhs: Self, _ rhs: Self) -> Self {
-      Self(
-        quantity: lhs.quantity + rhs.quantity,
-        attributedValue: lhs.attributedValue + rhs.attributedValue,
-        attributableCost: lhs.attributableCost + rhs.attributableCost,
-        matchedCostReduction: lhs.matchedCostReduction + rhs.matchedCostReduction)
-    }
-  }
-
   /// Match purchase days in order. Only later purchases reserve their own outflows.
   static func findMatches(
     for sell: Transaction,
@@ -126,29 +111,13 @@ enum BedAndBreakfastMatcher {
         at: event.date,
         sortedEvents: sortedEvents)
       switch event.kind {
-      case .capitalReturn(let amount, let value):
+      case .capitalReturn:
         let previous = previouslyAllocated[event.id, default: CapitalReturnAllocation()]
-        let remainingEventValue = max(0, value - previous.attributedValue)
-        let proportionalValue = EventAllocationMath.proportionalValue(
-          eventValue: value,
-          destinationQuantity: matchedQuantityOnEventDateBasis,
-          eligibleQuantity: amount)
-        let cumulativeQuantity = previous.quantity + matchedQuantityOnEventDateBasis
-        let allocatedValue = cumulativeQuantity >= amount ? remainingEventValue : min(
-          proportionalValue,
-          remainingEventValue)
-        try CapitalReturnValidator.validate(
-          asset: event.asset,
-          date: event.date,
-          value: allocatedValue,
-          availableCost: attributableCost)
-        let matchedCostReduction = min(allocatedValue, remainingMatchedCost)
-        remainingMatchedCost -= matchedCostReduction
-        allocatedCapitalReturns[event.id] = CapitalReturnAllocation(
-          quantity: matchedQuantityOnEventDateBasis,
-          attributedValue: allocatedValue,
-          attributableCost: attributableCost,
-          matchedCostReduction: matchedCostReduction)
+        let share = try previous.allocate(event, eventUnits: matchedQuantityOnEventDateBasis,
+                                          attributableCost: attributableCost,
+                                          remainingMatchedCost: remainingMatchedCost)
+        remainingMatchedCost -= share.matchedCostReduction
+        allocatedCapitalReturns[event.id] = share
       case .dividend(let amount, let value):
         // This uplift belongs to the pool. It still supports equalisation cost-floor validation for these units.
         attributableCost += EventAllocationMath.cumulativeValue(
