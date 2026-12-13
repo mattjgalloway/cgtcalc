@@ -15,7 +15,8 @@ enum QuantityMaths {
 
   static func isReconciledMatch(requested: Decimal, matched: Decimal) -> Bool {
     guard requested > 0, matched > 0 else { return false }
-    let limit = min(1, min(requested, matched)) * self.arithmeticDustTolerance
-    return abs(requested - matched) <= limit
+    if requested == matched { return true }
+    let limit = min(1, min(requested, matched)).scaled(by: self.arithmeticDustTolerance)
+    return limit.isFinite && abs(requested - matched) <= limit
   }
 }

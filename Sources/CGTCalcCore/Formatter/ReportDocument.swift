@@ -92,7 +92,7 @@ struct DisposalReportEntry {
     var scale = places
     while scale < -value.exponent {
       let rounded = value.rounded(to: scale)
-      if abs(value - rounded) * units < self.displayTolerance { return rounded }
+      if abs(value - rounded).scaled(by: units) < self.displayTolerance { return rounded }
       scale += 1
     }
     return value
@@ -205,7 +205,7 @@ struct DisposalReportEntry {
         sellDateQuantity += match.quantity
         purchased += buy.quantity
         purchaseValue += buy.reportPricing.value
-        purchaseExpenses += buy.reportPricing.expenses * match.buyDateQuantity / buy.quantity
+        purchaseExpenses += buy.reportPricing.expenses.prorated(match.buyDateQuantity, outOf: buy.quantity)
         eventAdjustment += match.eventAdjustment
         cost += match.cost
       }

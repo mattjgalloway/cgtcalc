@@ -80,7 +80,8 @@ enum AssetEventValidator {
   }
 
   private static func amountsMatch(_ lhs: Decimal, _ rhs: Decimal) -> Bool {
-    let tolerance = max(self.absoluteAmountTolerance, abs(lhs) * self.relativeAmountTolerance)
+    let relative = abs(lhs).scaled(by: self.relativeAmountTolerance)
+    let tolerance = relative.isFinite ? max(self.absoluteAmountTolerance, relative) : self.absoluteAmountTolerance
     return abs(lhs - rhs) <= tolerance
   }
 }

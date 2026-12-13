@@ -22,14 +22,29 @@ extension Decimal {
     return result
   }
 
-  /// Some Foundation versions wrap the exponent on underflow and return a large finite number.
-  /// A positive scale must preserve the direction of the change.
+  /// Foundation can trap on Linux or wrap on macOS when storing a product's
+  /// exponent in an Int8. Only split out the scale when underflow is possible.
   func scaled(by factor: Decimal) -> Decimal {
-    let product = self * factor
-    guard self > 0, factor > 0 else { return product }
-    guard product.isFinite, product > 0,
-          factor >= 1 || product <= self, factor <= 1 || product >= self else { return .nan }
-    return product
+    let exponent = self.exponent + factor.exponent
+    guard exponent < Int(Int8.min) else { return self * factor }
+    guard self.isFinite, factor.isFinite else { return .nan }
+    guard !self.isZero, !factor.isZero else { return 0 }
+
+    // Trailing zeros in the product can rescue an otherwise out-of-range exponent.
+    let magnitude = self.significand * factor.significand
+    let adjusted = exponent + magnitude.exponent
+    guard adjusted >= Int(Int8.min) else { return .nan }
+    return Decimal(sign: self.sign == factor.sign ? .plus : .minus,
+                   exponent: adjusted, significand: magnitude.significand)
+  }
+
+  /// Preserve multiply-first pricing unless the intermediate product is too small to store.
+  func prorated(_ units: Decimal, outOf total: Decimal) -> Decimal {
+    let product = self.scaled(by: units)
+    if product.isNaN, self.exponent + units.exponent < Int(Int8.min) {
+      return self.scaled(by: units / total)
+    }
+    return product / total
   }
 
   var string: String {

@@ -8,7 +8,7 @@ enum EventAllocationMath {
                                 eligibleQuantity: Decimal) -> Decimal
   {
     guard eventValue > 0, destinationQuantity > 0, eligibleQuantity > 0 else { return 0 }
-    return (eventValue * destinationQuantity / eligibleQuantity).rounded(to: self.monetaryScale)
+    return eventValue.prorated(destinationQuantity, outOf: eligibleQuantity).rounded(to: self.monetaryScale)
   }
 
   static func cumulativeValue(totalValue: Decimal, allocatedQuantity: Decimal, totalQuantity: Decimal) -> Decimal {

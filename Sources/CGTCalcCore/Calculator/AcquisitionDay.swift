@@ -49,7 +49,7 @@ struct AcquisitionDay {
     guard let largest = slices.indices.max(by: { slices[$0].buy.quantity < slices[$1].buy.quantity }) else {
       throw AllocationError.unrepresentableSlice
     }
-    var quantities = self.buys.map { units * $0.quantity / self.pricing.quantity }
+    var quantities = self.buys.map { units.prorated($0.quantity, outOf: self.pricing.quantity) }
     quantities[largest] += units - quantities.reduce(0,+)
     guard quantities.allSatisfy({ $0.isFinite && $0 > 0 }),
           QuantityMaths.isReconciledMatch(requested: units, matched: quantities.reduce(0,+))

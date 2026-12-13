@@ -11,7 +11,7 @@ struct CostAllocation {
   func through(_ units: Decimal) -> Decimal {
     guard units > 0, self.quantity > 0 else { return 0 }
     guard units < self.quantity else { return self.cost }
-    let part = self.cost * units / self.quantity
+    let part = self.cost.prorated(units, outOf: self.quantity)
     let scale = max(24, -self.cost.exponent)
     return part.exponent < -scale ? part.rounded(to: scale) : part
   }
@@ -23,7 +23,8 @@ struct CostAllocation {
     let balance = remainingQuantity - units
     guard balance > 0 else { return remainingCost }
     let balanceCost = self.through(balance)
-    if balanceCost * self.quantity == self.cost * balance {
+    let crossProduct = balanceCost.scaled(by: self.quantity)
+    if crossProduct.isFinite, crossProduct == self.cost.scaled(by: balance) {
       return remainingCost - balanceCost
     }
     return self.through(units)
