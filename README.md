@@ -29,7 +29,7 @@ Important assumption:
 
 The calculator supports the post-6 April 2008 identification rules, and currently has annual exempt amount data for disposals in tax years `2013/2014` onwards.
 
-It also supports handling of equalisation payments (capital return) for funds where those amounts should be subtracted from allowable cost, and accumulation distributions (dividend rows) where those amounts should increase allowable cost.
+For [fund distributions](#accounting-for-dividends), equalisation paid back to you reduces allowable cost. Taxable income retained in accumulation units increases allowable cost.
 
 For interpretation choices and implementation policies that affect tax outcomes, see [TAX_DECISIONS.md](TAX_DECISIONS.md).
 
@@ -124,8 +124,8 @@ The full list of kinds of data are as follows:
 | `SELL`      | Transaction  | Sell transaction | `<DATE> <ASSET> <AMOUNT> <PRICE> <EXPENSES>` |
 | `SPOUSEIN`  | Transaction  | No-gain/no-loss transfer in from spouse/civil partner | `<DATE> <ASSET> <AMOUNT> TOTALCOST <EXACT_TOTAL_COST>` |
 | `SPOUSEOUT` | Transaction  | No-gain/no-loss transfer out to spouse/civil partner (costed using normal share-identification ordering) | `<DATE> <ASSET> <AMOUNT>` |
-| `CAPRETURN` | Asset event  | Capital return / equalisation event which reduces allowable cost | `<DATE> <ASSET> <AMOUNT> <VALUE>` |
-| `DIVIDEND`  | Asset event  | Accumulation distribution which increases allowable cost | `<DATE> <ASSET> <AMOUNT> <VALUE>` |
+| `CAPRETURN` | Asset event  | Deduct equalisation paid back to you from allowable cost | `<DATE> <ASSET> <AMOUNT> <VALUE>` |
+| `DIVIDEND`  | Asset event  | Add retained taxable income (excluding equalisation) to allowable cost | `<DATE> <ASSET> <AMOUNT> <VALUE>` |
 | `SPLIT`     | Asset event  | Stock split     | `<DATE> <ASSET> <MULTIPLIER>` |
 | `UNSPLIT`   | Asset event  | Stock un-split  | `<DATE> <ASSET> <MULTIPLIER>` |
 | `RESTRUCT`  | Asset event  | Exact-ratio share restructure using old:new units | `<DATE> <ASSET> <OLD>:<NEW>` |
@@ -209,15 +209,28 @@ NONE
 
 **NOTE: The information in this section is my own interpretation. See disclaimer at the top of this README.**
 
-Dividends in funds need special care when accounting for CGT. In both income and accumulation funds, there is an equalisation part of the first dividend payment after shares in the fund are acquired. This part is classed as a return of capital on the initial investment. This therefore means the cost basis of the acquisition needs to be lowered. The remainder of that first dividend (and all of subsequent dividends) are treated as normal income. That normal income doesn't need to be accounted for in income fund classes, but does in accumulation funds because that income is re-invested and so does not need to attract CGT as it will have attracted income tax already.
+The first distribution after you buy fund units may include equalisation. Check the share class and the voucher to see whether the fund paid that capital back to you or retained it.
 
-`cgtcalc` can handle both the equalisation portion of dividends (for income and accumulation fund share classes) and the accumulation-distribution portion of dividends (for accumulation fund share classes).
+- **Income units (Inc)** — enter the equalisation paid back to you as `CAPRETURN`. Leave ordinary cash income out of this CGT calculation. If the payment consists entirely of income, there is no adjustment to enter.
+- **Accumulation units (Acc)** — enter the taxable income retained by the fund as `DIVIDEND`. If the voucher shows a total that includes retained equalisation, subtract the equalisation once to get the income figure. If it already shows taxable income separately, use that figure directly. **Omit `CAPRETURN` for retained equalisation.**
 
-The equalisation portion is a `CAPRETURN` asset event. The income portion is a `DIVIDEND` asset event.
+For example, suppose you buy 100 units of each class for £1,000 each. Both vouchers show £30 taxable income and £10 equalisation. The accumulation class retains all £40 and the income class pays out £40.
 
-Important semantics:
+```text
+BUY 01/01/2024 FUND-ACC 100 10 0
+BUY 01/01/2024 FUND-INC 100 10 0
+DIVIDEND 01/04/2024 FUND-ACC 100 30
+CAPRETURN 01/04/2024 FUND-INC 100 10
+```
 
-- `DIVIDEND` means an accumulation distribution. It does not mean an ordinary cash dividend.
+The allowable cost becomes **£1,030 for FUND-ACC** and **£990 for FUND-INC**. Each `CAPRETURN` row instructs the calculator to deduct capital. Adding one for the £10 retained by FUND-ACC would leave its cost £10 too low.
+
+See HMRC's guidance on [equalisation paid back to investors](https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg57705) and [accumulation units](https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg57707). [Fundsmith's prospectus, section 34.4](https://www.fundsmith.co.uk/media/xynh0gzl/fundsmith-equity-fund-prospectus-2024.pdf#page=67) explains how the two share classes handle equalisation.
+
+### Distribution dates and quantities
+
+`AMOUNT` is the number of eligible units. `VALUE` is the total in pounds for those units.
+
 - `CAPRETURN` and `DIVIDEND` should be dated using the effective / entitlement date for the holding, not merely the later cash reporting date.
 - `DIVIDEND` adds allowable cost to the Section 104 pool on its effective date. Same-day and 30-day matches use the acquisition cost, including any applicable `CAPRETURN` adjustment.
 - `CAPRETURN` supports fund equalisation cost reductions, not general company capital distributions. A return exceeding the remaining allowable cost attributable to its units is rejected rather than treated as a part disposal.
