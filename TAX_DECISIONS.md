@@ -188,7 +188,7 @@ Regression standard:
 - User-facing wording:
   - `README.md`
 
-**Open voucher question.** Keep the current input convention until we have established what each amount on an accumulation voucher represents. A £30 `DIVIDEND` and a £10 `CAPRETURN` currently increase pooled cost by £20 when all units remain pooled. Confirm whether the income figure already excludes retained equalisation before changing this treatment.
+**Accumulation vouchers.** Enter the retained taxable income as `DIVIDEND`, excluding equalisation. Omit `CAPRETURN` for equalisation retained in the fund. Each explicit `CAPRETURN` instructs the calculator to deduct capital. See the [worked example for both share classes](README.md#accounting-for-dividends).
 
 ### `CAPRETURN` means capital return / equalisation
 
@@ -323,7 +323,9 @@ Tests:
 
 Disposal proceeds, allowable costs and signed gains are rounded down individually and then summed. Losses are reported as positive magnitudes after signed rounding. For example, a signed loss of −£5.79 rounds down to −£6 and contributes £6 to total losses. The summary and return section use the same annual proceeds and allowable costs. The March 2026 reporting handover describes this default.
 
-**Follow-up on per-disposal carry.** Keep the existing rule for now. A +£100.40 gain and a −£100.40 loss give £100 of reported gains and £101 of losses. The current default therefore carries £1 despite an exact offset. Revisit whether to use exact unused losses for carry while keeping the individual disposal figures. Compare historical carry chains before changing the rule. `TaxYearSummarizerTests.testRoundingOfExactlyOffsettingFractionalAmounts` checks both modes.
+**Loss carry follows the selected rounding mode.** Per-disposal mode uses the sum of the rounded disposal results to calculate new losses. This keeps the carry consistent with the individual figures in the report. Aggregate mode uses the exact annual net loss and rounds a positive balance up once.
+
+For example, a £100.40 gain and a £100.40 loss cancel exactly. Both modes report £100 of gains and £101 of losses. Per-disposal mode adds £1 to the carry. Aggregate mode adds £0. This difference is intentional and covered by `TaxYearSummarizerTests.testRoundingOfExactlyOffsettingFractionalAmounts`.
 
 ### Aggregate rounding is opt-in
 
