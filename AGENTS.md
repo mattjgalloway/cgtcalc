@@ -13,6 +13,8 @@ Read the relevant checked-in guide for your task. Local project rules take prece
 - **Common** · [architecture review](docs/shared/common/architecture-review.md) · [commits](docs/shared/common/commits.md) · [data integrity](docs/shared/common/data-integrity.md) · [development](docs/shared/common/development.md) · [testing](docs/shared/common/testing.md)
 - **Swift** · [development](docs/shared/swift/development.md)
 
+Keep [implementation and release plans](docs/shared/common/development.md#implementation-and-release-plans) in `docs/plans/` by default.
+
 Read the commit guide and commit verified changes locally by default. Use Conventional Commits with a `Testing:` paragraph.
 Amend the original unpushed commit for rework where permitted. If a required check is blocked, ask and wait for approval.
 

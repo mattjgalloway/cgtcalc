@@ -5,11 +5,11 @@
   ],
   "project": "cgtcalc-swift",
   "sha256": {
-    "AGENTS.md": "e9f932107f77962302ed5b9c49be5a6a38218fa02fc51242a78aac64134c3556",
+    "AGENTS.md": "3cf82d177faf2d23185b4895bb9f3f7aa3cab61d494f15c65ab9f049c47af3b8",
     "docs/shared/common/architecture-review.md": "0866b86c7622a522e6850da7a0897658c294abd40e93f9a357568cee6fd7c165",
     "docs/shared/common/commits.md": "357f0616b664ae988d06873558c2753ec1da69961c070c1ce88305b10a9edc2d",
     "docs/shared/common/data-integrity.md": "463c183ab067ba533303ce26d047cb0f1abf0fec29eb0d6a8f034b5ce829dad9",
-    "docs/shared/common/development.md": "1e980e64df0dec8aa62a72d26994dfdd350fd798b6045520ceea66e4267d46f8",
+    "docs/shared/common/development.md": "99e4c897955346a3f6870eec170f6f3eb4f0f4d506eaa662fefa18415b26711d",
     "docs/shared/common/testing.md": "87cf21168cdade4a3ec925dfab83deb702ee694ecaaeed41bbe4bcf57101400e",
     "docs/shared/swift/development.md": "7fb15727bd0167650041f204f265edb6e26f3defdc209a4222b5da0c2e443dda"
   },

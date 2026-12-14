@@ -2,6 +2,12 @@
 
 Read the local instructions and inspect the working tree and index before editing. Identify the behaviour to preserve, what will change and how to observe it. For a review, start with [architecture review](architecture-review.md). For changes to stored data, trace the [write and recovery paths](data-integrity.md) before choosing a design.
 
+## Implementation and release plans
+
+Keep written implementation and release plans in `docs/plans/` at the project root. Use descriptive lowercase, hyphen-separated Markdown filenames such as `offline-retry.md` or `desktop-release.md`. Follow established project conventions where they differ.
+
+Link each active plan from the relevant README, roadmap or workflow guide using a relative link. As work progresses, update the plan with decisions and their rationale, completed work, verification results, remaining checks and open tasks. When the work finishes, record the outcome and update links that describe the plan as active.
+
 ## Working with subagents
 
 Use subagents where independent work saves time or gives a useful second opinion. Good examples include tracing separate consumers, checking a regression against the old behaviour and reviewing an isolated diff. Keep a short, tightly coupled task with one agent.
