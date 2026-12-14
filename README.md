@@ -271,17 +271,15 @@ Important: income-tax reporting of ERI (for example SA106 timing) is separate an
 
 ## Tests
 
-`cgtcalc` includes a layered test suite. There are focused unit tests for smaller calculator components, engine smoke tests, and end-to-end example tests which assert that the rendered output matches expectations.
+See the [project commands](TEAM.md#engineering-rules) and [testing strategy](ARCHITECTURE.md#testing-strategy) for the library, public API and executable suites.
 
 ### Input/output tests
 
-The tests that take sample input and assert on the required output are the most interesting ones because you can see what the output of the tool is for a given input. These are full end-to-end tests.
-
-The test that controls these tests can be found here: [Tests/CGTCalcCoreTests/ExamplesTests.swift](Tests/CGTCalcCoreTests/ExamplesTests.swift)
+[ExamplesTests](Tests/CGTCalcCoreTests/ExamplesTests.swift) checks the rendered output against the examples. Follow the [reference data rules](docs/shared/common/testing.md#protect-reference-data) when updating expectations.
 
 First the test looks for all the [input data files](Tests/CGTCalcCoreTests/TestData/Examples/Inputs). Then it iterates over each of them and calls the parser, engine and text formatter directly. It finds the corresponding file in the [output files](Tests/CGTCalcCoreTests/TestData/Examples/Outputs) and checks that the output is identical. Differences fail the test. Invalid examples run through the executable and verify its exit status, stdout and stderr.
 
-It is also possible to have private tests which according to `.gitignore` will not be added to the repo. These live in [Tests/CGTCalcCoreTests/TestData/PrivateExamples/](Tests/CGTCalcCoreTests/TestData/PrivateExamples/). They can be used to have additional tests just on your local checkout. You might want to use this to put your inputs/outputs used for Self Assessment. Then each year when you update the software, you can check that nothing has changed.
+For private comparisons, create `Tests/CGTCalcCoreTests/TestData/PrivateExamples/` locally. Git ignores this directory. Keep personal inputs and reports there and out of public examples.
 
 Verification is read-only. Run `CGTCALC_RECORD=Examples/Simple.txt swift test --filter ExamplesTests.testAllExamples` to refresh one reviewed public example. For a PDF text snapshot use `CGTCALC_RECORD=PDFSnapshots/single_page.txt swift test --filter PDFReportWriterTests`. Private reports are never automatically replaced.
 

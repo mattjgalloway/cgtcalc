@@ -73,10 +73,12 @@ The precision and carry decisions, including worked examples and follow-ups, are
 
 ## Testing Strategy
 
+Apply the [independent expectation checks](docs/shared/common/testing.md#choose-an-independent-expectation) at the layer where the calculation or rendering decision is made.
+
 - Test pricing, entitlement, matching, pool accounting and annual reporting directly. `GeneratedMatchingTests` compares two sales against independent integer-pence arithmetic in both modes and input orders.
 - Exercise public contracts through `CGTCalcCorePublicAPITests`. Run invalid examples and output-file checks against the real CLI via `cgtcalcTests`.
-- Read fixtures from the source tree. SwiftPM excludes `TestData` from products. Verification never records missing reports. Private comparisons omit financial values from failure messages.
-- Test text and PDF presentation separately from numerical comparisons. The [README](README.md) covers explicit public snapshot recording and opt-in numerical references for private runs.
+- Read fixtures from the source tree. SwiftPM excludes `TestData` from products. Keep financial values out of private comparison failures.
+- Test text and PDF presentation separately from numerical comparisons. The [fixture workflow](README.md#inputoutput-tests) covers explicit public snapshot recording and opt-in numerical references for private runs.
 
 ## Current Assumptions and Boundaries
 

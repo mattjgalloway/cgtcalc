@@ -10,34 +10,17 @@ The codebase emphasizes explicit rule implementation, predictable behavior, and 
 
 ## Working Model
 
-### Architect
+Use the [development workflow](docs/shared/common/development.md) to divide independent work and the [commit guide](docs/shared/common/commits.md) for handoff.
 
-Owns:
-- keeping architecture small, explicit, and coherent
-- maintaining boundaries between parser, calculator, and formatter
-- ensuring docs track actual behavior
-
-### Coder
-
-Owns:
-- implementing and refactoring tax rules in focused units
-- preserving deterministic behavior and clear failure modes
-- keeping fixtures and tests aligned with semantic intent
-
-### Tester / Tax Reviewer
-
-Owns:
-- validating behavior against realistic scenarios
-- identifying edge-case arithmetic and chronology issues
-- driving fixes into focused tests and fixtures
+- **Architect** — trace the parser, calculator and formatter boundaries using the [review guide](docs/shared/common/architecture-review.md). Keep the [architecture notes](ARCHITECTURE.md) aligned with the implementation.
+- **Coder** — implement each rule in a focused unit, preserve deterministic results and clear failure modes, and update the examples that demonstrate the rule.
+- **Tester / tax reviewer** — verify arithmetic and chronology against the [recorded decisions](TAX_DECISIONS.md). Turn edge cases into [regression fixtures](README.md#inputoutput-tests).
 
 ## Engineering Rules
 
 - Use `Decimal` for monetary and quantity calculations.
-- Favor focused units and direct tests over broad integration-only coverage.
-- Keep CLI I/O thin and keep business logic in `CGTCalcCore`.
-- Keep production functions documented with short `///` comments.
-- Run `swiftformat .` and `swift test` as part of normal change flow.
+- Keep CLI I/O thin and business logic in `CGTCalcCore`. Document production functions with short `///` comments.
+- Follow the [Swift workflow](docs/shared/swift/development.md) and run `swiftformat .` and `swift test` from the repository root as part of normal development. See the [CI matrix](.github/workflows/swift.yml) for macOS and Linux locale and time-zone coverage.
 
 ## Supported Behavior (Current)
 
