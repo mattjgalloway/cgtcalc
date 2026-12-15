@@ -1,6 +1,6 @@
 # Development and verification
 
-Read the local instructions and inspect the working tree and index before editing. Identify the behaviour to preserve, what will change and how to observe it. For a review, start with [architecture review](architecture-review.md). For changes to stored data, trace the [write and recovery paths](data-integrity.md) before choosing a design.
+Read the local instructions and inspect the working tree and index before editing. Identify the behaviour to preserve, what will change and how to observe it. Seek [architecture review before implementation](independent-review.md#before-implementation) for substantial design decisions. For changes to stored data, trace the [write and recovery paths](data-integrity.md) before choosing a design.
 
 ## Implementation and release plans
 
@@ -10,7 +10,7 @@ Link each active plan from the relevant README, roadmap or workflow guide using 
 
 ## Working with subagents
 
-Use subagents where independent work saves time or gives a useful second opinion. Good examples include tracing separate consumers, checking a regression against the old behaviour and reviewing an isolated diff. Keep a short, tightly coupled task with one agent.
+Keep tightly coupled implementation work with one agent. Delegate independent tasks such as tracing separate consumers or checking a regression against the old behaviour. For non-trivial code changes, request an [independent review before committing](independent-review.md#before-committing) by default.
 
 - Prefer a lower-cost model for a bounded search, mechanical edit or check with clear acceptance criteria. Use a more capable model when the task depends on ambiguous requirements, cross-component trade-offs or subtle failure modes.
 - Give each agent the relevant constraints, permitted files, expected evidence and a clear stopping point. Assign disjoint edit scopes. Keep staging, commits and external actions with the lead unless explicitly delegated.
