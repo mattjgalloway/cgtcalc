@@ -96,11 +96,19 @@ OPTIONS:
   -h, --help              Show help information.
 ```
 
+### Calculation precision
+
+Both rounding modes use the same trades, matching rules and pooled costs. A change of units should preserve the total cost. For example, after buying ten units for £100,000 and consolidating three old units into one, selling two new units for £60,000 with no fees should break even. For asset `F` on 2 January 2024, enter `RESTRUCT 02/01/2024 F 3:1` to preserve the ratio. A decimal multiplier such as `0.33333333` describes a different quantity.
+
+The calculator keeps amounts and quantities as decimals. For divisions that repeat, it also tracks fractions where possible. Three independent costs of £302/3 can then add to exactly £302 in aggregate mode, even though the individual workings end in repeating digits. A real expense still counts, even when it is too small to show at the usual display precision.
+
+The arithmetic has finite range. If a fraction grows too large to track, or the result still repeats, the calculator uses the decimal allocation. A last digit can matter at a whole-pound boundary. The [precision guarantees and limits](TAX_DECISIONS.md#precision-guarantees-and-limits) explain the safeguards and remaining limits. For spouse transfers, copy the full `SPOUSEIN` row containing `TOTALCOST` from the text report.
+
 ### Rounding for tax returns
 
-`per-disposal` keeps the existing whole-pound calculation for each disposal and remains the default. Use `swift run cgtcalc data.txt --rounding aggregate` to sum exact amounts for each tax year before rounding. With the library, call `CGTEngine.calculate(inputData: data, roundingMode: .aggregate)` and pass that result to either formatter.
+`per-disposal` keeps the existing whole-pound calculation for each disposal and remains the default. Use `swift run cgtcalc data.txt --rounding aggregate` to combine amounts for each tax year before whole-pound rounding. With the library, call `CGTEngine.calculate(inputData: data, roundingMode: .aggregate)` and pass that result to either formatter.
 
-Aggregate mode rounds gross proceeds and gains down and rounds allowable costs and loss magnitudes up. Allowable costs include eligible dealing fees once. Text and PDF show those costs in the summary, along with exact workings and rounded return figures. The four boxes are rounded independently and can differ by £1 when both sides reconcile exactly for a single asset category. A mixed report covers all supplied disposals. Use figures for the relevant category on the SA108 for that tax year.
+Aggregate mode rounds gross proceeds and gains down and rounds allowable costs and loss magnitudes up. Allowable costs include eligible dealing fees once. Text and PDF show those costs in the summary, along with unrounded workings and rounded return figures. The four boxes are rounded independently and can differ by £1 when both sides reconcile exactly for a single asset category. A mixed report covers all supplied disposals. Use figures for the relevant category on the SA108 for that tax year.
 
 The annual calculation uses current-year losses first, then the annual exemption, then eligible brought-forward losses. The new loss available to carry is the exact unused current-year loss rounded up once under this project's aggregate policy. The resulting whole-pound closing balance feeds the next year within the run. When switching rounding modes, reconcile the opening balance with the prior balance already reported or agreed with HMRC. The report derives its opening balance from the history supplied to the calculator. See the [rounding and reporting decisions](TAX_DECISIONS.md#rounding-and-reporting).
 
@@ -161,7 +169,7 @@ swift run cgtcalc data.txt
 
 The default report shows how each disposal was calculated. Quantities normally use up to eight decimal places. Prices, expenses, adjustments and the gain before whole-pound rounding normally use up to five. Extra digits keep small amounts visible and limit rounding differences on large trades. Long calculations with three or more matched costs put each cost on a separate line.
 
-The calculator uses the original amounts throughout. If the displayed calculation would differ from the underlying gain by half a penny or more, change the whole-pound result or misstate a break-even sale, the report shows exact gross proceeds less allowable costs instead. Aggregate mode always shows those exact totals. The transaction and asset event listings retain the original precision.
+The calculator works from the original inputs. If the displayed calculation would differ from the underlying gain by half a penny or more, change the whole-pound result or misstate a break-even sale, the report shows the recorded gross proceeds less allowable costs instead. Aggregate mode always shows those totals. The transaction and asset event listings retain the original precision.
 
 Holdings normally show up to eight decimal places for quantities and five for costs. Use the closing total allowable cost to check the holding. The report rounds it independently of the average unit cost. Multiplying the displayed average by the quantity can give a different total, especially on large holdings. A positive cost that would round to zero appears as `<£0.00001`.
 

@@ -269,6 +269,23 @@ Regression standard:
 
 ## Rounding And Reporting
 
+### Precision guarantees and limits
+
+These are the accounting invariants we aim to maintain for supported inputs. They apply to both reporting modes unless a row names one mode. The numeric limits below qualify what the engine can guarantee.
+
+| Where | Expected result | Regression example |
+| --- | --- | --- |
+| Pool and transfers | Price a draw once. Changing the order of equivalent source rows may change attribution only. Fully disposing of a pool consumes its entire remaining basis. | [PoolPrecisionTests](Tests/CGTCalcCoreTests/PoolPrecisionTests.swift) checks a sale, transfer and recipient sale after a 17:1 consolidation. |
+| Unit changes | A pure restructure preserves cost. Recover an exact balance after inverse conversions where the ratios fit. | Ten units at £10,000 each become 10/3 units after a 3:1 consolidation. Two new units cost £60,000. |
+| Matched purchases and distributions | Allocate acquisition costs and each grouped return once. Keep genuine residual units eligible. A fully eligible matched slice with an exactly recoverable net cost should retain it. | [DistributionAllocationTests](Tests/CGTCalcCoreTests/DistributionAllocationTests.swift) checks £31 of gross cost less £1 of equalisation across three units. Each costs £10. |
+| Break-even and genuine expenses | Recover a mathematical zero when the retained proportions cancel. Never round a raw gain to zero solely because it is small. | [AggregateAllocationTests](Tests/CGTCalcCoreTests/AggregateAllocationTests.swift) distinguishes an exact offset from a £10⁻²⁴ fee. |
+| Annual figures | Per-disposal mode rounds each effective disposal first. Aggregate mode reconciles each annual total independently, including the net amount used for loss carry. | Three independent costs of £302/3 total £302 in aggregate mode. The individual decimal workings can differ from that sum in their last digits. |
+| Reports and transfers | Shorter displayed workings cannot change a calculation. The recipient receives the full recorded decimal cost through `TOTALCOST`. | [TextReportFormatterTests](Tests/CGTCalcCoreTests/TextReportFormatterTests.swift) checks rounded equations and the amounts behind them. |
+
+**Numeric limits.** Input parsing rejects decimal tokens that would lose precision. The ledger and public amounts use Foundation `Decimal`. The engine can retain an additional checked fraction for selected proportions. Recovery depends on the original proportion still being available, the reduced values and intermediate operations fitting the checked range, and the result converting losslessly to `Decimal`. If any of these conditions fails, the calculation uses its decimal allocation or sum. A repeating share can therefore remain approximate. An arithmetic result outside the supported decimal range can still fail calculation.
+
+In reports and APIs, “exact” refers to the retained value before whole-pound reporting. The engine offers no universal error bound across arbitrarily many operations. A final digit can affect a whole-pound result at a boundary. A transferred decimal cannot restore an unresolved fraction from another calculation. [AllocationRatioTests](Tests/CGTCalcCoreTests/AllocationRatioTests.swift) covers checked limits and a recurring share that becomes exactly representable after a deposit.
+
 ### Precision and rounding architecture
 
 - Decision: economic values are preserved through calculation and taxpayer-to-taxpayer handoff; rounding is applied only at a named boundary for a named purpose.
@@ -284,7 +301,7 @@ The stages are deliberately separate:
    - Intermediate values are not rounded unless division has created non-economic representation residue covered by an explicit normalization policy.
 3. **Apportionment precision**
    - Fund event values use the ten-place allocation policy with the exact net cost exception above. Determine exhaustion in distribution-date units, retaining the ratios of converted matches so recurring thirds can exhaust the event. The last destination receives any remaining event value. A real unmatched fraction keeps its share in the pool (DistributionAllocationTests).
-   - `CostAllocation` uses cumulative amounts for acquisition days, pool sources and mixed outbounds. It rounds repeating shares to 24 decimal places, retaining a finer scale when present in the input total. This leaves room in `Decimal` for sums across many rows.
+   - `CostAllocation` uses cumulative amounts for acquisition days, pool sources and mixed outbounds. The cumulative endpoint for a partial share uses up to 24 decimal places, retaining a finer scale when present in the input total. This leaves room in `Decimal` for sums across many rows.
    - A Section 104 draw has one quantity and cost before attribution to sources. These totals determine the pool debit and the amount shared by sales and transfers. Source order can change the breakdown only. Repeating source quantities reconcile under the existing arithmetic tolerance and never define the remaining balance. This accounting invariant is covered by `PoolPrecisionTests.testConsolidatedPoolDrawIsIndependentOfSourceOrder`.
    - Partial pool sales keep the original pricing ratio until a purchase or cost adjustment changes it. Restructures rescale the units. An exactly representable balance settles prior division residue. Full consumption always receives the remaining pool cost.
    - A partial pool draw can leave an unresolved fraction of the original cost. Retain its reduced ratio through deposits and cost adjustments. Use it when a subsequent partial draw is exactly representable, including transfers. If a checked ratio exceeds its range, keep the cumulative Decimal calculation. This avoids rounding the same fraction twice (PoolPrecisionTests).
@@ -304,7 +321,8 @@ The stages are deliberately separate:
    - Tolerance accepts harmless source or arithmetic dust; it must not silently move a meaningful value across a tax boundary.
    - `max(0, ...)` is not a substitute for validation when a negative value would indicate an unsupported or inconsistent tax state.
    - Asset-event quantity validation uses `max(0.0001, expected units * 0.00001)`; the CAPRETURN zero-cost boundary uses a £0.0001 monetary tolerance.
-   - Matching requires two positive quantities. The arithmetic tolerance is `10⁻²⁸ × min(1, requested, available)`. A separate allowance applies only to whole-unit exits after a fractional legacy multiplier. The physical and pooled balances apply the same closure test independently. A physical exit clears prior entitlement before same-day purchases. When matching keeps an old pool open across that exit, apply only the signed unit discrepancy to the old pool. This preserves the units associated with earlier matches. A new purchase retains genuine fractions. A positive dividend requires a pool to receive the credit (AssetEventValidatorTests). The allowance is limited to `min(10⁻¹², requested × 10⁻¹⁵)` units and resets on closure. Use `RESTRUCT` for a known exact ratio.
+   - Matching requires two positive quantities. The arithmetic tolerance is `10⁻²⁸ × min(1, requested, available)`. The separate allowance for whole-unit exits after a fractional legacy multiplier is limited to `min(10⁻¹², requested × 10⁻¹⁵)` units and resets on closure. Use `RESTRUCT` for a known exact ratio.
+   - The physical and pooled balances apply the same closure test independently. A physical exit clears prior entitlement before same-day purchases. When matching keeps an old pool open across that exit, apply only the signed unit discrepancy to the old pool. This preserves the units associated with earlier matches. A new purchase retains genuine fractions. A positive dividend requires a pool to receive the credit (AssetEventValidatorTests).
 
 Implementation guidance:
 

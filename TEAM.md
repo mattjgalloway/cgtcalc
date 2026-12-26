@@ -22,6 +22,12 @@ Use the [development workflow](docs/shared/common/development.md) to divide inde
 - Keep CLI I/O thin and business logic in `CGTCalcCore`. Document production functions with short `///` comments.
 - Follow the [Swift workflow](docs/shared/swift/development.md) and run `swiftformat .` and `swift test` from the repository root as part of normal development. See the [CI matrix](.github/workflows/swift.yml) for macOS and Linux locale and time-zone coverage.
 
+### Reviewing calculation precision
+
+Use the [precision guarantees and limits](TAX_DECISIONS.md#precision-guarantees-and-limits) when changing matching, allocation or reporting. Identify the original total and trace where each division remainder goes. Keep the ledger balance separate from the rows that explain it.
+
+Derive expected results from the original inputs, using integer arithmetic or fractions where helpful. Check the raw disposal, remaining units and basis, annual figures and carry in both modes. Include the exact boundary and genuine values on either side. For a transfer, feed the emitted `TOTALCOST` into the recipient calculation. For a change to checked arithmetic, exercise its range limit and fallback. See the [test coverage by calculation stage](ARCHITECTURE.md#testing-strategy).
+
 ## Supported Behavior (Current)
 
 - same-day matching and same-day disposal merging

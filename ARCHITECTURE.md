@@ -73,15 +73,24 @@ Each `AssetSchedule` indexes purchase days, same-day reservations, the next outb
 
 ### Quantities and costs
 
-A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. AllocationRatio preserves unresolved shares as checked, reduced fractions alongside the Decimal ledger. It supplies an amount only after an exact conversion back to Decimal. The live `Section104Pool` keeps each source’s ID, order, date and remaining units. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
+A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. The live `Section104Pool` keeps each source’s ID, order, date and remaining units. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
 
-The precision and carry decisions, including worked examples and follow-ups, are in [TAX_DECISIONS.md](TAX_DECISIONS.md).
+### Precision across calculation stages
+
+The [precision guarantees and limits](TAX_DECISIONS.md#precision-guarantees-and-limits) define the intended results. Keep three decisions separate.
+
+1. **Price the transaction.** `CostAllocation` uses cumulative decimal endpoints and gives the final destination the balance. `Section104Processor.Draw` owns the quantity and cost debited from the pool. Source rows explain that debit. A full draw receives the remaining cost even when earlier divisions repeat.
+2. **Retain unresolved fractions.** [AllocationRatio](Sources/CGTCalcCore/Calculator/AllocationRatio.swift) stores a reduced numerator and positive denominator using checked `Int128` operations. It cancels common factors before multiplying. `UnitBalance` retains converted units, while the pool and matcher carry cost proportions. A recovered decimal must convert back to the same fraction. If a checked operation fails, the existing decimal path remains available. The ledger, public values and transfer handoff stay decimal.
+3. **Round at the selected boundary.** Both modes benefit from recovering exact unit counts and costs. Only aggregate mode combines independent disposal proportions for annual figures in `TaxReturnMath`. It can recover an exact net loss even when the separate gain and loss totals repeat. A manually supplied disposal without a proportion contributes its recorded amounts.
+
+The [allocation and tolerance rules](TAX_DECISIONS.md#precision-and-rounding-architecture) define the scale for each operation. Unit reconciliation, broker quantity validation and the capital return cost floor have separate purposes. None supplies a general threshold for discarding small gains or losses.
 
 ## Testing Strategy
 
 Apply the [independent expectation checks](docs/shared/common/testing.md#choose-an-independent-expectation) at the layer where the calculation or rendering decision is made.
 
 - Test pricing, entitlement, matching, pool accounting and annual reporting directly. `GeneratedMatchingTests` compares two sales against independent integer-pence arithmetic in both modes and input orders.
+- Use `AllocationRatioTests` for cancellation and checked limits, and `PoolPrecisionTests` for source order, basis changes and transfers. Use `DistributionAllocationTests`, `GroupIIEntitlementTests` and `AssetEventValidatorTests` for distribution reconciliation, cost floors and physical exits. Use `AggregateAllocationTests` and `TaxYearSummarizerTests` to check annual totals and carry against the selected policy.
 - Exercise public contracts through `CGTCalcCorePublicAPITests`. Run invalid examples and output-file checks against the real CLI via `cgtcalcTests`.
 - Read fixtures from the source tree. SwiftPM excludes `TestData` from products. Keep financial values out of private comparison failures.
 - Test text and PDF presentation separately from numerical comparisons. The [fixture workflow](README.md#inputoutput-tests) covers explicit public snapshot recording and opt-in numerical references for private runs.
