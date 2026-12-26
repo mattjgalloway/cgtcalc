@@ -24,10 +24,10 @@ This is not legal advice. It is a project decision log.
   - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testPre2008InputDateThrowsUnsupportedScopeError`
   - `Tests/CGTCalcCoreTests/TestData/InvalidExamples/Inputs/UnsupportedPre2008Date.txt`
 
-### Built-in disposal tax years are supported from 2013/2014 onwards
+### Built-in disposal tax years run from 2013/2014 through 2026/2027
 
-- Decision: the built-in HMRC provider contains annual exempt amount data for disposal tax years `2013/2014` onwards. Direct library callers may inject a `TaxRateProvider` for other years; missing provider data remains an explicit error.
-- Why: tax-year lookup data has only been populated from that point.
+- Decision: the built-in HMRC provider covers disposals from 6 April 2013 through 5 April 2027 inclusive. Direct library callers may inject a `TaxRateProvider` for other years. Missing provider data remains an explicit error.
+- Why: the lookup table contains an annual exempt amount for each of those years. The calculator does not extrapolate beyond the table.
 - Status: explicit scope boundary.
 - User-facing wording:
   - `README.md`

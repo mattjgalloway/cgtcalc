@@ -95,6 +95,16 @@ final class TaxYearTests: XCTestCase {
     XCTAssertEqual(taxYear.endDate, expected)
   }
 
+  func testBuiltInCoverageMatchesDocumentedDisposalYears() throws {
+    let provider = BuiltInTaxRateProvider()
+    for year in 2013 ... 2026 {
+      XCTAssertNotNil(provider.rates(for: TaxYear(startYear: year)))
+    }
+    for day in ["05/04/2013", "06/04/2027"] {
+      XCTAssertNil(try provider.rates(for: TaxYear.from(date: self.date(day))))
+    }
+  }
+
   func testTaxRatesInclude2026_2027() throws {
     let rates = try TaxRateLookup.rates(for: TaxYear(startYear: 2026))
     XCTAssertEqual(rates.exemption, 3000)

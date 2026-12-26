@@ -31,7 +31,7 @@ All six public `CGTEngine.calculate` entry points converge on the structured cal
 - `CalculationSession` prepares immutable per-asset schedules and outbound groups. Every call to `run()` creates fresh ledgers and outputs, so retrying after a failure cannot reuse a partial match.
 - `SameDayDisposalMerger` combines taxable sales, preserving proceeds and expenses. The resulting sale and any spouse transfers out share identification for the day.
 - `AcquisitionDay` prices combined purchases. `BedAndBreakfastMatcher` and `Section104Processor` use the same cumulative cost allocation. `UnitRatio` converts units for physical holdings, repurchases and pool replay.
-- `TaxReturnMath` derives exact and reported figures. `TaxYearSummarizer` validates the provider's annual exemption and calculates relief and closing losses. The provider supplies exemptions only. The default rounding mode remains per disposal.
+- `TaxReturnMath` derives exact and reported figures. `TaxYearSummarizer` validates the provider's annual exemption and calculates relief and closing losses. The provider supplies exemptions only. `BuiltInTaxRateProvider` covers disposal years `2013/2014` through `2026/2027` inclusive. The default rounding mode remains per disposal.
 - Use `CalculationResult(validating:roundingMode:transactions:assetEvents:holdings:spouseTransfersOut:)` for independently supplied summaries. It checks the disposal equations and annual amounts and derives the carry. It does not replay the supplied transactions. The legacy manual initializer accepts unchecked totals.
 
 ### Reporting and CLI

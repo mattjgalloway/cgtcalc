@@ -27,7 +27,7 @@ Important assumption:
 
 - 30-day matching currently assumes the disposer is UK resident at the time of the later acquisition.
 
-The calculator supports the post-6 April 2008 identification rules, and currently has annual exempt amount data for disposals in tax years `2013/2014` onwards.
+The calculator accepts acquisitions and asset events from 6 April 2008. The built-in annual exempt amounts cover disposals from **6 April 2013 to 5 April 2027 inclusive** (tax years `2013/2014` through `2026/2027`). For other disposal years within the supported input period, the CLI reports missing rates. Swift callers can supply a `TaxRateProvider` for those years.
 
 For [fund distributions](#accounting-for-dividends), equalisation paid back to you reduces allowable cost. Taxable income retained in accumulation units increases allowable cost.
 
@@ -38,7 +38,7 @@ For interpretation choices and implementation policies that affect tax outcomes,
 Currently there is no support for:
 
 1. Transactions before 6th April 2008.
-2. Disposal tax years before 2013/2014 (annual exempt amounts are not configured for earlier years).
+2. Disposals outside `2013/2014` through `2026/2027` when using the built-in rates.
 3. The additional HMRC identification fallback where, if same-day + 30-day + Section 104 still do not fully identify a disposal, the remainder is matched with later acquisitions beyond the 30-day window.
 4. Anything not represented by the supported input row types documented below.
 
