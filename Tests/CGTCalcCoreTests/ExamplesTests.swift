@@ -30,6 +30,9 @@ final class ExamplesTests: XCTestCase {
       do {
         let rows = try InputParser.parse(fileURL: inputs.appendingPathComponent(name))
         let result = try CGTEngine.calculate(inputData: rows)
+        _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: result.roundingMode,
+                                  transactions: result.transactions, assetEvents: result.assetEvents,
+                                  holdings: result.holdings, spouseTransfersOut: result.spouseTransfersOut)
         let actual = TextReportFormatter().format(result)
         if isPrivate {
           try snapshot.add(result, example: index + 1)

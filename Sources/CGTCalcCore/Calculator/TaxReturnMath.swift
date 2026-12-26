@@ -64,7 +64,7 @@ struct TaxReturnMath {
           gain: disposal.gain(for: .perDisposal))
       }
 
-      if let cutoff {
+      if let cutoff, disposal.sellTransaction.date.timeIntervalSinceReferenceDate.isFinite {
         let gain = max(0, disposal.gain(for: roundingMode))
         if CalculationTimeline.day(for: disposal.sellTransaction.date) <= cutoff {
           oldRateGains += gain

@@ -337,42 +337,22 @@ public struct CalculationResult {
   public enum AssemblyError: Error, Equatable {
     case inconsistentYear(Int)
     case inconsistentDisposal(UUID)
+    case inconsistentHolding(String)
+    case inconsistentTransfer(UUID)
   }
 
   /// Check independently supplied summaries and derive the final carry. Supply years chronologically.
-  /// The regular engine already produces these values together and need not validate them a second time.
+  /// A supplied breakdown must cover the sale and account for all costs including sale expenses.
+  /// Without matches, the caller supplies the cost basis and only the sale equation can be verified.
   public init(validating years: [TaxYearSummary], roundingMode: RoundingMode,
               transactions: [Transaction], assetEvents: [AssetEvent], holdings: [String: Section104Holding] = [:],
               spouseTransfersOut: [SpouseTransferOut] = []) throws
   {
-    var checked: [TaxYearSummary] = []
-    var carry: Decimal = 0
-    for year in years {
-      let failure = AssemblyError.inconsistentYear(year.taxYear.startYear)
-      guard year.roundingMode == roundingMode, year.exemption.isFinite, year.exemption >= 0,
-            checked.last.map({ $0.taxYear < year.taxYear }) ?? true else { throw failure }
-      for d in year.disposals {
-        let sale = d.sellTransaction
-        let cost = d.bedAndBreakfastMatches.reduce(Decimal.zero) { $0 + $1.cost }
-          + d.section104Matches.reduce(Decimal.zero) { $0 + $1.cost }
-        let reconciles = d.rawGain == d.rawProceeds - d.rawAllowableCosts
-          || (d.rawGain == d.rawProceeds - cost - sale.expenses && d.rawAllowableCosts == cost + sale.expenses)
-        guard sale.type == .sell, d.taxYear == year.taxYear, TaxYear.from(date: sale.date) == year.taxYear,
-              d.gain == d.gain(for: .perDisposal), d.rawProceeds == sale.proceeds, reconciles
-        else {
-          throw AssemblyError.inconsistentDisposal(d.id)
-        }
-      }
-      let expected = try TaxYearSummarizer.makeYear(year.taxYear, disposals: year.disposals,
-                                                    rates: TaxRates(exemption: year.exemption), openingLoss: carry,
-                                                    roundingMode: roundingMode)
-      guard year.totalGain == expected.totalGain, year.totalLoss == expected.totalLoss,
-            year.netGain == expected.netGain, year.taxableGain == expected.taxableGain,
-            year.lossCarryForward == expected.lossCarryForward else { throw failure }
-      checked.append(expected)
-      carry = expected.lossCarryForward
-    }
-    self.init(taxYearSummaries: checked, transactions: transactions, assetEvents: assetEvents, lossCarryForward: carry,
+    try CalculationInputValidator.validate(transactions: transactions, assetEvents: assetEvents)
+    try CalculationResultValidator.validate(holdings: holdings, transfers: spouseTransfersOut)
+    let checked = try CalculationResultValidator.validate(years, roundingMode: roundingMode)
+    self.init(taxYearSummaries: checked.summaries, transactions: transactions, assetEvents: assetEvents,
+              lossCarryForward: checked.lossCarryForward,
               holdings: holdings, spouseTransfersOut: spouseTransfersOut, roundingMode: roundingMode)
   }
 
