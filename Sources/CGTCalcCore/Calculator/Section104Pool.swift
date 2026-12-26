@@ -16,18 +16,18 @@ struct Section104Pool {
   var pool: [Source] = []
   /// A sale preserves the pool average. Keep the pre-sale ratio until another action changes it.
   var pricingBasis: CostAllocation?
-  // A deposit resets the pricing basis but must not turn rounded thirds into exact inputs.
+  /// A deposit resets the pricing basis but must not turn rounded thirds into exact inputs.
   var proportionalCost: AllocationRatio?
-  var hasDecimalMultiplier = false
 
-  /// Fractional legacy multipliers can approximate an exact restructure ratio.
-  /// Limit their extra tolerance to whole-unit closures and at most a trillionth of a unit.
-  func isFullDisposal(_ requested: Decimal) -> Bool {
-    if QuantityMaths.isNearFullPoolConsumption(requested: requested, available: self.quantity) { return true }
-    guard self.hasDecimalMultiplier, requested > 0, requested == requested.rounded(to: 0) else { return false }
-    let relative = Decimal(sign: .plus, exponent: -15, significand: 1)
-    let cap = Decimal(sign: .plus, exponent: -12, significand: 1)
-    return abs(self.quantity - requested) <= min(cap, requested * relative)
+  /// A matched repurchase can keep the old pool open across a full physical exit.
+  /// Adjust only the discrepancy. Earlier matches can leave other units in the pool.
+  mutating func settleLegacyExit(correction: Decimal) {
+    guard self.units.hasDecimalMultiplier, self.quantity + correction > 0,
+          let largest = self.pool.indices.max(by: { self.pool[$0].quantity < self.pool[$1].quantity })
+    else { return }
+    self.pool[largest].units.add(correction)
+    self.units = UnitBalance(self.quantity + correction)
+    self.pricingBasis = nil
   }
 
   /// Carry unresolved cost through any change to the basis, including distributions.

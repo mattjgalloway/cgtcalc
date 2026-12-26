@@ -5,6 +5,7 @@ struct DistributionPlan {
   var events: [AssetEvent] = []
   var groupIIUnits: [UUID: UnitBalance] = [:]
   var groupIICost: [UUID: Decimal] = [:]
+  var exitCorrections: [CalculationTimeline.DayKey: Decimal] = [:]
   var unavailableAtClose: [CalculationTimeline.DayKey: Decimal] = [:]
 }
 
@@ -20,7 +21,7 @@ enum AssetEventValidator {
   /// Normalize accepted broker quantities and retain the physical cost floor for pool replay.
   static func plan(transactions: [Transaction], assetEvents: [AssetEvent]) throws -> DistributionPlan {
     let grouped = CalculationTimeline.groupDistributions(assetEvents)
-    guard grouped.contains(where: { $0.distribution != nil }) else {
+    guard grouped.contains(where: { $0.distribution != nil || UnitRatio($0)?.decimalMultiplier == true }) else {
       return DistributionPlan(events: grouped)
     }
     let trades = Dictionary(grouping: transactions) { CalculationTimeline.dayKey(asset: $0.asset, date: $0.date) }
@@ -57,8 +58,9 @@ enum AssetEventValidator {
         holding.closePeriod()
       }
       if let rows = trades[key] {
-        let excluded = holding.apply(rows)
-        if excluded > 0 { plan.unavailableAtClose[key] = excluded }
+        let day = holding.apply(rows)
+        if day.unavailable > 0 { plan.unavailableAtClose[key] = day.unavailable }
+        if let exit = day.exitCorrection { plan.exitCorrections[key] = exit }
       }
       holdings[key.asset] = holding
     }

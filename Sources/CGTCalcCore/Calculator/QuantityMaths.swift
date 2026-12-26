@@ -9,10 +9,6 @@ enum QuantityMaths {
     abs(value) <= self.arithmeticDustTolerance
   }
 
-  static func isNearFullPoolConsumption(requested: Decimal, available: Decimal) -> Bool {
-    self.isReconciledMatch(requested: requested, matched: available)
-  }
-
   static func isReconciledMatch(requested: Decimal, matched: Decimal) -> Bool {
     guard requested > 0, matched > 0 else { return false }
     if requested == matched { return true }

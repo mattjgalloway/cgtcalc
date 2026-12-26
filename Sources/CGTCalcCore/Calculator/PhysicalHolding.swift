@@ -16,13 +16,23 @@ struct PhysicalHolding {
   var groupIIQuantity: Decimal { self.groupIIUnits.value }
   var groupIICost: Decimal { self.lots.reduce(0) { $0 + $1.cost } }
 
-  /// Replay one trading day and return the acquisitions no longer held at its close.
-  mutating func apply(_ trades: [Transaction]) -> Decimal {
+  /// Replay one trading day, recording any legacy exit and purchases no longer held at its close.
+  mutating func apply(_ trades: [Transaction]) -> (unavailable: Decimal, exitCorrection: Decimal?) {
     let buys = AcquisitionDay(trades.filter(\.type.isAcquisition), usedQuantities: [:]).pricing
     let out = trades.filter { !$0.type.isAcquisition }.reduce(Decimal(0)) { $0 + $1.quantity }
 
-    // Use older units first. Any excess outflow or existing shortfall consumes today's purchases.
-    if out > 0 {
+    // Test the opening balance before adding today's purchases. A genuine shortfall
+    // still consumes later buys, while a whole-unit closure ends the old entitlement.
+    var exitCorrection: Decimal?
+    if self.units.isFullDisposal(out) {
+      if self.units.hasDecimalMultiplier { exitCorrection = out - self.quantity }
+      self = PhysicalHolding()
+    } else if self.units.hasDecimalMultiplier, self.units.isFullDisposal(out - buys.quantity) {
+      // Selling the old position and all of today's purchases leaves no eligible units.
+      let correction = out - buys.quantity - self.quantity
+      self = PhysicalHolding()
+      return (buys.quantity, correction)
+    } else if out > 0 {
       var remaining = out - max(0, self.quantity - self.groupIIQuantity)
       for index in self.lots.indices where remaining > 0 {
         let lot = self.lots[index]
@@ -31,14 +41,15 @@ struct PhysicalHolding {
         self.lots[index].units.add(-used)
         remaining -= used
       }
+      self.units.add(-out)
       self.lots.removeAll { $0.quantity == 0 }
     }
-    self.units.add(buys.quantity - out)
+    self.units.add(buys.quantity)
     let surviving = min(buys.quantity, max(0, self.quantity))
     if surviving > 0 {
       self.lots.append(Lot(units: UnitBalance(surviving), cost: buys.through(surviving)))
     }
-    return buys.quantity - surviving
+    return (buys.quantity - surviving, exitCorrection)
   }
 
   /// A restructure changes units only.

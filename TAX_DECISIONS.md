@@ -304,7 +304,7 @@ The stages are deliberately separate:
    - Tolerance accepts harmless source or arithmetic dust; it must not silently move a meaningful value across a tax boundary.
    - `max(0, ...)` is not a substitute for validation when a negative value would indicate an unsupported or inconsistent tax state.
    - Asset-event quantity validation uses `max(0.0001, expected units * 0.00001)`; the CAPRETURN zero-cost boundary uses a £0.0001 monetary tolerance.
-   - Matching requires two positive quantities. The arithmetic tolerance is `10⁻²⁸ × min(1, requested, available)`. A separate allowance applies only to whole-unit pool exits after a fractional legacy multiplier. It is limited to `min(10⁻¹², requested × 10⁻¹⁵)` units and resets on closure. Use `RESTRUCT` for a known exact ratio.
+   - Matching requires two positive quantities. The arithmetic tolerance is `10⁻²⁸ × min(1, requested, available)`. A separate allowance applies only to whole-unit exits after a fractional legacy multiplier. The physical and pooled balances apply the same closure test independently. A physical exit clears prior entitlement before same-day purchases. When matching keeps an old pool open across that exit, apply only the signed unit discrepancy to the old pool. This preserves the units associated with earlier matches. A new purchase retains genuine fractions. A positive dividend requires a pool to receive the credit (AssetEventValidatorTests). The allowance is limited to `min(10⁻¹², requested × 10⁻¹⁵)` units and resets on closure. Use `RESTRUCT` for a known exact ratio.
 
 Implementation guidance:
 

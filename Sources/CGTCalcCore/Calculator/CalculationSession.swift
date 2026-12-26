@@ -60,10 +60,14 @@ struct CalculationSession {
   }
 
   /// Advance the same cursor for disposal-day replay and final settlement.
-  private func replay(_ schedule: AssetSchedule, through date: Date?, ledger: inout AssetLedger) throws {
+  private func replay(_ schedule: AssetSchedule, through date: Date?, beforePurchases: Bool = false,
+                      ledger: inout AssetLedger) throws
+  {
     let start = ledger.nextAction
     while ledger.nextAction < schedule.actions.count {
-      if let date, schedule.actions[ledger.nextAction].date > date { break }
+      let action = schedule.actions[ledger.nextAction]
+      if let date, action.date > date { break }
+      if beforePurchases, action.date == date, case .buy = action { break }
       ledger.nextAction += 1
     }
     guard start != ledger.nextAction else { return }
@@ -155,6 +159,11 @@ struct CalculationSession {
       ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity
     }
 
+    let key = CalculationTimeline.dayKey(asset: asset, date: outboundDate)
+    if let correction = self.distributions.exitCorrections[key] {
+      try self.replay(schedule, through: outboundDate, beforePurchases: true, ledger: &ledger)
+      ledger.holding.settleLegacyExit(correction: correction)
+    }
     try self.replay(schedule, through: outboundDate, ledger: &ledger)
     let processedHolding = ledger.holding
     let draw = Section104Processor.draw(

@@ -2,6 +2,128 @@
 import XCTest
 
 final class AssetEventValidatorTests: XCTestCase {
+  func testLegacyWholeUnitExitLeavesNoDistributionEntitlement() throws {
+    for trade in ["SELL 03/01/2024 F 1 25 0", "SPOUSEOUT 03/01/2024 F 1"] {
+      for event in ["DIVIDEND", "CAPRETURN"] {
+        let input = try InputParser.parse(content: """
+        BUY 01/01/2024 F 3 8 0
+        SPLIT 02/01/2024 F 0.3333333333333334
+        \(trade)
+        \(event) 04/01/2024 F 0.0001 7
+        """)
+        for mode in [RoundingMode.perDisposal, .aggregate] {
+          XCTAssertThrowsError(try CGTEngine.calculate(inputData: input, roundingMode: mode)) { error in
+            guard case CalculationError.invalidAssetEventAmount("F", _, let type, let expected, _) = error else {
+              return XCTFail("Unexpected error \(error)")
+            }
+            XCTAssertEqual(type.rawValue, event)
+            XCTAssertEqual(expected, 0)
+          }
+        }
+      }
+    }
+  }
+
+  func testLegacyExitRetainsSameDayRepurchaseAfterPeriodClose() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 F 3 8 0
+    SPLIT 02/01/2024 F 0.3333333333333334
+    DIVIDEND 03/01/2024 F 1 0
+    SELL 04/01/2024 F 1 25 0
+    BUY 04/01/2024 F 2 10 0
+    DIVIDEND 05/01/2024 F 2 7
+    CAPRETURN 05/01/2024 F 2 2
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    let plan = try AssetEventValidator.plan(transactions: result.transactions, assetEvents: result.assetEvents)
+    XCTAssertEqual(plan.events.suffix(2).compactMap { $0.distribution?.amount }, [2, 2])
+    XCTAssertTrue(plan.unavailableAtClose.isEmpty)
+    XCTAssertEqual(result.holdings["F"]?.costBasis, 40)
+  }
+
+  func testMatchedRepurchaseDoesNotInheritLegacyTolerance() throws {
+    let tiny = try XCTUnwrap(Decimal.parse("0.0000000000000001"))
+    for date in ["03/01/2024", "04/01/2024"] {
+      for dividend in [false, true] {
+        let text = """
+        BUY 01/01/2024 F 3 8 0
+        SPLIT 02/01/2024 F 0.3333333333333334
+        SELL 03/01/2024 F 1 25 0
+        BUY \(date) F 1.0000000000000001 10 0
+        SELL 05/04/2024 F 1 20 0
+        """ + (dividend ? "\nDIVIDEND 06/04/2024 F 0.0000000000000001 7" : "")
+        let result = try CGTEngine.calculate(inputData: InputParser.parse(content: text))
+        let holding = try XCTUnwrap(result.holdings["F"])
+        XCTAssertEqual(holding.quantity, tiny)
+        XCTAssertEqual(holding.pool.reduce(0) { $0 + $1.quantity }, tiny)
+        let year = try XCTUnwrap(result.taxYearSummaries.first)
+        let total = year.disposals.reduce(holding.costBasis) { $0 + $1.rawAllowableCosts }
+        XCTAssertEqual(total, 34 + 10 * tiny + (dividend ? 7 : 0))
+      }
+    }
+  }
+
+  func testLegacyExitCorrectsOnlyTheDiscrepancyWhenEarlierSalesHavePendingRebuys() throws {
+    for (rows, sale) in [
+      ("BUY 05/01/2024 F 2.0000000000000001 10 0", 2),
+      ("BUY 05/01/2024 F 1 10 0\nBUY 01/03/2024 F 0.0000000000000001 10 0", 1)
+    ] {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2024 F 6 8 0
+      SPLIT 02/01/2024 F 0.3333333333333334
+      SELL 03/01/2024 F 1 25 0
+      SELL 04/01/2024 F 1 25 0
+      \(rows)
+      SELL 05/04/2024 F \(sale) 20 0
+      DIVIDEND 06/04/2024 F 0.0000000000000001 7
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+        let holding = try XCTUnwrap(result.holdings["F"])
+        XCTAssertEqual(holding.quantity, Decimal.parse("0.0000000000000001"))
+        XCTAssertEqual(holding.pool.reduce(0) { $0 + $1.quantity }, holding.quantity)
+        XCTAssertGreaterThan(holding.costBasis, 7)
+        XCTAssertEqual(result.taxYearSummaries.first?.disposals[1].rawAllowableCosts, sale == 2 ? 10 : 24)
+      }
+    }
+  }
+
+  func testNetSameDayExitClosesTheOldEntitlementWithoutAFalseShortfall() throws {
+    for ratio in ["0.3333333333333334", "0.3333333333333333"] {
+      let text = """
+      BUY 01/01/2024 F 3 8 0
+      SPLIT 02/01/2024 F \(ratio)
+      SELL 03/01/2024 F 2 25 0
+      BUY 03/01/2024 F 1 10 0
+      """
+      let invalid = try InputParser.parse(content: text + "\nCAPRETURN 04/01/2024 F 0.0001 0.0001")
+      XCTAssertThrowsError(try CGTEngine.calculate(inputData: invalid))
+      let valid = try InputParser.parse(content: text + "\n" + """
+      BUY 01/03/2024 F 0.0000000000000001 10 0
+      DIVIDEND 02/03/2024 F 0.0000000000000001 7
+      """)
+      let result = try CGTEngine.calculate(inputData: valid)
+      XCTAssertEqual(result.holdings["F"]?.costBasis, Decimal.parse("7.000000000000001"))
+    }
+  }
+
+  func testExitClearsLegacyToleranceBeforeNewExactFraction() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 F 4 3 0
+    UNSPLIT 02/01/2024 F 1.3333333333333333
+    SELL 01/03/2024 F 3 5 0
+    BUY 01/06/2024 F 1.0000000000000001 10 0
+    SELL 01/08/2024 F 1 10 0
+    DIVIDEND 02/08/2024 F 0.0000000000000001 7
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    let plan = try AssetEventValidator.plan(transactions: result.transactions, assetEvents: result.assetEvents)
+    let tiny = try XCTUnwrap(Decimal.parse("0.0000000000000001"))
+    XCTAssertEqual(plan.events.last?.distribution?.amount, tiny)
+    XCTAssertEqual(result.holdings["F"]?.quantity, tiny)
+    XCTAssertEqual(result.holdings["F"]?.costBasis, 7 + 10 * tiny)
+  }
+
   func testNormalizesToleratedDividendAmountToEligibleHoldingQuantity() throws {
     let buy = TestSupport.buy("01/01/2020", "TEST", 100000, 1, 0)
     let event = TestSupport.dividend("01/02/2020", "TEST", 100001, 100)

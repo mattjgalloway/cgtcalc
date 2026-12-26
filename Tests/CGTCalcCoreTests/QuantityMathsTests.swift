@@ -14,7 +14,7 @@ final class QuantityMathsTests: XCTestCase {
   func testNearFullPoolConsumptionRequiresPositiveAvailableQuantity() throws {
     let tolerance = try XCTUnwrap(Decimal.parse("0.00000001"))
 
-    XCTAssertFalse(QuantityMaths.isNearFullPoolConsumption(requested: tolerance, available: 0))
+    XCTAssertFalse(UnitBalance().isFullDisposal(tolerance))
   }
 
   func testReconciledMatchRequiresPositiveMatchedQuantity() throws {

@@ -2,11 +2,11 @@
 import XCTest
 
 final class Section104ProcessorTests: XCTestCase {
-  func testDividendDoesNotCreateCostBasisInEmptyPool() throws {
+  func testPositiveDividendCannotDisappearIntoAnEmptyPool() throws {
     let dividend = TestSupport.dividend("01/03/2020", "TEST", 100, 100)
-
-    let holding = try Section104Processor.applyAssetEvent(dividend, to: Section104Pool())
-
+    XCTAssertThrowsError(try Section104Processor.applyAssetEvent(dividend, to: Section104Pool()))
+    let marker = TestSupport.dividend("01/03/2020", "TEST", 100, 0)
+    let holding = try Section104Processor.applyAssetEvent(marker, to: Section104Pool())
     XCTAssertEqual(holding.quantity, 0)
     XCTAssertEqual(holding.costBasis, 0)
   }

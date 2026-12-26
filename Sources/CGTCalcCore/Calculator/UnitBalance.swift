@@ -5,19 +5,32 @@ import Foundation
 struct UnitBalance {
   private(set) var value: Decimal
   private(set) var fraction: AllocationRatio?
+  private(set) var hasDecimalMultiplier = false
 
   init(_ value: Decimal = 0) {
     self.value = value
   }
 
+  /// Fractional legacy multipliers can approximate an exact restructure ratio.
+  /// Limit their extra tolerance to whole-unit closures and at most a trillionth of a unit.
+  func isFullDisposal(_ requested: Decimal) -> Bool {
+    if QuantityMaths.isReconciledMatch(requested: requested, matched: self.value) { return true }
+    guard self.hasDecimalMultiplier, requested > 0, requested == requested.rounded(to: 0) else { return false }
+    let relative = Decimal(sign: .plus, exponent: -15, significand: 1)
+    let cap = Decimal(sign: .plus, exponent: -12, significand: 1)
+    return abs(self.value - requested) <= min(cap, requested * relative)
+  }
+
   /// Convert at the original ratio, retaining a Decimal for quantity comparisons.
   mutating func rescale(by ratio: UnitRatio) {
+    if self.value > 0, ratio.decimalMultiplier { self.hasDecimalMultiplier = true }
     self.update(ratio.forward(self.value), fraction: self.proportion?.share(ratio.newUnits, of: ratio.oldUnits))
   }
 
   /// A sale or purchase changes the outstanding numerator in current units.
   mutating func add(_ units: Decimal) {
     self.update(self.value + units, fraction: self.fraction?.adding(units))
+    if self.value <= 0 { self.hasDecimalMultiplier = false }
   }
 
   /// Combine independently converted lots on the same unit basis.

@@ -27,14 +27,14 @@ final class AccountingInvariantTests: XCTestCase {
 
   func testPhysicalEntitlementFollowsSurvivingLotsAcrossAPeriodAndRestructure() throws {
     var holding = PhysicalHolding()
-    XCTAssertEqual(holding.apply([TestSupport.buy("01/01/2020", "A", 5, 1, 0)]), 0)
+    XCTAssertEqual(holding.apply([TestSupport.buy("01/01/2020", "A", 5, 1, 0)]).unavailable, 0)
     holding.closePeriod()
     XCTAssertEqual(holding.quantity, 5)
     XCTAssertEqual(holding.groupIIQuantity, 0)
-    XCTAssertEqual(holding.apply([TestSupport.buy("02/01/2020", "A", 4, 10, 4)]), 0)
-    XCTAssertEqual(holding.apply([TestSupport.buy("03/01/2020", "A", 2, 20, 0)]), 0)
+    XCTAssertEqual(holding.apply([TestSupport.buy("02/01/2020", "A", 4, 10, 4)]).unavailable, 0)
+    XCTAssertEqual(holding.apply([TestSupport.buy("03/01/2020", "A", 2, 20, 0)]).unavailable, 0)
     // Five old units and two from the first purchase leave two £11 and two £20 units.
-    XCTAssertEqual(holding.apply([TestSupport.sell("04/01/2020", "A", 7, 1, 0)]), 0)
+    XCTAssertEqual(holding.apply([TestSupport.sell("04/01/2020", "A", 7, 1, 0)]).unavailable, 0)
     XCTAssertEqual(holding.quantity, 4)
     XCTAssertEqual(holding.groupIIQuantity, 4)
     XCTAssertEqual(holding.groupIICost, 62)
@@ -46,7 +46,7 @@ final class AccountingInvariantTests: XCTestCase {
     XCTAssertEqual(holding.apply([
       TestSupport.sell("06/01/2020", "A", 8, 1, 0),
       TestSupport.buy("06/01/2020", "A", 4, 5, 2)
-    ]), 2)
+    ]).unavailable, 2)
     XCTAssertEqual(holding.groupIIQuantity, 2)
     XCTAssertEqual(holding.groupIICost, 11)
     holding.closePeriod()
@@ -57,11 +57,11 @@ final class AccountingInvariantTests: XCTestCase {
 
   func testShortfallExcludesOnlyTheReplacementsNeededToCoverIt() {
     var holding = PhysicalHolding()
-    XCTAssertEqual(holding.apply([TestSupport.sell("01/01/2020", "A", 5, 10, 0)]), 0)
-    XCTAssertEqual(holding.apply([TestSupport.buy("02/01/2020", "A", 3, 10, 0)]), 3)
+    XCTAssertEqual(holding.apply([TestSupport.sell("01/01/2020", "A", 5, 10, 0)]).unavailable, 0)
+    XCTAssertEqual(holding.apply([TestSupport.buy("02/01/2020", "A", 3, 10, 0)]).unavailable, 3)
     XCTAssertEqual(holding.quantity, -2)
     XCTAssertEqual(holding.groupIICost, 0)
-    XCTAssertEqual(holding.apply([TestSupport.buy("03/01/2020", "A", 6, 20, 3)]), 2)
+    XCTAssertEqual(holding.apply([TestSupport.buy("03/01/2020", "A", 6, 20, 3)]).unavailable, 2)
     XCTAssertEqual(holding.quantity, 4)
     XCTAssertEqual(holding.groupIIQuantity, 4)
     XCTAssertEqual(holding.groupIICost, 82)

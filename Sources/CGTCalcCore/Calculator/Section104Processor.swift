@@ -94,7 +94,7 @@ enum Section104Processor {
     guard quantityNeeded > 0, poolQuantity > 0 else { return .empty }
 
     let poolCostBasis = holding.costBasis
-    let consumesEntirePool = holding.isFullDisposal(quantityNeeded)
+    let consumesEntirePool = holding.units.isFullDisposal(quantityNeeded)
     let targetQuantity = consumesEntirePool ? quantityNeeded : min(quantityNeeded, poolQuantity)
     // Re-dividing the remainder after every sale compounds rounding error. Price
     // successive draws on the same original ratio until a basis-changing action.
@@ -168,7 +168,7 @@ enum Section104Processor {
   /// Debit the priced draw once. Source quantities are only used to update provenance.
   static func applying(_ draw: Draw, to holding: Section104Pool) -> Section104Pool {
     guard draw.quantity > 0 else { return holding }
-    if holding.isFullDisposal(draw.quantity) { return Section104Pool() }
+    if holding.units.isFullDisposal(draw.quantity) { return Section104Pool() }
     var updatedHolding = holding
     updatedHolding.pricingBasis = holding.pricingBasis ?? CostAllocation(
       cost: holding.costBasis,
@@ -211,10 +211,14 @@ enum Section104Processor {
                                    proportion: matchedReturn.proportionalPoolAdjustment(for: event))
       }
       return adjustedHolding
-    case .dividend(_, let value):
-      guard holding.quantity > 0 else { return holding }
+    case .dividend(let amount, let value):
+      guard value > 0 else { return holding }
+      guard holding.quantity > 0 else {
+        throw CalculationError.invalidAssetEventAmount(
+          asset: event.asset, date: event.date, type: .dividend, expected: 0, actual: amount)
+      }
       var adjustedHolding = holding
-      if value > 0 { adjustedHolding.adjustCost(by: value) }
+      adjustedHolding.adjustCost(by: value)
       return adjustedHolding
     }
   }
@@ -229,9 +233,6 @@ enum Section104Processor {
 
     for event in events {
       guard let ratio = UnitRatio(event) else { continue }
-      if adjustedHolding.quantity > 0, ratio.decimalMultiplier {
-        adjustedHolding.hasDecimalMultiplier = true
-      }
       adjustedHolding.units.rescale(by: ratio)
       // A pre-sale balance can repeat on the new basis even when the live balance is exact.
       // In that case the live cost and units already encode the original average price.
