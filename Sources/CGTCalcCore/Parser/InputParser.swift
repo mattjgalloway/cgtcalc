@@ -48,6 +48,27 @@ public enum InputParser {
 
   /// Opt into located date and number failures while preserving the original parser error API.
   public static func parse(content: String, includeLineNumbers: Bool) throws -> [InputData] {
+    try self.parse(content: content, includeLineNumbers: includeLineNumbers) { _, _ in }
+  }
+
+  /// Locate case variants on their first physical lines, including comments and blanks in the numbering.
+  public static func parseWithWarnings(content: String, includeLineNumbers: Bool = false) throws
+    -> (rows: [InputData], warnings: [AssetCaseWarning])
+  {
+    var firstLines: [String: Int] = [:]
+    let rows = try self.parse(content: content, includeLineNumbers: includeLineNumbers) { asset, line in
+      if firstLines[asset] == nil { firstLines[asset] = line }
+    }
+    let warnings = CalculationInputValidator.assetCaseWarnings(
+      identifiers: Set(firstLines.keys),
+      firstLines: firstLines)
+    return (rows, warnings)
+  }
+
+  /// Share the same tokenization, physical line numbers and error handling across parser entry points.
+  private static func parse(content: String, includeLineNumbers: Bool, recordAsset: (String, Int) -> Void) throws
+    -> [InputData]
+  {
     var results: [InputData] = []
     let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     var sourceOrder = 0
@@ -65,7 +86,9 @@ public enum InputParser {
       guard !fields.isEmpty else { continue }
 
       do {
-        try results.append(self.parseLine(fields: fields, lineNumber: index + 1, sourceOrder: sourceOrder))
+        let row = try self.parseLine(fields: fields, lineNumber: index + 1, sourceOrder: sourceOrder)
+        recordAsset(row.asset, index + 1)
+        results.append(row)
       } catch let error as ParserError where includeLineNumbers {
         switch error {
         case .invalidDate(let date):

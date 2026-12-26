@@ -89,7 +89,13 @@ struct CGTCalcCommand: ParsableCommand {
         : Data(contentsOf: URL(fileURLWithPath: self.filename))
       guard let content = String(data: bytes, encoding: .utf8)
       else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-      inputData = try InputParser.parse(content: content, includeLineNumbers: true)
+      let parsed = try InputParser.parseWithWarnings(content: content, includeLineNumbers: true)
+      inputData = parsed.rows
+      for warning in parsed.warnings {
+        let lines = warning.firstLines.values.sorted().map(String.init).joined(separator: ", ")
+        writeStderr(
+          "Warning: Asset identifiers on lines \(lines) differ only by case. They are treated as separate assets.")
+      }
     } catch {
       writeStderr("Error parsing input: \(formatError(error))")
       throw ExitCode(1)

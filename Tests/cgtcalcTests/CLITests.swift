@@ -69,6 +69,39 @@ final class CLITests: XCTestCase {
     }
   }
 
+  func testCaseWarningsUsePhysicalLinesAndLeaveTheReportAlone() throws {
+    let input = [
+      "# positions", "BUY 01/01/2024 Abc 1 2 0", "", "BUY 01/01/2024 ABC 2 3 0",
+      "BUY 02/01/2024 Abc 1 2 0", "BUY 01/01/2024 abc 3 4 0"
+    ].joined(separator: "\r\n")
+    let result = try self.runCLI(arguments: ["-"], stdin: input)
+    XCTAssertEqual(result.status, 0)
+    XCTAssertEqual(result.stderr,
+                   "Warning: Asset identifiers on lines 2, 4, 6 differ only by case. They are treated as separate assets.\n")
+    XCTAssertFalse(result.stdout.contains("Warning"))
+    for row in ["Abc: 2 units", "ABC: 2 units", "abc: 3 units"] {
+      XCTAssertTrue(result.stdout.contains(row))
+    }
+    let file = try self.writeTempInputFile(contents: "")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let saved = try self.runCLI(arguments: ["-", "-o", file.path], stdin: input)
+    XCTAssertEqual(saved.status, 0)
+    XCTAssertEqual(saved.stderr, result.stderr)
+    XCTAssertEqual(saved.stdout, "")
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8) + "\n", result.stdout)
+  }
+
+  func testCaseWarningPrecedesAnErrorWithoutMergingAssets() throws {
+    let result = try self.runCLI(arguments: ["-"], stdin: "BUY 01/01/2024 abc 1 10 0\nSELL 02/01/2024 ABC 1 10 0")
+    XCTAssertEqual(result.status, 1)
+    XCTAssertEqual(result.stdout, "")
+    XCTAssertTrue(result.stderr.hasPrefix("Warning: Asset identifiers on lines 1, 2 differ only by case."))
+    XCTAssertTrue(result.stderr.contains("\nError calculating CGT: Insufficient shares"))
+    let normal = try self.runCLI(arguments: ["-"], stdin: "BUY 01/01/2024 abc 1 10 0\nSELL 02/01/2024 abc 1 10 0")
+    XCTAssertEqual(normal.status, 0)
+    XCTAssertEqual(normal.stderr, "")
+  }
+
   func testCLIReportsParseErrors() throws {
     let input = """
     BUY invalid_date TEST 10 1 0

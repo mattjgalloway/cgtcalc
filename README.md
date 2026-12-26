@@ -112,6 +112,8 @@ Write dates as `DD/MM/YYYY` with ASCII digits, including leading zeros. For exam
 
 Asset identifiers are case-sensitive. Use one non-empty token in both text and Swift inputs. Letters from different scripts, accents and punctuation are supported. Whitespace, Unicode control characters and format characters such as zero-width spaces and embedded byte-order marks are rejected. If the error names a code point such as `U+200B`, check the identifier against the original trade and retype it. The calculator never strips hidden characters to merge holdings.
 
+If identifiers such as `VWRL` and `vwrl` appear together, the CLI warns on stderr and lists the first line of each spelling. Check the identifiers against your records. Each spelling keeps its own holding. Swift callers can use `InputParser.parseWithWarnings(content:)` or `CalculationInputValidator.assetCaseWarnings(transactions:assetEvents:)` to inspect the spellings.
+
 Each row of the input file starts with the kind of data followed by details. For example a buy transaction, for 200 shares of LON:FOOBAR on 01/01/2020 at £1.50 with £20 expenses would be as follows:
 
 ```
