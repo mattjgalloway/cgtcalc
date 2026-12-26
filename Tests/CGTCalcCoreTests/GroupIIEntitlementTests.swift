@@ -146,6 +146,61 @@ final class GroupIIEntitlementTests: XCTestCase {
     XCTAssertEqual(result.holdings["TEST"]?.costBasis, 1050)
   }
 
+  func testMatchedAndPooledUnitsCannotEachClaimTheFullReturnTolerance() throws {
+    let trades = """
+    BUY 01/01/2024 F 1 8 0
+    SELL 02/01/2024 F 1 20 0
+    BUY 03/01/2024 F 2 0.4999 0
+    """
+    for returns in [
+      "CAPRETURN 04/01/2024 F 2 1",
+      "CAPRETURN 04/01/2024 F 1 0.5\nCAPRETURN 04/01/2024 F 1 0.5"
+    ] {
+      let input = try InputParser.parse(content: trades + "\n" + returns)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        XCTAssertThrowsError(try CGTEngine.calculate(inputData: input, roundingMode: mode)) { error in
+          guard case CalculationError.unsupportedCapitalReturn("F", _, let value, let cost) = error else {
+            return XCTFail("Unexpected error \(error)")
+          }
+          XCTAssertEqual(value, 1)
+          XCTAssertEqual(cost, Decimal.parse("0.9998"))
+        }
+      }
+    }
+  }
+
+  func testTwoMatchedDestinationsCannotStackTheReturnTolerance() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 F 2 8 0
+    SELL 02/01/2024 F 1 20 0
+    SELL 03/01/2024 F 1 20 0
+    BUY 04/01/2024 F 2 0.4999 0
+    CAPRETURN 05/01/2024 F 2 1
+    """)
+    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
+      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let cost) = error else {
+        return XCTFail("Expected a combined cost floor violation")
+      }
+      XCTAssertEqual(value, 1)
+      XCTAssertEqual(cost, Decimal.parse("0.9998"))
+    }
+  }
+
+  func testCombinedCostFloorIncludesEligibleUpliftAndAllowsTheToleranceBoundary() throws {
+    for (uplift, expected) in [("0.0001", "7.9999"), ("0.0002", "8")] {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2024 F 1 8 0
+      SELL 02/01/2024 F 1 20 0
+      BUY 03/01/2024 F 2 0.4999 0
+      CAPRETURN 04/01/2024 F 2 1
+      DIVIDEND 04/01/2024 F 2 \(uplift)
+      """)
+      let result = try CGTEngine.calculate(inputData: input)
+      XCTAssertEqual(result.holdings["F"]?.costBasis, Decimal.parse(expected))
+      XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawAllowableCosts, 0)
+    }
+  }
+
   func testGroupedCapitalReturnValuesCannotExceedGroupIICost() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 100 10 0

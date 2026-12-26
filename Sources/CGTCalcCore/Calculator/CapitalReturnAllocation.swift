@@ -73,6 +73,8 @@ struct CapitalReturnAllocation {
     let residual = value - self.attributedValue
     try CapitalReturnValidator.validate(asset: event.asset, date: event.date, value: residual,
                                         availableCost: max(0, groupIICost - self.attributableCost))
+    // Preserve the more specific destination errors above, then enforce one tolerance for the whole voucher.
+    try CapitalReturnValidator.validate(asset: event.asset, date: event.date, value: value, availableCost: groupIICost)
     let reduction = residual + (self.attributedValue - self.matchedCostReduction)
     try CapitalReturnValidator.validate(asset: event.asset, date: event.date, value: reduction, availableCost: poolCost)
     return reduction

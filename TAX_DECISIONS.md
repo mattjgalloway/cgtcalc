@@ -196,7 +196,7 @@ Regression standard:
 - Supported scope: fund equalisation cost reductions only. A `CAPRETURN` cannot reduce the cost attributable to its eligible Group II units below zero; excess values are rejected because general capital distributions require part-disposal rules outside the current model.
 - Group II attributable cost includes the acquisition cost and expenses of the eligible Group II units, adjusted by same-period distributions. It is tracked separately from the legal Section 104 pool average.
 - Physical outbounds deplete Group II provenance even where ordinary share identification assigns their legal allowable cost elsewhere. `SPLIT`, `UNSPLIT`, and `RESTRUCT` rescale the eligible quantity without changing its cost, and a distribution starts a new Group II period for later acquisitions.
-- A monetary tolerance of £0.0001 permits harmless decimal dust at the zero-cost boundary.
+- A monetary tolerance of £0.0001 permits harmless decimal dust at the zero-cost boundary. The whole grouped return must fit within one tolerance of total eligible cost including eligible same-day dividend uplift. Each destination and the final pool must also satisfy its own cost floor (GroupIIEntitlementTests).
 - Why: they model equalisation or other capital-return style adjustments relevant to pooled fund cost basis.
 - Why: the whole Section 104 average can contain older Group I cost and therefore is not the cost floor for a return attributable specifically to Group II units.
 - Status: explicit semantic choice.
