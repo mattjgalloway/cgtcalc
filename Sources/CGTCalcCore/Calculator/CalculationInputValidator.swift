@@ -13,6 +13,23 @@ public enum CalculationInputError: Error, LocalizedError, Equatable {
   }
 }
 
+/// Each grouped row claims its contributing input IDs as well as its own ID.
+struct SourceIdentities {
+  private var seen = Set<UUID>()
+
+  /// A distribution group retains its first source ID. A merged sale has a new one.
+  mutating func insert(_ id: UUID, sources: [UUID]) -> Bool {
+    if sources.count == 1, sources.first == id { return self.seen.insert(id).inserted }
+    let group = Set(sources)
+    guard group.count == sources.count, !self.seen.contains(id), self.seen.isDisjoint(with: group) else {
+      return false
+    }
+    self.seen.formUnion(group)
+    self.seen.insert(id)
+    return true
+  }
+}
+
 public enum CalculationInputValidator {
   /// Check individual scalars so a hidden character cannot create a second, visually identical pool.
   static func assetValidationReason(for asset: String) -> String? {
@@ -47,9 +64,9 @@ public enum CalculationInputValidator {
   }
 
   public static func validate(transactions: [Transaction], assetEvents: [AssetEvent]) throws {
-    var transactionIDs = Set<UUID>()
+    var transactionIDs = SourceIdentities()
     for transaction in transactions {
-      guard transactionIDs.insert(transaction.id).inserted else {
+      guard transactionIDs.insert(transaction.id, sources: transaction.sourceIDs) else {
         throw CalculationInputError.invalidValue(
           rowType: transaction.type.rawValue, asset: transaction.asset, date: transaction.date,
           field: "id", reason: "must be unique among transactions")
@@ -72,9 +89,9 @@ public enum CalculationInputValidator {
       }
     }
 
-    var eventIDs = Set<UUID>()
+    var eventIDs = SourceIdentities()
     for event in assetEvents {
-      guard eventIDs.insert(event.id).inserted else {
+      guard eventIDs.insert(event.id, sources: event.sourceIDs) else {
         throw CalculationInputError.invalidValue(
           rowType: event.type.rawValue, asset: event.asset, date: event.date,
           field: "id", reason: "must be unique among asset events")

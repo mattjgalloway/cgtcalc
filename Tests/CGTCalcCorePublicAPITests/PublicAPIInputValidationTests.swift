@@ -96,6 +96,38 @@ final class PublicAPIInputValidationTests: XCTestCase {
     self.assertInvalid(transactions: [], assetEvents: [event, event])
   }
 
+  func testMergedSalesCannotBeReplayedWithTheirSourcesOrOverlappingGroups() throws {
+    let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 10, price: 10, expenses: 0)
+    let fills = (0 ..< 3).map { _ in
+      Transaction(type: .sell, date: self.date, asset: "A", quantity: 1, price: 21, expenses: 0)
+    }
+    func sale(_ rows: [Transaction]) throws -> Disposal {
+      let result = try CGTEngine.calculate(transactions: [buy] + rows, assetEvents: [])
+      return try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+    }
+    let merged = try sale([fills[0], fills[1]]).sellTransaction
+    let other = try sale([fills[1], fills[2]]).sellTransaction
+    XCTAssertEqual(try sale([merged]).rawGain, 22)
+    XCTAssertEqual(try sale([merged, fills[2]]).rawGain, 33)
+    for overlap in [fills[0], fills[1], other] {
+      self.assertInvalid(transactions: [buy, merged, overlap], assetEvents: [])
+      self.assertInvalid(transactions: [buy, overlap, merged], assetEvents: [])
+    }
+  }
+
+  func testGroupedDistributionCannotBeReplayedWithANonLeadingSource() throws {
+    let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 2, price: 10, expenses: 0)
+    let day = self.date.addingTimeInterval(86400)
+    let first = AssetEvent(id: buy.id, date: day, asset: "A", kind: .dividend(amount: 1, value: 2))
+    let second = AssetEvent(date: day, asset: "A", kind: .dividend(amount: 1, value: 2))
+    let result = try CGTEngine.calculate(transactions: [buy], assetEvents: [first, second])
+    let group = try XCTUnwrap(result.groupedAssetEvents.first)
+    let replay = try CGTEngine.calculate(transactions: [buy], assetEvents: [group])
+    XCTAssertEqual(replay.holdings["A"]?.costBasis, 24)
+    self.assertInvalid(transactions: [buy], assetEvents: [group, second])
+    self.assertInvalid(transactions: [buy], assetEvents: [second, group])
+  }
+
   func testSourceOrderRangeMustFitBeforeFillingMissingRows() {
     let buy = Transaction(
       sourceOrder: Int.max - 1,

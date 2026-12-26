@@ -23,7 +23,7 @@ cgtcalc-swift/
 
 `InputParser` parses rows, checks field counts, rejects precision loss in decimal tokens and records source order. The CLI requests physical line numbers for diagnostics. `DateParser` checks the exact ASCII date shape before validating the calendar day with the shared, synchronized UTC formatter. Both the parser and structured input validation use `CalculationInputValidator` for asset identifier rules. The parser adds the physical line number to any identifier error.
 
-All six public `CGTEngine.calculate` entry points converge on the structured calculation. `CalculationInputValidator` checks values, single-token asset identifiers and unique IDs within each input type. The engine checks the supported dates and same-day combinations. It prepares copies with UTC days and resolved source orders, retaining exact totals and source IDs. `CalculationResult.transactions` and `assetEvents` preserve input order. Grouped distributions and merged sales expose their contributing IDs in `sourceIDs`.
+All six public `CGTEngine.calculate` entry points converge on the structured calculation. `CalculationInputValidator` checks finite dates, values, single-token asset identifiers and distinct row and source IDs within each input type. Supplying a merged sale or grouped distribution alongside a contributing row would count the same input twice and is rejected. The engine checks the supported dates and same-day combinations. It prepares copies with UTC days and resolved source orders, retaining exact totals and source IDs. `CalculationResult.transactions` and `assetEvents` preserve input order. Grouped distributions and merged sales expose their contributing IDs in `sourceIDs`.
 
 ### Calculation
 
