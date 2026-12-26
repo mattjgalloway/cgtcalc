@@ -36,6 +36,46 @@ final class PublicAPIInputValidationTests: XCTestCase {
     }
   }
 
+  func testOutgoingTransferRejectsCallerSuppliedPricing() throws {
+    let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 2, price: 20, expenses: 2)
+    func transfer(price: Decimal = 0, fees: Decimal = 0, cost: Decimal? = nil, value: Decimal? = nil) -> Transaction {
+      Transaction(type: .spouseOut, date: self.date.addingTimeInterval(86400), asset: "A", quantity: 1,
+                  price: price, expenses: fees, explicitTotalCost: cost, explicitTotalValue: value)
+    }
+    for (row, field) in [
+      (transfer(price: 1), "price"), (transfer(fees: 0.01), "expenses"),
+      (transfer(cost: 21), "explicit total cost"), (transfer(value: 21), "explicit total value"),
+      (transfer(cost: 0), "explicit total cost"), (transfer(value: 0), "explicit total value")
+    ] {
+      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [buy, row], assetEvents: [])) { error in
+        guard case CalculationInputError.invalidValue("SPOUSEOUT", "A", _, let rejected, _) = error else {
+          return XCTFail("Expected a structured transfer pricing error")
+        }
+        XCTAssertEqual(rejected, field)
+        XCTAssertTrue(error.localizedDescription.contains("matching"))
+      }
+    }
+    let valid = try CGTEngine.calculate(transactions: [buy, transfer()], assetEvents: [])
+    XCTAssertEqual(valid.spouseTransfersOut.first?.costBasis, 21)
+    XCTAssertEqual(valid.holdings["A"]?.costBasis, 21)
+
+    let free = Transaction(type: .buy, date: self.date, asset: "A", quantity: 1, price: 0, expenses: 0)
+    let zero = try CGTEngine.calculate(transactions: [free, transfer()], assetEvents: [])
+    XCTAssertEqual(zero.spouseTransfersOut.first?.costBasis, 0)
+  }
+
+  func testExplicitTotalsStillApplyToOtherTransactionKinds() throws {
+    let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 1, price: 0, expenses: 1,
+                          explicitTotalValue: 40)
+    let sale = Transaction(type: .sell, date: self.date, asset: "A", quantity: 1, price: 0, expenses: 2,
+                           explicitTotalValue: 50)
+    let received = Transaction(type: .spouseIn, date: self.date, asset: "B", quantity: 1, price: 0,
+                               expenses: 0, explicitTotalCost: 21)
+    let result = try CGTEngine.calculate(transactions: [buy, sale, received], assetEvents: [])
+    XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 7)
+    XCTAssertEqual(result.holdings["B"]?.costBasis, 21)
+  }
+
   func testRejectsInvalidDistributionValues() {
     let invalidEvents = [
       AssetEvent(date: self.date, asset: "TEST", kind: .dividend(amount: 0, value: 1)),

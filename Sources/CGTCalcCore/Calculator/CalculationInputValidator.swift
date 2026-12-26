@@ -75,6 +75,10 @@ public enum CalculationInputValidator {
       try row.validate(transaction.quantity, as: .quantity)
       try row.validate(transaction.price, as: .price)
       try row.validate(transaction.expenses, as: .expenses)
+      if transaction.type == .spouseOut {
+        try row.validateTransferOutPricing(transaction)
+        continue
+      }
       if let cost = transaction.explicitTotalCost {
         try row.validate(cost, as: .totalCost)
       }
@@ -132,6 +136,26 @@ public enum CalculationInputValidator {
       self.type = type
       self.asset = asset
       self.date = date
+    }
+
+    /// Outgoing transfers take their basis entirely from matching, including when the basis is zero.
+    func validateTransferOutPricing(_ transaction: Transaction) throws {
+      let field: NumericField
+      if transaction.price != 0 {
+        field = .price
+      } else if transaction.expenses != 0 {
+        field = .expenses
+      } else if transaction.explicitTotalCost != nil {
+        field = .totalCost
+      } else if transaction.explicitTotalValue != nil {
+        field = .totalValue
+      } else {
+        return
+      }
+      let requirement = field == .price || field == .expenses ? "must be zero" : "must be omitted"
+      throw CalculationInputError.invalidValue(
+        rowType: self.type, asset: self.asset, date: self.date, field: field.rawValue,
+        reason: requirement + " because matching determines the transferred cost")
     }
 
     func validate(_ value: Decimal, as field: NumericField) throws {
