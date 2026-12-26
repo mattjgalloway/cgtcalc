@@ -7,7 +7,8 @@ public enum CalculationInputError: Error, LocalizedError, Equatable {
     switch self {
     case .invalidValue(let rowType, let asset, let date, let field, let reason):
       let name = asset.isEmpty ? "<empty asset>" : InputCharacters.escaped(asset)
-      return "Invalid \(rowType) input for \(name) on \(DateParser.format(date)): \(field) \(reason)"
+      let when = date.timeIntervalSinceReferenceDate.isFinite ? " on \(DateParser.format(date))" : ""
+      return "Invalid \(rowType) input for \(name)\(when): \(field) \(reason)"
     }
   }
 }
@@ -99,6 +100,10 @@ public enum CalculationInputValidator {
     let date: Date
 
     init(type: String, asset: String, date: Date) throws {
+      guard date.timeIntervalSinceReferenceDate.isFinite else {
+        throw CalculationInputError.invalidValue(
+          rowType: type, asset: asset, date: date, field: "date", reason: "must be finite")
+      }
       if let reason = CalculationInputValidator.assetValidationReason(for: asset) {
         throw CalculationInputError.invalidValue(
           rowType: type,

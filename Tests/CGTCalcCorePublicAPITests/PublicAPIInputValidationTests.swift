@@ -113,6 +113,23 @@ final class PublicAPIInputValidationTests: XCTestCase {
     XCTAssertNoThrow(try CGTEngine.calculate(transactions: [buy], assetEvents: [second]))
   }
 
+  func testRejectsNonfiniteInstantsBeforeCalendarProcessing() {
+    for seconds in [Double.nan, .infinity, -.infinity] {
+      let date = Date(timeIntervalSince1970: seconds)
+      let buy = Transaction(type: .buy, date: date, asset: "A", quantity: 1, price: 10, expenses: 0)
+      let split = AssetEvent(date: date, asset: "A", kind: .split(multiplier: 2))
+      for row in [InputData.transaction(buy), .assetEvent(split)] {
+        XCTAssertThrowsError(try CGTEngine.calculate(inputData: [row])) { error in
+          guard case CalculationInputError.invalidValue(_, "A", let rejected, "date", "must be finite") = error else {
+            return XCTFail("Expected a structured date error")
+          }
+          XCTAssertFalse(rejected.timeIntervalSinceReferenceDate.isFinite)
+          XCTAssertTrue(error.localizedDescription.hasSuffix("for A: date must be finite"))
+        }
+      }
+    }
+  }
+
   func testTimestampedBuysAppearOnceAndIncludeTheEntireThirtiethDay() throws {
     let saleDay = try DateParser.parse("01/03/2020")
     let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 100, price: 10, expenses: 0)
