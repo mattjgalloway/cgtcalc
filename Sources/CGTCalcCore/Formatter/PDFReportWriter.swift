@@ -149,23 +149,19 @@
           let amount = aggregate ? "£\(abs(entry.gain).string)" : ReportDocument.currency(abs(entry.gain))
           let outcome = entry.isBreakEven ? "BREAK-EVEN" : "\(prefix) \(amount)"
           let title = "\(index + 1). SOLD \(disposal.sellTransaction.quantity) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(outcome)"
+          let working = entry.working
           var detailLines: [String] = []
           for match in entry.acquisitionMatches {
             let label = match.kind == .sameDay ? "Same day" : "Bed & breakfast"
-            let restructureSuffix = match.restructureMultiplier != 1 ?
-              " with restructure multiplier \(match.restructureMultiplier.rounded(to: 5).string)" :
-              ""
-            let offsetSuffix = match.eventAdjustment != 0 ?
-              " with offset of £\(entry.displayed(abs(match.eventAdjustment), places: 2).string)" : ""
             detailLines.append(
-              "\(label): \(match.quantity) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string) on \(DateParser.format(match.date))\(restructureSuffix)\(offsetSuffix)")
+              "\(label): \(match.quantity) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string) on \(DateParser.format(match.date))\(working.suffix(for: match))")
           }
 
           if let detail = entry.section104Detail {
             detailLines.append("Section 104: \(detail)")
           }
 
-          let calculationLine = self.detailedCalculationLine(for: entry)
+          let calculationLine = working.line
           let titlePlan = PDFTextPlan(title, width: self.contentWidth - 16, lineHeight: 12, font: self.bodyBoldFont)
           let details = detailLines.map {
             PDFTextPlan($0, width: self.contentWidth - 24, lineHeight: 11, font: self.bodyFont)
@@ -403,10 +399,6 @@
           CGPoint(x: self.margin, y: layout.y),
           CGPoint(x: self.margin + self.contentWidth, y: layout.y)
         ])
-    }
-
-    func detailedCalculationLine(for entry: DisposalReportEntry) -> String {
-      entry.calculationLine
     }
 
     func taxReturnEntry(for summary: TaxYearSummary) -> TaxReturnEntry {

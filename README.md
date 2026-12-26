@@ -159,7 +159,7 @@ The tool can be invoked like so:
 swift run cgtcalc data.txt
 ```
 
-The default report uses multiplication for each disposal. Section 104 rows show the units used from the pool. Displayed prices normally use up to five decimal places, with extra digits for large trades. Small differences below a penny can remain when checking the displayed figures. The engine rounds the gain from the underlying amounts. Aggregate mode shows gross proceeds less allowable costs for every disposal.
+The default report shows the multiplication for each disposal unless rounded unit rates would change the whole-pound result. In that case it shows gross proceeds less exact allowable costs. Allocated expenses and event adjustments retain their precision. Section 104 rows show the units used from the pool. Displayed prices normally use up to five decimal places, with extra digits for large trades. Small differences below a penny can remain when checking the displayed figures. The engine rounds the gain from the underlying amounts. Aggregate mode shows gross proceeds less allowable costs for every disposal.
 
 ```
 # SUMMARY

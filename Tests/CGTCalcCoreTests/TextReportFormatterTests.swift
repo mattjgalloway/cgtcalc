@@ -20,6 +20,34 @@ final class TextReportFormatterTests: XCTestCase {
     }
   }
 
+  func testAllocatedFeeAndRoundedRateAtWholePoundBoundaries() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 1 10 0
+    SELL 01/02/2024 A 1 10 0
+    BUY 02/02/2024 A 10 10 0.01
+    BUY 01/01/2024 B 1 10.000001 0
+    SELL 01/02/2024 B 1 11 0
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    let report = TextReportFormatter().format(result)
+    XCTAssertTrue(report.contains("(1 * 10 + 0.001) ) = -0.001 (rounded down to -1)"))
+    XCTAssertTrue(report.contains("11 gross proceeds - 10.000001 allowable costs = 0.999999 (rounded down to 0)"))
+  }
+
+  func testAllocatedExpensesRemainVisibleWhenUsingTotals() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 X 1 10 0
+    SELL 01/02/2024 X 1 11.001 0
+    BUY 02/02/2024 X 10 10.000001 0.01
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let report = TextReportFormatter().format(result)
+      XCTAssertTrue(report.contains("£0.001 allocated expenses"))
+      XCTAssertTrue(report.contains("11.001 gross proceeds - 10.001001 allowable costs = 0.999999"))
+    }
+  }
+
   func testFormats2024_2025SpecialRateChangeLine() {
     let firstDisposal = TestSupport.disposal(
       asset: "TEST",

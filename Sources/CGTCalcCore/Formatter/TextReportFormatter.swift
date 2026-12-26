@@ -110,17 +110,11 @@ public struct TextReportFormatter {
 
         output += "Matches with:\n"
 
+        let working = entry.working
         if !entry.acquisitionMatches.isEmpty {
           for match in entry.acquisitionMatches {
             let matchDate = DateParser.format(match.date)
-            let restructureMultiplier = match.restructureMultiplier
-            let hasRestructure = restructureMultiplier != 1
-            let restructureSuffix = hasRestructure ?
-              " with restructure multiplier \(restructureMultiplier.rounded(to: 5).string)" : ""
-            let eventOffsetSuffix = match
-              .eventAdjustment != 0 ?
-              " with offset of £\(entry.displayed(abs(match.eventAdjustment), places: 2).string)" : ""
-            let suffix = restructureSuffix + eventOffsetSuffix
+            let suffix = working.suffix(for: match)
             let label = match.kind == .sameDay ? "SAME DAY" : "BED & BREAKFAST"
             output += "  - \(label): \(match.quantity.string) bought on \(matchDate) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string)\(suffix)\n"
           }
@@ -130,7 +124,7 @@ public struct TextReportFormatter {
           output += "  - SECTION 104: \(detail)\n"
         }
 
-        output += "\(entry.calculationLine)\n\n"
+        output += "\(working.line)\n\n"
       }
     }
 

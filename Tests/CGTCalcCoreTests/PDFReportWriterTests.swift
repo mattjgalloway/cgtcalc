@@ -23,6 +23,36 @@ import XCTest
       }
     }
 
+    func testAllocatedFeeAndRoundedRateAtWholePoundBoundaries() throws {
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 A 1 10 0
+      SELL 01/02/2024 A 1 10 0
+      BUY 02/02/2024 A 10 10 0.01
+      BUY 01/01/2024 B 1 10.000001 0
+      SELL 01/02/2024 B 1 11 0
+      """)
+      let result = try CGTEngine.calculate(inputData: rows)
+      let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertTrue(report.contains("(1 * 10 + 0.001) ) = -0.001 (rounded down to -1)"))
+      XCTAssertTrue(report.contains("11 gross proceeds - 10.000001 allowable costs = 0.999999 (rounded down to 0)"))
+    }
+
+    func testAllocatedExpensesRemainVisibleWhenUsingTotals() throws {
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 X 1 10 0
+      SELL 01/02/2024 X 1 11.001 0
+      BUY 02/02/2024 X 10 10.000001 0.01
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+        let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+          .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(report.contains("£0.001 allocated expenses"))
+        XCTAssertTrue(report.contains("11.001 gross proceeds - 10.001001 allowable costs = 0.999999"))
+      }
+    }
+
     func testPDFReportFormatterRendersPDFDataWithExpectedSections() throws {
       let result = ReportFormatterFixtureFactory.makeResult(transactionCount: 160)
       let rendered = try self.makePDFFormatter().render(result)
@@ -125,7 +155,7 @@ import XCTest
     func testPDFDetailedCalculationLineIncludesCostComponents() throws {
       let result = ReportFormatterFixtureFactory.makeResult()
       let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
-      let line = PDFReportFormatter().detailedCalculationLine(for: DisposalReportEntry(disposal: disposal))
+      let line = DisposalReportEntry(disposal: disposal).working.line
       XCTAssertEqual(line, "Calculation: (100 * 12 - 5) - ( (100 * 8) ) = 395")
     }
 
@@ -158,7 +188,7 @@ import XCTest
         section104Matches: [],
         bedAndBreakfastMatches: [match])
 
-      let line = PDFReportFormatter().detailedCalculationLine(for: DisposalReportEntry(disposal: disposal))
+      let line = DisposalReportEntry(disposal: disposal).working.line
       XCTAssertEqual(
         line,
         "Calculation: (10 * 20 - 1) - ( (8 * 12.34567 + 0.8 - 1.25) ) = 100.68464 (rounded down to 100)")
