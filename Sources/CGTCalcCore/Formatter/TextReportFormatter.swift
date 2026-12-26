@@ -27,7 +27,7 @@ public struct TextReportFormatter {
     // Holdings
     output += "\n\n# HOLDINGS\n\n"
     output += self.formatLines(document.holdingRows.map {
-      "\($0.asset): \($0.quantity) units acquired at \($0.averageCost) cost basis"
+      "\($0.asset): \($0.quantity) units, average cost \($0.averageCost) per unit, total allowable cost \($0.totalCost)"
     })
 
     // Spouse transfers out

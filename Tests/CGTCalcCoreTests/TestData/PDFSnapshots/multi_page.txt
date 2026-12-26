@@ -22,8 +22,8 @@ Total losses 0
 Brought-forward losses used 0
 Losses to carry forward 0
 Holdings
-Asset Quantity Average cost basis
-FOO 100 £8
+Asset Quantity Average cost per unit Total allowable cost
+FOO 100 £8 £800
 Transactions
 01/07/2023 BOUGHT 1 of FOO at £10 with £1 expenses
 02/07/2023 SOLD 2 of FOO at £11 with £1 expenses

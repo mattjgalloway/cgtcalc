@@ -69,6 +69,21 @@ import XCTest
       }
     }
 
+    func testHoldingsUseExactClosingCostIndependentOfRoundedRate() throws {
+      let rows = try InputParser.parse(content: """
+      SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.000001
+      BUY 02/01/2024 B 1000000 0.000001 0
+      BUY 03/01/2024 SOLD 5 10 0
+      SELL 04/01/2024 SOLD 5 11 0
+      """)
+      let result = try CGTEngine.calculate(inputData: rows)
+      let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+      XCTAssertTrue(report.contains("Asset Quantity Average cost per unit Total allowable cost"))
+      XCTAssertTrue(report.contains("A 3 £3.33333 £10.000001"))
+      XCTAssertTrue(report.contains("B 1000000 <£0.00001 £1"))
+      XCTAssertFalse(report.contains("SOLD 5 £10 £50"))
+    }
+
     func testPDFReportFormatterRendersPDFDataWithExpectedSections() throws {
       let result = ReportFormatterFixtureFactory.makeResult(transactionCount: 160)
       let rendered = try self.makePDFFormatter().render(result)
@@ -246,7 +261,7 @@ import XCTest
           XCTAssertTrue(text.contains(line), line)
           XCTAssertTrue(pdf.contains(line), line)
         }
-        XCTAssertTrue(text.contains("X: 2 units acquired at £0.41152 cost basis"))
+        XCTAssertTrue(text.contains("X: 2 units, average cost £0.41152 per unit, total allowable cost £0.82304"))
         XCTAssertTrue(pdf.contains("X 2 £0.41152"))
         XCTAssertTrue(pdf.contains("Y 10 £0.00444"))
       }
@@ -341,6 +356,17 @@ import XCTest
       XCTAssertTrue(snapshot.contains("DIVIDEND on 10 for £6"))
     }
 
+    func testHoldingsKeepDistinctIdentifierSuffixesBesideTheirTotals() throws {
+      let prefix = String(repeating: "W", count: 16)
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2020 \(prefix)1 1 11 0
+      BUY 01/01/2020 \(prefix)2 1 22 0
+      """)
+      let result = try CGTEngine.calculate(inputData: rows)
+      let columns = try self.holdingColumns(result)
+      XCTAssertEqual(columns, [prefix + "1" + prefix + "2", "11", "£11£22", "£11£22"])
+    }
+
     func testWideHoldingAmountsRemainCompleteInsideTheTable() throws {
       let price = "123456789012345678901234567890123456"
       let units = "1.2345678901234567890123456789"
@@ -348,12 +374,9 @@ import XCTest
       BUY 01/01/2020 A 1 \(price) 0
       BUY 01/01/2020 B \(units) 1 0
       """)
-      let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(CGTEngine.calculate(inputData: input)))
-      let start = try XCTUnwrap(snapshot.range(of: "Holdings\n")).upperBound
-      let end = try XCTUnwrap(snapshot.range(of: "Transactions\n")).lowerBound
-      let table = snapshot[start ..< end].split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      XCTAssertTrue(table.contains("A 1 £" + price))
-      XCTAssertTrue(table.contains("B " + units + " £1"))
+      let result = try CGTEngine.calculate(inputData: input)
+      let columns = try self.holdingColumns(result)
+      XCTAssertEqual(columns, ["AB", "1" + units, "£" + price + "£1", "£" + price + "£" + units])
     }
 
     func testTableWrapsWidePricesAcrossPagesWithoutDroppingDigits() throws {
@@ -362,15 +385,34 @@ import XCTest
       let price = "123456789012345678901234567890123456"
       let input = (1 ... 40).map { "BUY 01/01/2020 \(asset)\($0) 1 \(price) 0" }.joined(separator: "\n")
       let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input))
-      let snapshot = try self.extractPDFSnapshotText(from: self.renderPDF(result))
-      let start = try XCTUnwrap(snapshot.range(of: "Holdings\n")).upperBound
-      let end = try XCTUnwrap(snapshot.range(of: "Transactions\n")).lowerBound
-      let table = snapshot[start ..< end].filter { !$0.isWhitespace }
-      // PDFKit may read the page by columns, so check the individual headings.
-      for heading in ["Asset", "Quantity", "Averagecostbasis"] {
-        XCTAssertGreaterThanOrEqual(table.components(separatedBy: heading).count - 1, 2)
+      let columns = try self.holdingColumns(result, minimumPages: 2)
+      let amounts = String(repeating: "£" + price, count: 40)
+      XCTAssertEqual(columns[2], amounts)
+      XCTAssertEqual(columns[3], amounts)
+    }
+
+    /// PDFKit can interleave digits from adjacent cells in full-page text.
+    /// Select each column between its actual headings, excluding the source transactions.
+    private func holdingColumns(_ result: CalculationResult, minimumPages: Int = 1) throws -> [String] {
+      let pdf = try XCTUnwrap(PDFDocument(data: self.renderPDF(result)))
+      let titles = ["Asset", "Quantity", "Average cost per unit", "Total allowable cost"]
+      var columns = Array(repeating: "", count: titles.count)
+      let pages = pdf.findString("Quantity", withOptions: []).compactMap(\.pages.first)
+      XCTAssertGreaterThanOrEqual(pages.count, minimumPages)
+      for page in pages {
+        func heading(_ title: String) -> CGRect? {
+          pdf.findString(title, withOptions: []).first { $0.pages.first === page }?.bounds(for: page)
+        }
+        let bottom = heading("Transactions")?.maxY ?? 0
+        let headings = try titles.map { try XCTUnwrap(heading($0)) }
+        let boundaries = headings.map { $0.minX - 3 } + [page.bounds(for: .mediaBox).maxX]
+        for index in headings.indices {
+          let rect = CGRect(x: boundaries[index], y: bottom, width: boundaries[index + 1] - boundaries[index],
+                            height: headings[index].minY - bottom - 1)
+          columns[index] += try XCTUnwrap(page.selection(for: rect)?.string).filter { !$0.isWhitespace }
+        }
       }
-      XCTAssertEqual(table.components(separatedBy: "£" + price).count - 1, 40)
+      return columns
     }
 
     func testPDFSnapshotWithLargeHoldingsRepeatsTableHeaderAndTruncatesText() throws {

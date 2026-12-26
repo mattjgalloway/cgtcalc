@@ -39,7 +39,10 @@
       self.widths = required
       self.rows = rows.map { row in
         let cells = row.enumerated().map { index, value in
-          index == 0 ? [value] : PDFTextPlan.lines(value, width: required[index] - padding, font: font)
+          let lines = PDFTextPlan.lines(value, width: required[index] - padding, font: font)
+          // Keep both ends of unusually long identifiers, including distinguishing suffixes.
+          if index == 0, lines.count > 3 { return [lines[0], "…", lines[lines.count - 1]] }
+          return lines
         }
         let lineCount = cells.map(\.count).max() ?? 1
         let height = CGFloat(lineCount) * Self.lineHeight + 2 * Self.insetY

@@ -34,13 +34,16 @@ extension ReportDocument {
     let asset: String
     let quantity: String
     let averageCost: String
+    let totalCost: String
   }
 
   var holdingRows: [HoldingRow] {
     self.result.holdings.sorted { $0.key < $1.key }.compactMap { asset, holding in
       guard holding.quantity > 0 else { return nil }
       return HoldingRow(asset: asset, quantity: holding.quantity.string,
-                        averageCost: Self.unitRate(holding.averageCost))
+                        averageCost: holding.costBasis > 0 && holding.averageCost.rounded(to: 5) == 0
+                          ? "<£0.00001" : Self.unitRate(holding.averageCost),
+                        totalCost: "£\(holding.costBasis.string)")
     }
   }
 

@@ -288,9 +288,9 @@
         return
       }
 
-      let header = ["Asset", "Quantity", "Average cost basis"]
-      let widths: [CGFloat] = [0.46, 0.24, 0.30]
-      let rows = holdings.map { [$0.asset, $0.quantity, $0.averageCost] }
+      let header = ["Asset", "Quantity", "Average cost per unit", "Total allowable cost"]
+      let widths: [CGFloat] = [0.28, 0.19, 0.24, 0.29]
+      let rows = holdings.map { [$0.asset, $0.quantity, $0.averageCost, $0.totalCost] }
       self.drawTable(title: "Holdings", header: header, rows: rows, widthRatios: widths, layout: &layout)
     }
 
@@ -345,13 +345,9 @@
           layout.context.setStrokeColor(self.colorBorder)
           layout.context.stroke(rect)
           let cell = rect.insetBy(dx: PDFTablePlan.insetX, dy: PDFTablePlan.insetY)
-          if columnIndex == 0, let label = lines.first {
-            layout.drawTruncatedText(label, in: cell, font: self.bodyFont, color: self.colorText)
-          } else {
-            for (index, line) in lines.enumerated() {
-              layout.drawText(line, x: cell.minX, y: cell.minY + CGFloat(index) * PDFTablePlan.lineHeight,
-                              font: self.bodyFont, color: self.colorText)
-            }
+          for (index, line) in lines.enumerated() {
+            layout.drawText(line, x: cell.minX, y: cell.minY + CGFloat(index) * PDFTablePlan.lineHeight,
+                            font: self.bodyFont, color: self.colorText)
           }
           x += rect.width
         }

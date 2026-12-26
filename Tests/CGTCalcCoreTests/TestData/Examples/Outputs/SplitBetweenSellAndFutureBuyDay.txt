@@ -34,7 +34,7 @@ Rounding: per-disposal. These totals cover all supplied disposals. Use figures f
 
 # HOLDINGS
 
-SPLT: 50 units acquired at £2 cost basis
+SPLT: 50 units, average cost £2 per unit, total allowable cost £100
 
 
 # TRANSACTIONS

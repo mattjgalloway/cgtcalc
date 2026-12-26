@@ -41,7 +41,7 @@ Rounding: per-disposal. These totals cover all supplied disposals. Use figures f
 
 # HOLDINGS
 
-FOOBAR: 20 units acquired at £88.7 cost basis
+FOOBAR: 20 units, average cost £88.7 per unit, total allowable cost £1774
 
 
 # TRANSACTIONS

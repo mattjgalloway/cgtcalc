@@ -65,6 +65,20 @@ final class TextReportFormatterTests: XCTestCase {
     }
   }
 
+  func testHoldingsUseExactClosingCostIndependentOfRoundedRate() throws {
+    let rows = try InputParser.parse(content: """
+    SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.000001
+    BUY 02/01/2024 B 1000000 0.000001 0
+    BUY 03/01/2024 SOLD 5 10 0
+    SELL 04/01/2024 SOLD 5 11 0
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    let report = TextReportFormatter().format(result)
+    XCTAssertTrue(report.contains("A: 3 units, average cost £3.33333 per unit, total allowable cost £10.000001"))
+    XCTAssertTrue(report.contains("B: 1000000 units, average cost <£0.00001 per unit, total allowable cost £1"))
+    XCTAssertFalse(report.contains("SOLD: 5 units"))
+  }
+
   func testFormats2024_2025SpecialRateChangeLine() {
     let firstDisposal = TestSupport.disposal(
       asset: "TEST",

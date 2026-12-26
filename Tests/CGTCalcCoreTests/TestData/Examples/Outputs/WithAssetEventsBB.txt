@@ -29,7 +29,7 @@ Rounding: per-disposal. These totals cover all supplied disposals. Use figures f
 
 # HOLDINGS
 
-GB00B3TYHH97: 20 units acquired at £189.02625 cost basis
+GB00B3TYHH97: 20 units, average cost £189.02625 per unit, total allowable cost £3780.525
 
 
 # TRANSACTIONS

@@ -161,6 +161,8 @@ swift run cgtcalc data.txt
 
 The default report shows the multiplication for each disposal unless rounded unit rates would change the whole-pound result. In that case it shows gross proceeds less exact allowable costs. Allocated expenses and event adjustments retain their precision. Section 104 rows show the units used from the pool. Displayed prices normally use up to five decimal places, with extra digits for large trades. Small differences below a penny can remain when checking the displayed figures. The engine rounds the gain from the underlying amounts. Aggregate mode shows gross proceeds less allowable costs for every disposal.
 
+Holdings show the closing total allowable cost from the pool. The average cost per unit is rounded to five decimal places, so multiplying it by the quantity may give a different total. A positive rate that would round to zero appears as `<£0.00001`.
+
 ```
 # SUMMARY
 
@@ -193,7 +195,7 @@ Rounding: per-disposal. These totals cover all supplied disposals. Use figures f
 
 # HOLDINGS
 
-GB00B41YBW71: 500 units acquired at £3.89015 cost basis
+GB00B41YBW71: 500 units, average cost £3.89015 per unit, total allowable cost £1945.075
 
 
 # TRANSACTIONS

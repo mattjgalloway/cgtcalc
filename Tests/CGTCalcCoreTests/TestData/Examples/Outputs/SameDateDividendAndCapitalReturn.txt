@@ -15,7 +15,7 @@ Rounding: per-disposal. These totals cover all supplied disposals. Use figures f
 
 # HOLDINGS
 
-TEST: 200 units acquired at £5.25 cost basis
+TEST: 200 units, average cost £5.25 per unit, total allowable cost £1050
 
 
 # TRANSACTIONS

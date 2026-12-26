@@ -34,7 +34,7 @@ Rounding: per-disposal. These totals cover all supplied disposals. Use figures f
 
 # HOLDINGS
 
-FEE: 70 units acquired at £1 cost basis
+FEE: 70 units, average cost £1 per unit, total allowable cost £70
 
 
 # TRANSACTIONS
