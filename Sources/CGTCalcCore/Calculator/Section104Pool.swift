@@ -30,6 +30,21 @@ struct Section104Pool {
     self.pricingBasis = nil
   }
 
+  /// Unlike an ordinary distribution, ERI can introduce a recurring fraction
+  /// from a restructured unit count, or cancel one left by a previous draw.
+  mutating func creditIncome(_ amount: Decimal, proportion: AllocationRatio?) {
+    let original = self.proportionalCost ?? AllocationRatio(self.costBasis)
+    let combined = proportion.flatMap { original?.adding($0) }
+    self.pricingBasis = nil
+    if let exact = combined?.exactValue {
+      self.costBasis = exact
+      self.proportionalCost = nil
+    } else {
+      self.costBasis += amount
+      self.proportionalCost = combined
+    }
+  }
+
   /// Carry unresolved cost through any change to the basis, including distributions.
   mutating func adjustCost(by amount: Decimal, proportion: AllocationRatio? = nil) {
     self.pricingBasis = nil

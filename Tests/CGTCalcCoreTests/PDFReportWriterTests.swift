@@ -5,6 +5,18 @@ import XCTest
   import PDFKit
 
   final class PDFReportWriterTests: XCTestCase {
+    func testERIRateAndEligibleUnitsAreVisibleInPDF() throws {
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 A 10 10 0
+      ERI 31/12/2024 A 0.000001
+      """)
+      let result = try CGTEngine.calculate(inputData: rows)
+      let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertTrue(report
+        .contains("A ERI at £0.000001 per unit on 10 eligible units, £0.00001 added to pool on 30/06/2025"))
+    }
+
     func testSourceDistributionsRetainSubpennyAmounts() throws {
       let rows = try InputParser.parse(content: """
       BUY 01/01/2024 A 1 10 0

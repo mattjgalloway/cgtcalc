@@ -404,7 +404,7 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
   }
 
   /// https://github.com/mattjgalloway/cgtcalc/issues/38
-  func testIssue38ERIOnRebuyDoesNotReduceEarlierTaxYearGain() throws {
+  func testIssue38DividendOnRebuyDoesNotReduceEarlierTaxYearGain() throws {
     let input = try InputParser.parse(content: """
     BUY 12/02/2023 EQGB 150 210.45 5
     BUY 18/03/2023 EQGB 100 247.8 5
@@ -433,7 +433,7 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
   }
 
   /// Also cover the entitlement date falling between the sale and buyback in issue #38.
-  func testIssue38ERIBetweenSaleAndRebuyUsesUnitsActuallyHeld() throws {
+  func testIssue38DividendBetweenSaleAndRebuyUsesUnitsActuallyHeld() throws {
     let input = try InputParser.parse(content: """
     BUY 01/04/2024 FUND 100 10 0
     SELL 20/09/2024 FUND 40 15 0

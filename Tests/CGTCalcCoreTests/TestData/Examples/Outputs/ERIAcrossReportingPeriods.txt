@@ -1,0 +1,58 @@
+# SUMMARY
+
+Tax year    Gain   Proceeds   Allowable costs   Exemption   Loss carry   Taxable gain
+=====================================================================================
+2024/2025   £40    £600       £560              £3000       £0           £0
+2025/2026   £400   £1500      £1100             £3000       £0           £0
+
+
+# TAX YEAR DETAILS
+
+## TAX YEAR 2024/2025
+
+1 gains with total of 40.
+0 losses with total of 0.
+
+1) SOLD 40 of FUND on 20/09/2024 for GAIN of £40
+Matches with:
+  - BED & BREAKFAST: 40 bought on 05/10/2024 at £14
+Calculation: (40 * 15 - 0) - ( (40 * 14 + 0) ) = 40
+
+## TAX YEAR 2025/2026
+
+1 gains with total of 400.
+0 losses with total of 0.
+
+1) SOLD 100 of FUND on 15/05/2025 for GAIN of £400
+Matches with:
+  - SECTION 104: 100 units at average cost £11
+Calculation: (100 * 15 - 0) - ( (100 * 11) ) = 400
+
+
+# TAX RETURN INFORMATION
+
+Rounding: per-disposal. These totals cover all supplied disposals. Use figures for the relevant asset category when completing an SA108 section.
+
+2024/2025: Disposals = 1, proceeds = 600, allowable costs = 560, total gains = 40, total losses = 0
+    > Brought-forward losses used = 0, losses to carry forward = 0
+    > Gains to (and inc.) 29th October = 40, gains after 29th October = 0
+2025/2026: Disposals = 1, proceeds = 1500, allowable costs = 1100, total gains = 400, total losses = 0
+    > Brought-forward losses used = 0, losses to carry forward = 0
+
+
+# HOLDINGS
+
+NONE
+
+
+# TRANSACTIONS
+
+01/04/2024 BOUGHT 100 of FUND at £10 with £0 expenses
+20/09/2024 SOLD 40 of FUND at £15 with £0 expenses
+05/10/2024 BOUGHT 40 of FUND at £14 with £0 expenses
+15/05/2025 SOLD 100 of FUND at £15 with £0 expenses
+
+
+# ASSET EVENTS
+
+30/09/2024 FUND ERI at £1 per unit on 100 eligible units, £100 added to pool on 30/03/2025

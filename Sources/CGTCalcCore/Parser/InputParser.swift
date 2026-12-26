@@ -139,7 +139,7 @@ public enum InputParser {
     guard let type = AssetEventType(rawValue: fields[0]) else { throw ParserError.unknownLineType(line: lineNumber) }
     let count = switch type {
     case .dividend, .capitalReturn: 5
-    case .split, .unsplit, .restruct: 4
+    case .split, .unsplit, .restruct, .eri: 4
     }
     guard fields.count == count else { throw ParserError.insufficientFields(
       line: lineNumber,
@@ -217,7 +217,7 @@ public enum InputParser {
       explicitTotalCost: explicitTotalCost)
   }
 
-  /// Parses a CAPRETURN, DIVIDEND, SPLIT, UNSPLIT, or RESTRUCT row into an asset-event model.
+  /// Parses an asset event. ERI carries a single GBP rate per unit at period end.
   /// - Parameters:
   ///   - fields: Tokenized input fields.
   ///   - lineNumber: Source line number for diagnostics.
@@ -230,6 +230,11 @@ public enum InputParser {
     let asset = try self.parseAsset(fields[2], lineNumber: lineNumber)
 
     switch type {
+    case .eri:
+      let rate = try parseDecimal(fields[3])
+      try self.validate(rate, as: .eriRate, lineNumber: lineNumber)
+      return AssetEvent(sourceOrder: sourceOrder, date: date, asset: asset, kind: .eri(perUnit: rate))
+
     case .capitalReturn, .dividend:
       let amount = try parseDecimal(fields[3])
       let value = try parseDecimal(fields[4])

@@ -4,6 +4,7 @@ import Foundation
 
 public enum AssetEventType: String, CaseIterable, Sendable {
   case capitalReturn = "CAPRETURN"
+  case eri = "ERI"
   case dividend = "DIVIDEND"
   case split = "SPLIT"
   case unsplit = "UNSPLIT"
@@ -26,6 +27,8 @@ public struct AssetEvent {
   }
 
   public enum Kind {
+    /// Excess reportable income in GBP per unit. The event date is the reporting period end.
+    case eri(perUnit: Decimal)
     case capitalReturn(amount: Decimal, value: Decimal)
     case dividend(amount: Decimal, value: Decimal)
     case split(multiplier: Decimal)
@@ -78,7 +81,7 @@ public struct AssetEvent {
       self.init(id: id, sourceOrder: sourceOrder, date: date, asset: asset, kind: .split(multiplier: multiplier))
     case .unsplit:
       self.init(id: id, sourceOrder: sourceOrder, date: date, asset: asset, kind: .unsplit(multiplier: multiplier))
-    case .capitalReturn, .dividend, .restruct:
+    case .capitalReturn, .dividend, .eri, .restruct:
       throw InitializationError.invalidRestructureType(type)
     }
   }
@@ -132,7 +135,7 @@ public struct AssetEvent {
         date: date,
         asset: asset,
         kind: .dividend(amount: distributionAmount, value: distributionValue))
-    case .split, .unsplit, .restruct:
+    case .split, .unsplit, .restruct, .eri:
       throw InitializationError.invalidDistributionType(type)
     }
   }
@@ -141,6 +144,8 @@ public struct AssetEvent {
 extension AssetEvent {
   var type: AssetEventType {
     switch self.kind {
+    case .eri:
+      .eri
     case .capitalReturn:
       .capitalReturn
     case .dividend:
@@ -176,7 +181,7 @@ extension AssetEvent {
       Distribution(category: .capitalReturn, amount: amount, value: value)
     case .dividend(let amount, let value):
       Distribution(category: .dividend, amount: amount, value: value)
-    case .split, .unsplit, .restruct:
+    case .split, .unsplit, .restruct, .eri:
       nil
     }
   }
@@ -210,7 +215,7 @@ struct UnitRatio {
       self.oldUnits = old
       self.newUnits = new
       self.decimalMultiplier = false
-    case .dividend, .capitalReturn:
+    case .dividend, .capitalReturn, .eri:
       return nil
     }
   }

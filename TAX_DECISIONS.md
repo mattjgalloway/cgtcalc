@@ -90,6 +90,7 @@ Supported same-date behavior:
 - same-asset taxable sells are one effective disposal
 - mixed `SELL` and `SPOUSEOUT` rows share one identification pool and receive pro-rata allocations
 - `SPOUSEIN` participates as a same-day acquisition
+- a single `ERI` row for a share class captures the closing units after the day's trades and events. It can share a date with any otherwise supported combination
 - same-asset/date/type `DIVIDEND` rows form one logical event
 - same-asset/date/type `CAPRETURN` rows form one logical event
 - when `DIVIDEND` and `CAPRETURN` are components on the same asset/date, the Group II share of the accumulation `DIVIDEND` uplift is reflected before the `CAPRETURN` cost-floor validation, regardless of input row order
@@ -190,6 +191,18 @@ Regression standard:
 
 **Accumulation vouchers.** Enter the retained taxable income as `DIVIDEND`, excluding equalisation. Omit `CAPRETURN` for equalisation retained in the fund. Each explicit `CAPRETURN` instructs the calculator to deduct capital. See the [worked example for both share classes](README.md#accounting-for-dividends).
 
+### Excess reportable income on reporting offshore funds
+
+**Scope.** For an ordinary UK-resident investor holding a reporting fund, `ERI` supplies the amount of excess chargeable as income in GBP per eligible unit for one share class. The date is the final day of the reporting period. Each asset and day accepts one non-negative rate. If the rate or eligible quantity is zero, the adjustment is zero. The caller determines reporting status, any required income adjustments and currency conversion. The calculator covers the CGT cost effect only.
+
+**Entitlement.** Under [regulation 94(3A) and (4), HMRC IFM13326](https://www.gov.uk/hmrc-internal-manuals/investment-funds/ifm13326), include the part of a disposal identified under section 106A with an acquisition in the next reporting period. For the supported histories, the closing pool already contains these units. For example, 60 units held plus 40 matched across the boundary qualify for 100 units of ERI. An ordinary `DIVIDEND` on the same date would require 60. Neither an extra acquisition nor a second addition of the matched units is needed. `ERI` does not close a Group II period, change the equalisation cost floor or adjust a matched purchase.
+
+**Timing.** [Regulation 99 and HMRC IFM13372](https://www.gov.uk/hmrc-internal-manuals/investment-funds/ifm13372) give the fund distribution date as the usual date of expenditure and bring a qualifying amount forward immediately before an earlier disposal of the interest. The calculator adds six calendar months to the period end, using the last available day for shorter months. The period-end amount stays fixed in GBP through subsequent changes in units.
+
+**Project interpretation for pooled holdings.** Credit the entire amount once at the earlier of the distribution date and the first subsequent draw on that Section 104 holding. A sale fully identified with purchases leaves the pool intact. A partial draw receives its proportion of the adjusted pooled cost, including any intervening purchases in the denominator. For 100 eligible units at £1 ERI and 100 further purchases, selling 50 from the pool before distribution uses £25 of the £100 credit. The remaining £75 stays in the pool. The project applies the same cost allocation to outgoing spouse transfers. The cited guidance does not give a worked allocation for this combination of interim trades. Closing holdings settle every supplied credit even if the distribution date is later than the final input.
+
+**Limits and checks.** Assume complete matching history and consecutive reporting periods. A 30-day match crossing multiple supplied period ends cannot be represented by this closing balance and fails validation. Missing period ends cannot be inferred. Supply zero-rate periods where relevant. Ratios from unit changes use the same [checked fractions and decimal fallback](#precision-guarantees-and-limits) as pool draws. See [the worked example](README.md#excess-reportable-income-eri-on-reporting-offshore-funds) and [the regression tests](Tests/CGTCalcCoreTests/ExcessReportableIncomeTests.swift).
+
 ### `CAPRETURN` means capital return / equalisation
 
 - Decision: `CAPRETURN` rows reduce allowable cost.
@@ -240,7 +253,7 @@ Regression standard:
 - Decision: credit `DIVIDEND` to Section 104 on the effective date. The same-day and 30-day rules identify the acquisition and its cost for a disposal. Income earned later on units still held increases the pool for subsequent disposals.
 - The units actually held determine entitlement. If an event falls between a sale and its matched rebuy, the actual holding can be smaller than the Section 104 holding.
 - Sources: [HMRC share identification guidance](https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg51560), [HMRC reporting fund guidance](https://www.gov.uk/government/publications/offshore-funds-self-assessment-helpsheet-hs265/hs265-offshore-funds), [issue #38](https://github.com/mattjgalloway/cgtcalc/issues/38)
-- Tests: `testIssue38ERIOnRebuyDoesNotReduceEarlierTaxYearGain` and `testIssue38ERIBetweenSaleAndRebuyUsesUnitsActuallyHeld` in `CGTEngineRuleIntegrationTests.swift`.
+- Tests: `testIssue38DividendOnRebuyDoesNotReduceEarlierTaxYearGain` and `testIssue38DividendBetweenSaleAndRebuyUsesUnitsActuallyHeld` in `CGTEngineRuleIntegrationTests.swift`.
 
 ### Equalisation can adjust matched rebuy cost through the next outbound date
 

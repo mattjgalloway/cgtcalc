@@ -34,7 +34,8 @@ Derive expected results from the original inputs, using integer arithmetic or fr
 - 30-day-after matching
 - Section 104 pooled matching
 - `SPLIT` / `UNSPLIT` / `RESTRUCT` support across matching paths
-- `CAPRETURN` and `DIVIDEND` support with current semantics
+- `CAPRETURN` and `DIVIDEND` with physical entitlement and strict voucher checks
+- [`ERI` per unit](README.md#excess-reportable-income-eri-on-reporting-offshore-funds) with period-end identification and a dated pool cost adjustment
 - grouped same-day distribution amount validation
 - strict numeric token parsing (optional `£`, valid thousands separators, no scientific notation)
 - oversell rejection with explicit errors

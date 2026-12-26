@@ -47,6 +47,7 @@ public enum CalculationInputValidator {
   /// Field semantics are identical for text input and direct Swift callers.
   enum NumericField: String {
     case quantity, price, expenses, amount, value, multiplier
+    case eriRate = "ERI per unit"
     case totalCost = "explicit total cost"
     case totalValue = "explicit total value"
     case oldUnits = "ratio old units"
@@ -57,7 +58,7 @@ public enum CalculationInputValidator {
       switch self {
       case .quantity, .amount, .multiplier, .oldUnits, .newUnits:
         return value > 0 ? nil : "must be greater than zero"
-      case .price, .expenses, .totalCost, .totalValue, .value:
+      case .price, .expenses, .totalCost, .totalValue, .value, .eriRate:
         return value >= 0 ? nil : "must not be negative"
       }
     }
@@ -94,6 +95,7 @@ public enum CalculationInputValidator {
     }
 
     var eventIDs = SourceIdentities()
+    var reportingPeriods = Set<CalculationTimeline.DayKey>()
     for event in assetEvents {
       guard eventIDs.insert(event.id, sources: event.sourceIDs) else {
         throw CalculationInputError.invalidValue(
@@ -102,6 +104,14 @@ public enum CalculationInputValidator {
       }
       let row = try Row(type: event.type.rawValue, asset: event.asset, date: event.date)
       switch event.kind {
+      case .eri(let perUnit):
+        try row.validate(perUnit, as: .eriRate)
+        let period = CalculationTimeline.dayKey(asset: event.asset, date: event.date)
+        guard reportingPeriods.insert(period).inserted else {
+          throw CalculationInputError.invalidValue(
+            rowType: event.type.rawValue, asset: event.asset, date: event.date,
+            field: "reporting period end", reason: "must be unique for this asset")
+        }
       case .capitalReturn(let amount, let value), .dividend(let amount, let value):
         try row.validate(amount, as: .amount)
         try row.validate(value, as: .value)

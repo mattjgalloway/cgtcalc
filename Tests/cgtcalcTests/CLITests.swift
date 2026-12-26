@@ -9,6 +9,26 @@ final class CLITests: XCTestCase {
     XCTAssertTrue(result.stdout.contains("--rounding"))
   }
 
+  func testERIRateUsesPeriodEndUnitsAndReportsInputErrors() throws {
+    let input = """
+    BUY 01/04/2024 F 100 10 0
+    SELL 20/09/2024 F 40 15 0
+    ERI 30/09/2024 F 1
+    BUY 05/10/2024 F 40 14 0
+    SELL 15/05/2025 F 100 15 0
+    """
+    for arguments in [["-"], ["-", "--rounding", "aggregate"]] {
+      let result = try self.runCLI(arguments: arguments, stdin: input)
+      XCTAssertEqual(result.status, 0)
+      XCTAssertTrue(result.stdout.contains("F ERI at £1 per unit on 100 eligible units, £100 added to pool"))
+      XCTAssertTrue(result.stdout.contains("total gains = 400, total losses = 0"))
+    }
+    let invalid = try self.runCLI(arguments: ["-"], stdin: "# rate\nERI 30/09/2024 F -1")
+    XCTAssertNotEqual(invalid.status, 0)
+    XCTAssertTrue(invalid.stderr.contains("Line 2: Invalid ERI per unit"))
+    XCTAssertEqual(invalid.stdout, "")
+  }
+
   func testCLIReadsFromStdin() throws {
     let input = """
     BUY 01/01/2020 TEST 10 1 0

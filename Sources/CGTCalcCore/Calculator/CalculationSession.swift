@@ -4,11 +4,13 @@ struct CalculationSession {
   struct Output {
     let disposals: [Disposal]
     let holdings: [String: Section104Holding]
+    let eriAdjustments: [UUID: ERIAdjustment]
     let spouseTransfersOut: [SpouseTransferOut]
   }
 
   struct AssetLedger {
     var holding = Section104Pool()
+    var processor = Section104Processor()
     var usedBuyQuantities: [UUID: Decimal] = [:]
     var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
     var nextAction = 0
@@ -67,11 +69,14 @@ struct CalculationSession {
     while ledger.nextAction < schedule.actions.count {
       let action = schedule.actions[ledger.nextAction]
       if let date, action.date > date { break }
+      // A period ending on this outbound day must see the balance after its draw.
+      // Leave it on the cursor for the next replay, including the final settlement.
+      if action.date == date, case .event(let event) = action, case .eri = event.kind { break }
       if beforePurchases, action.date == date, case .buy = action { break }
       ledger.nextAction += 1
     }
     guard start != ledger.nextAction else { return }
-    ledger.holding = try Section104Processor.processActions(
+    ledger.holding = try ledger.processor.processActions(
       Array(schedule.actions[start ..< ledger.nextAction]), into: ledger.holding,
       usedBuyQuantities: ledger.usedBuyQuantities, allocatedCapitalReturns: ledger.allocatedCapitalReturns,
       groupIICost: self.distributions.groupIICost)
@@ -85,16 +90,20 @@ struct CalculationSession {
     }
 
     var finalHoldings: [String: Section104Holding] = [:]
+    var adjustments: [UUID: ERIAdjustment] = [:]
     // Closing errors follow asset order, then event date within the asset.
     for (asset, schedule) in self.schedules.sorted(by: { $0.key < $1.key }) {
       var ledger = state.ledgers[asset, default: AssetLedger()]
       try self.replay(schedule, through: nil, ledger: &ledger)
+      try ledger.processor.income.settle(through: nil, into: &ledger.holding)
+      adjustments.merge(ledger.processor.income.adjustments, uniquingKeysWith: { first, _ in first })
       finalHoldings[asset] = Section104Processor.closingHolding(ledger.holding)
     }
 
     return Output(
       disposals: state.disposals,
       holdings: finalHoldings,
+      eriAdjustments: adjustments,
       spouseTransfersOut: state.spouseTransfersOut.sorted {
         CalculationTimeline.transactionSortsBefore($0.transaction, $1.transaction)
       })
@@ -155,6 +164,10 @@ struct CalculationSession {
       allocatedCapitalReturns: &ledger.allocatedCapitalReturns,
       distributions: self.distributions)
 
+    // Purchases arrive in date order. Only the furthest match needs checking.
+    if let last = identification.matches.last {
+      try ERILedger.validateMatch(from: outboundDate, to: last.buyTransaction.date, events: schedule.events)
+    }
     for match in identification.matches {
       ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity
     }
@@ -165,9 +178,10 @@ struct CalculationSession {
       ledger.holding.settleLegacyExit(correction: correction)
     }
     try self.replay(schedule, through: outboundDate, ledger: &ledger)
+    let poolUnits = groupedQuantity - identification.saleUnits
+    try ledger.processor.income.settle(through: outboundDate, beforeDraw: poolUnits > 0, into: &ledger.holding)
     let processedHolding = ledger.holding
-    let draw = Section104Processor.draw(
-      quantityNeeded: groupedQuantity - identification.saleUnits, holding: processedHolding)
+    let draw = Section104Processor.draw(quantityNeeded: poolUnits, holding: processedHolding)
     let matchedQuantity = identification.saleUnits + draw.quantity
     guard QuantityMaths.isReconciledMatch(requested: groupedQuantity, matched: matchedQuantity) else {
       if let laterDate = self.firstLaterAcquisitionDate(

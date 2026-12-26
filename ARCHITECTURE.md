@@ -67,9 +67,17 @@ flowchart TD
 
 ### Physical entitlement and tax identification
 
-The two balances can differ between a sale and a matched repurchase. Physical trades determine the amounts eligible for a distribution. The Section 104 holding determines pooled disposal prices. A sale matched to a later buy can leave the pool untouched while still reducing the physical balance.
+The two balances can differ between a sale and a matched repurchase. Physical trades determine the units eligible for `DIVIDEND` and `CAPRETURN`. The Section 104 holding determines pooled disposal prices. A sale matched to a later buy can leave the pool untouched while still reducing the physical balance.
 
 Each `AssetSchedule` indexes purchase days, same-day reservations, the next outbound and ordered pool actions. The matcher searches from the sale day through day 30. A later purchase first reserves its own day's outbounds. Each `AssetLedger` stores the live pool, buy-date units already used, equalisation attributed to matches and the next action to replay. `CapitalReturnAllocation` records each event's matched units, value and cost. Final settlement requires the physical entitlement and applies any remaining value once.
+
+### Reporting fund income
+
+A single `ERI` rate per asset and UTC day passes through the physical distribution plan without closing the Group II period. The session leaves that day's `ERI` on the action cursor until the outbound group is complete. The next replay, including final replay, sees the closing units. Units identified with purchases after period end already remain in that balance. The furthest identified purchase determines whether a match crosses more than one supplied boundary.
+
+Each asset's `Section104Processor` owns an [`ERILedger`](Sources/CGTCalcCore/Calculator/ERILedger.swift). It fixes the GBP amount from the period-end `UnitBalance` and schedules a credit six months later. Replay settles due credits before each action day and before pricing outbounds. A draw on the pool also settles outstanding credits immediately before pricing. Final replay settles the rest. `Section104Pool.creditIncome` can recover an exact cost when a recurring income amount cancels a previous fraction.
+
+`CalculationResult.eriAdjustments` maps each source event ID to its eligible units, amount, distribution date and effective date. Manually assembled summaries do not replay events and leave this map empty. Both renderers preserve the supplied rate and use `ReportPrecision` for derived units and amounts. See the [timing assumptions](TAX_DECISIONS.md#excess-reportable-income-on-reporting-offshore-funds).
 
 ### Quantities and costs
 
@@ -90,6 +98,7 @@ The [allocation and tolerance rules](TAX_DECISIONS.md#precision-and-rounding-arc
 Apply the [independent expectation checks](docs/shared/common/testing.md#choose-an-independent-expectation) at the layer where the calculation or rendering decision is made.
 
 - Test pricing, entitlement, matching, pool accounting and annual reporting directly. `GeneratedMatchingTests` compares two sales against independent integer-pence arithmetic in both modes and input orders.
+- Use `ExcessReportableIncomeTests` for period-end balances, later acquisitions, dated cost credits and their interaction with other fund events. The `ERIAcrossReportingPeriods` example checks the end-to-end report.
 - Use `AllocationRatioTests` for cancellation and checked limits, and `PoolPrecisionTests` for source order, basis changes and transfers. Use `DistributionAllocationTests`, `GroupIIEntitlementTests` and `AssetEventValidatorTests` for distribution reconciliation, cost floors and physical exits. Use `AggregateAllocationTests` and `TaxYearSummarizerTests` to check annual totals and carry against the selected policy.
 - Exercise public contracts through `CGTCalcCorePublicAPITests`. Run invalid examples and output-file checks against the real CLI via `cgtcalcTests`.
 - Read fixtures from the source tree. SwiftPM excludes `TestData` from products. Keep financial values out of private comparison failures.

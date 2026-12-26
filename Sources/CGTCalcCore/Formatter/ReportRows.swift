@@ -90,6 +90,17 @@ extension ReportDocument {
     self.result.assetEvents.map { event in
       let prefix = "\(DateParser.format(event.date)) \(event.asset)"
       switch event.kind {
+      case .eri(let perUnit):
+        let rate = "\(prefix) ERI at £\(perUnit.string) per unit"
+        guard let adjustment = self.result.eriAdjustments[event.id] else { return rate }
+        let precision = ReportPrecision(unitPrice: perUnit)
+        let units = precision.quantity(adjustment.eligibleUnits)
+        let amount = precision.amount(adjustment.amount)
+        let applied = DateParser.format(adjustment.appliedDate)
+        let unitLabel = units == 1 ? "unit" : "units"
+        let line = "\(rate) on \(units.string) eligible \(unitLabel), £\(amount.string) added to pool on \(applied)"
+        guard adjustment.appliedDate < adjustment.distributionDate else { return line }
+        return "\(line) (fund distribution date \(DateParser.format(adjustment.distributionDate)))"
       case .split(let multiplier):
         return "\(prefix) SPLIT by \(multiplier.string)"
       case .unsplit(let multiplier):

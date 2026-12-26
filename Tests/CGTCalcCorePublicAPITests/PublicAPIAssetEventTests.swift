@@ -7,6 +7,32 @@ final class PublicAPIAssetEventTests: XCTestCase {
     try DateParser.parse(value)
   }
 
+  func testPeriodEndRateAndResolvedIncomeFromPublicAPI() throws {
+    let trade = try Transaction(
+      type: .buy,
+      date: self.date("01/01/2024"),
+      asset: "F",
+      quantity: 8,
+      price: 2,
+      expenses: 0)
+    let day = try self.date("31/12/2024")
+    let event = AssetEvent(date: day, asset: "F", kind: .eri(perUnit: Decimal(1) / 8))
+    let result = try CGTEngine.calculate(transactions: [trade], assetEvents: [event])
+    let item = try XCTUnwrap(result.eriAdjustments[event.id])
+    XCTAssertEqual(item.eligibleUnits, 8)
+    XCTAssertEqual(item.amount, 1)
+    XCTAssertEqual(item.distributionDate, try self.date("30/06/2025"))
+    XCTAssertEqual(result.holdings["F"]?.costBasis, 17)
+    XCTAssertEqual(result.groupedAssetEvents.first?.id, event.id)
+    XCTAssertEqual(AssetEventType(rawValue: "ERI"), .eri)
+    for rate in [Decimal.nan, -1] {
+      let invalid = AssetEvent(date: day, asset: "F", kind: .eri(perUnit: rate))
+      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [trade], assetEvents: [invalid]))
+    }
+    let duplicate = AssetEvent(date: day.addingTimeInterval(60), asset: "F", kind: .eri(perUnit: 2))
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [trade], assetEvents: [event, duplicate]))
+  }
+
   func testCanConstructAndInspectAssetEventsFromPublicAPI() throws {
     let split = try AssetEvent(
       type: .split,

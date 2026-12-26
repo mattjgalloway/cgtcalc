@@ -79,12 +79,7 @@ enum BedAndBreakfastMatcher {
       if let endDate, event.date > endDate {
         return false
       }
-      return switch event.kind {
-      case .capitalReturn, .dividend:
-        true
-      case .split, .unsplit, .restruct:
-        false
-      }
+      return event.distribution != nil
     }
 
     // Only the first distribution closes this purchase's Group II period.
@@ -113,7 +108,7 @@ enum BedAndBreakfastMatcher {
           totalValue: value,
           allocatedQuantity: matchedQuantityOnEventDateBasis.value,
           totalQuantity: amount)
-      case .split, .unsplit, .restruct:
+      case .split, .unsplit, .restruct, .eri:
         continue
       }
     }
@@ -136,12 +131,7 @@ enum BedAndBreakfastMatcher {
       if let endDate, event.date > endDate {
         return false
       }
-      return switch event.kind {
-      case .split, .unsplit, .restruct:
-        true
-      case .capitalReturn, .dividend:
-        false
-      }
+      return UnitRatio(event) != nil
     }
   }
 

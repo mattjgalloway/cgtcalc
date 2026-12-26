@@ -29,7 +29,7 @@ Important assumption:
 
 The calculator accepts acquisitions and asset events from 6 April 2008. The built-in annual exempt amounts cover disposals from **6 April 2013 to 5 April 2027 inclusive** (tax years `2013/2014` through `2026/2027`). For other disposal years within the supported input period, the CLI reports missing rates. Swift callers can supply a `TaxRateProvider` for those years.
 
-For [fund distributions](#accounting-for-dividends), equalisation paid back to you reduces allowable cost. Taxable income retained in accumulation units increases allowable cost.
+For [fund distributions](#accounting-for-dividends), equalisation paid back to you reduces allowable cost. Taxable income retained in accumulation units increases allowable cost. Use [`ERI` for reporting offshore funds](#excess-reportable-income-eri-on-reporting-offshore-funds) to enter excess reportable income per unit.
 
 For interpretation choices and implementation policies that affect tax outcomes, see [TAX_DECISIONS.md](TAX_DECISIONS.md).
 
@@ -138,6 +138,7 @@ The full list of kinds of data are as follows:
 | `SPOUSEOUT` | Transaction  | No-gain/no-loss transfer out to spouse/civil partner (costed using normal share-identification ordering) | `<DATE> <ASSET> <AMOUNT>` |
 | `CAPRETURN` | Asset event  | Deduct equalisation paid back to you from allowable cost | `<DATE> <ASSET> <AMOUNT> <VALUE>` |
 | `DIVIDEND`  | Asset event  | Add retained taxable income (excluding equalisation) to allowable cost | `<DATE> <ASSET> <AMOUNT> <VALUE>` |
+| `ERI`       | Asset event  | Add excess reportable income for a reporting offshore fund | `<PERIOD_END> <ASSET> <GBP_PER_UNIT>` |
 | `SPLIT`     | Asset event  | Stock split     | `<DATE> <ASSET> <MULTIPLIER>` |
 | `UNSPLIT`   | Asset event  | Stock un-split  | `<DATE> <ASSET> <MULTIPLIER>` |
 | `RESTRUCT`  | Asset event  | Exact-ratio share restructure using old:new units | `<DATE> <ASSET> <OLD>:<NEW>` |
@@ -263,7 +264,7 @@ The March row closes the period for the first 100 units. Only the 20 bought in A
 - `CAPRETURN` and `DIVIDEND` should be dated using the effective / entitlement date for the holding, not merely the later cash reporting date.
 - `DIVIDEND` adds allowable cost to the Section 104 pool on its effective date. Same-day and 30-day matches use the acquisition cost, including any applicable `CAPRETURN` adjustment.
 - `CAPRETURN` supports fund equalisation cost reductions, not general company capital distributions. A return exceeding the remaining allowable cost attributable to its units is rejected rather than treated as a part disposal.
-- Same-day rows for one asset/date/type form one logical event: both their amounts and values are summed before validation and cost-basis apportionment.
+- The calculator groups `DIVIDEND` and `CAPRETURN` rows separately by asset and date. It sums amounts and values before validation and cost allocation.
 - When both event types occur for one asset/date, `DIVIDEND` is applied before `CAPRETURN` cost-floor validation regardless of input row order.
 - A distribution cannot share its entitlement date with a transaction or restructure for the same asset; date-only input cannot determine which units participate.
 - The summed `DIVIDEND` amount must match the holding quantity on that date.
@@ -276,21 +277,25 @@ The March row closes the period for the first 100 units. Only the 20 bought in A
 
 ### Excess Reportable Income (ERI) on reporting offshore funds
 
-`cgtcalc` does not currently have a dedicated `ERI` input row type.
+Use one `ERI` row per share class and reporting period. Enter the **last day of the fund’s reporting period** and the **qualifying excess in pounds per unit**. For example, if the fund reports 2.5p per unit for the period ending 30 September 2024, enter `ERI 30/09/2024 FUND 0.025`. Convert foreign currency to GBP before entry. The calculator works out the number of eligible units and the total.
 
-To model ERI for CGT cost-basis purposes, enter it as a `DIVIDEND` asset event:
+If you used `DIVIDEND` to model this same income, **replace that row**. Keeping both would count it twice. Leave ordinary accumulation distributions as `DIVIDEND`. An `ERI` row leaves the equalisation period and voucher checks unchanged.
 
-- `AMOUNT`: the units that the ERI amount applies to
-- `VALUE`: the total ERI amount for those units
+#### A sale and repurchase across the reporting period end
 
-Date the row using the holding entitlement / effective date for CGT cost basis (typically the fund period-end entitlement basis), not a later broker payment or statement date.
+```text
+BUY 01/04/2024 FUND 100 10 0
+SELL 20/09/2024 FUND 40 15 0
+ERI 30/09/2024 FUND 1.00
+BUY 05/10/2024 FUND 40 14 0
+SELL 15/05/2025 FUND 100 15 0
+```
 
-Why this matters:
+On 30 September you hold 60 units. The October purchase matches the 40 sold in September, so **100 units qualify** for ERI under the [cross-period rule](https://www.gov.uk/hmrc-internal-manuals/investment-funds/ifm13326). The first sale gains £40. The £100 ERI increases the pooled cost to £1,100, leaving a £400 gain on the final sale. See the [full report](Tests/CGTCalcCoreTests/TestData/Examples/Outputs/ERIAcrossReportingPeriods.txt).
 
-- the total ERI for units held at period end increases the pooled cost available to later Section 104 matches
-- event-date holding validation uses the row date, so incorrect dating can fail validation or misallocate the adjustment
-
-Important: income-tax reporting of ERI (for example SA106 timing) is separate and follows HMRC offshore-fund rules; this section is only about the CGT cost-basis treatment in this calculator.
+- Include all trades through the full 30-day matching window, even across tax years. The calculation uses the closing balance after trades and any unit change on the period end. A zero rate or zero eligible units gives a zero adjustment.
+- The [usual cost adjustment date](https://www.gov.uk/hmrc-internal-manuals/investment-funds/ifm13372) is six months after period end. For an earlier disposal that draws on the pool, the calculator adds the credit just before that draw. A partial draw consumes its share and leaves the rest in the pool. Closing holdings include all scheduled credits from the rows supplied, even if the last trade predates the distribution.
+- Use this for ordinary UK reporting-fund holdings with a uniform qualifying rate and consecutive reporting periods. A match spanning two supplied period ends is rejected. The calculator cannot detect omitted periods, determine reporting status or calculate income tax. See the [assumptions for interim trades](TAX_DECISIONS.md#excess-reportable-income-on-reporting-offshore-funds).
 
 ## Extending
 

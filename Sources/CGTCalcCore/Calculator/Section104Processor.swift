@@ -2,7 +2,9 @@ import Foundation
 
 // MARK: - Section 104 Processor
 
-enum Section104Processor {
+struct Section104Processor {
+  var income = ERILedger()
+
   /// Builds the chronological stream of buys and asset events to replay into a Section 104 holding.
   /// - Parameters:
   ///   - buys: Candidate buys for one asset.
@@ -44,7 +46,7 @@ enum Section104Processor {
   ///   - holding: The starting Section 104 holding state.
   ///   - usedBuyQuantities: Buy-date quantities already used by same-day or B&B matching.
   /// - Returns: The updated holding after all actions are applied.
-  static func processActions(
+  mutating func processActions(
     _ actions: [Action],
     into holding: Section104Pool,
     usedBuyQuantities: [UUID: Decimal],
@@ -53,10 +55,9 @@ enum Section104Processor {
   {
     var updatedHolding = holding
 
-    for actionsOnDate in Dictionary(grouping: actions, by: \.date)
-      .sorted(by: { $0.key < $1.key })
-      .map({ $0.value.sorted(by: self.actionSortsBefore) })
-    {
+    for (date, dayActions) in Dictionary(grouping: actions, by: \.date).sorted(by: { $0.key < $1.key }) {
+      try self.income.settle(through: date, into: &updatedHolding)
+      let actionsOnDate = dayActions.sorted(by: Self.actionSortsBefore)
       let buys = actionsOnDate.compactMap { action -> Transaction? in
         guard case .buy(let buy) = action else { return nil }
         return buy
@@ -84,8 +85,14 @@ enum Section104Processor {
     let cost: Decimal
     let matches: [Section104Match]
     let proportionalCost: AllocationRatio?
+    let remainingProportion: AllocationRatio?
 
-    static var empty: Draw { Draw(quantity: 0, cost: 0, matches: [], proportionalCost: AllocationRatio(0)) }
+    static var empty: Draw { Draw(
+      quantity: 0,
+      cost: 0,
+      matches: [],
+      proportionalCost: AllocationRatio(0),
+      remainingProportion: nil) }
   }
 
   /// Price a single draw before attributing it to the original acquisitions.
@@ -102,13 +109,15 @@ enum Section104Processor {
     let original = holding.proportionalCost ?? AllocationRatio(poolCostBasis)
     let available = holding.units.fraction ?? AllocationRatio(poolQuantity)
     let proportionalCost = consumesEntirePool ? original : available.flatMap { original?.share(targetQuantity, of: $0) }
+    let remainder = proportionalCost.flatMap { original?.adding($0.negated) }
+    let hasFraction = holding.proportionalCost != nil || holding.units.fraction != nil
     let targetCost: Decimal = if consumesEntirePool {
       poolCostBasis
-    } else if holding.proportionalCost != nil || holding.units.fraction != nil,
-              let exact = proportionalCost?.exactValue,
-              exact >= 0, exact <= poolCostBasis
-    {
+    } else if hasFraction, let exact = proportionalCost?.exactValue, exact >= 0, exact <= poolCostBasis {
       exact
+    } else if hasFraction, let balance = remainder?.exactValue, balance >= 0, balance <= poolCostBasis {
+      // Settle division residue on this recurring draw when the remaining cost is exact.
+      poolCostBasis - balance
     } else {
       basis.draw(targetQuantity, remainingQuantity: poolQuantity, remainingCost: poolCostBasis)
     }
@@ -141,7 +150,7 @@ enum Section104Processor {
       quantity: targetQuantity,
       cost: targetCost,
       matches: matches,
-      proportionalCost: proportionalCost)
+      proportionalCost: proportionalCost, remainingProportion: remainder)
   }
 
   /// Price the remaining provenance once at the reporting boundary. Interim
@@ -175,8 +184,7 @@ enum Section104Processor {
       quantity: holding.quantity)
     updatedHolding.units.add(-draw.quantity)
     updatedHolding.costBasis -= draw.cost
-    let original = holding.proportionalCost ?? AllocationRatio(holding.costBasis)
-    let remainder = draw.proportionalCost.flatMap { original?.adding($0.negated) }
+    let remainder = draw.remainingProportion
     updatedHolding.proportionalCost = remainder?.exactValue == updatedHolding.costBasis ? nil : remainder
     updatedHolding.pool = self.applyingMatches(draw.matches, to: updatedHolding.pool)
     return updatedHolding
@@ -188,15 +196,18 @@ enum Section104Processor {
   ///   - holding: The holding to update.
   ///   - matchedCapitalReturn: Any portion of equalisation already attributed to matched acquisitions.
   /// - Returns: The adjusted holding.
-  static func applyAssetEvent(
+  mutating func applyAssetEvent(
     _ event: AssetEvent,
     to holding: Section104Pool,
     matchedCapitalReturn: CapitalReturnAllocation? = nil,
     groupIICost: Decimal? = nil) throws -> Section104Pool
   {
     switch event.kind {
+    case .eri(let perUnit):
+      try self.income.record(event, perUnit: perUnit, units: holding.units)
+      return holding
     case .split, .unsplit, .restruct:
-      return self.applyRestructureEvents([event], to: holding)
+      return Self.applyRestructureEvents([event], to: holding)
     case .capitalReturn:
       var adjustedHolding = holding
       guard let groupIICost else { throw CapitalReturnAllocation.SettlementError.missingEntitlement }

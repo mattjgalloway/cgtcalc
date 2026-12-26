@@ -39,6 +39,8 @@ enum CalculationTimeline {
       }
     }
     for event in assetEvents {
+      // ERI snapshots the close, after all transactions and other events for this day.
+      if case .eri = event.kind { continue }
       let key = self.dayKey(asset: event.asset, date: event.date)
       rowTypesByKey[key, default: []].append(event.type.rawValue)
       if event.distribution == nil {
@@ -140,6 +142,8 @@ enum CalculationTimeline {
 
   static func priority(for event: AssetEvent) -> Int {
     switch event.kind {
+    case .eri:
+      6
     case .dividend:
       2
     case .capitalReturn:

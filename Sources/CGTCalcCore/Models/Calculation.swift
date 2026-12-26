@@ -318,6 +318,14 @@ public struct SpouseTransferOut: Identifiable {
   }
 }
 
+/// Cost adjustment for a reporting fund, keyed by the source ERI event in the calculation result.
+public struct ERIAdjustment {
+  public let eligibleUnits: Decimal
+  public let amount: Decimal
+  public let distributionDate: Date
+  public let appliedDate: Date
+}
+
 // MARK: - Calculation Result
 
 public struct CalculationResult {
@@ -325,13 +333,15 @@ public struct CalculationResult {
   /// Engine results retain input order, with dates normalized to UTC days and missing orders assigned.
   public let transactions: [Transaction]
   public let assetEvents: [AssetEvent]
+  /// Computed by the engine. Independently assembled results do not replay the input.
+  public let eriAdjustments: [UUID: ERIAdjustment]
   public let lossCarryForward: Decimal
   public let holdings: [String: Section104Holding]
   public let spouseTransfersOut: [SpouseTransferOut]
   public let roundingMode: RoundingMode
 
   /// Distribution rows before entitlement normalization, grouped with their original input IDs.
-  /// Restructures remain individual events.
+  /// Restructures and ERI rates remain individual events.
   public var groupedAssetEvents: [AssetEvent] {
     CalculationTimeline.groupDistributions(self.assetEvents)
   }
@@ -392,8 +402,10 @@ public struct CalculationResult {
     lossCarryForward: Decimal,
     holdings: [String: Section104Holding],
     spouseTransfersOut: [SpouseTransferOut],
-    roundingMode: RoundingMode)
+    roundingMode: RoundingMode,
+    eriAdjustments: [UUID: ERIAdjustment] = [:])
   {
+    self.eriAdjustments = eriAdjustments
     self.taxYearSummaries = taxYearSummaries
     self.transactions = transactions
     self.assetEvents = assetEvents

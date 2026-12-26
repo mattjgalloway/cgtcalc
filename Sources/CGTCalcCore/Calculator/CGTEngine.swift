@@ -95,7 +95,8 @@ public enum CGTEngine {
       lossCarryForward: summaryResult.lossCarryForward,
       holdings: sessionOutput.holdings,
       spouseTransfersOut: sessionOutput.spouseTransfersOut,
-      roundingMode: roundingMode)
+      roundingMode: roundingMode,
+      eriAdjustments: sessionOutput.eriAdjustments)
   }
 
   /// Normalize dates and fill missing row numbers on value copies. This preserves
