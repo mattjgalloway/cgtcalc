@@ -162,6 +162,44 @@ final class PublicAPIInputValidationTests: XCTestCase {
     XCTAssertEqual(recipient.holdings["LON:A"]?.costBasis, result.spouseTransfersOut.first?.costBasis)
   }
 
+  func testDirectTradesAndEventsRejectHiddenScalarsWithoutPrintingThem() {
+    let cases: [(Unicode.Scalar, String)] = [
+      ("\u{200B}", "U+200B"), ("\u{200D}", "U+200D"), ("\u{FEFF}", "U+FEFF"),
+      ("\u{001B}", "U+001B"), ("\u{2060}", "U+2060"), ("\u{E0001}", "U+E0001")
+    ]
+    for (scalar, code) in cases {
+      let asset = "VW\(scalar)RL"
+      let buy = Transaction(type: .buy, date: self.date, asset: asset, quantity: 1, price: 10, expenses: 0)
+      let split = AssetEvent(date: self.date, asset: asset, kind: .split(multiplier: 2))
+      for row in [InputData.transaction(buy), .assetEvent(split)] {
+        XCTAssertThrowsError(try CGTEngine.calculate(inputData: [row]), code) { error in
+          guard case CalculationInputError.invalidValue(_, let rejected, _, "asset", let reason) = error else {
+            return XCTFail("Unexpected error for \(code)")
+          }
+          XCTAssertEqual(rejected, asset)
+          XCTAssertTrue(reason.contains(code))
+          XCTAssertFalse(error.localizedDescription.unicodeScalars.contains(scalar))
+        }
+      }
+    }
+  }
+
+  func testVisibleUnicodePunctuationAndCaseSurviveParsingAndCalculation() throws {
+    let asset = "LON:Cafe\u{301}-東京.1"
+    let input = try InputParser.parse(content: """
+    BUY 29/02/2024 \(asset) 1 10 0
+    BUY 29/02/2024 \(asset.lowercased()) 2 11 0
+    SPLIT 01/03/2024 \(asset) 3
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    XCTAssertEqual(result.holdings[asset]?.quantity, 3)
+    XCTAssertEqual(result.holdings[asset.lowercased()]?.quantity, 2)
+    let transaction = try XCTUnwrap(result.transactions.first)
+    let event = try XCTUnwrap(result.assetEvents.first)
+    XCTAssertEqual(Array(transaction.asset.utf8), Array(asset.utf8))
+    XCTAssertEqual(Array(event.asset.utf8), Array(asset.utf8))
+  }
+
   func testParserAndDirectInputAgreeOnInvalidNumericFields() {
     func trade(_ type: TransactionType, quantity: Decimal = 1, price: Decimal = 1,
                expenses: Decimal = 0, totalCost: Decimal? = nil) -> InputData

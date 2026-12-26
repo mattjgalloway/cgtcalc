@@ -19,7 +19,11 @@ public enum DateParser {
   /// - Parameter string: The raw date string from input.
   /// - Returns: The parsed date.
   public static func parse(_ string: String) throws -> Date {
-    try self.formatterMutex.withLock { _ in
+    // DateFormatter treats yyyy as a minimum width, so check the token before calendar validation.
+    guard string.wholeMatch(of: #/[0-9]{2}/[0-9]{2}/[0-9]{4}/#) != nil else {
+      throw ParserError.invalidDate(string)
+    }
+    return try self.formatterMutex.withLock { _ in
       try self.parseLocked(string)
     }
   }

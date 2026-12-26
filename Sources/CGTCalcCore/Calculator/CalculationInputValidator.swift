@@ -6,12 +6,26 @@ public enum CalculationInputError: Error, LocalizedError, Equatable {
   public var errorDescription: String? {
     switch self {
     case .invalidValue(let rowType, let asset, let date, let field, let reason):
-      "Invalid \(rowType) input for \(asset.isEmpty ? "<empty asset>" : asset) on \(DateParser.format(date)): \(field) \(reason)"
+      let name = asset.isEmpty ? "<empty asset>" : InputCharacters.escaped(asset)
+      return "Invalid \(rowType) input for \(name) on \(DateParser.format(date)): \(field) \(reason)"
     }
   }
 }
 
 public enum CalculationInputValidator {
+  /// Check individual scalars so a hidden character cannot create a second, visually identical pool.
+  static func assetValidationReason(for asset: String) -> String? {
+    guard !asset.isEmpty, !asset.unicodeScalars.contains(where: \.properties.isWhitespace) else {
+      return "must be a single non-empty token without whitespace"
+    }
+    for scalar in asset.unicodeScalars {
+      if let code = InputCharacters.controlOrFormatCode(scalar) {
+        return "contains an invisible or control character (\(code))"
+      }
+    }
+    return nil
+  }
+
   /// Field semantics are identical for text input and direct Swift callers.
   enum NumericField: String {
     case quantity, price, expenses, amount, value, multiplier
@@ -85,9 +99,13 @@ public enum CalculationInputValidator {
     let date: Date
 
     init(type: String, asset: String, date: Date) throws {
-      guard !asset.isEmpty, !asset.contains(where: \.isWhitespace) else {
-        throw CalculationInputError.invalidValue(rowType: type, asset: asset, date: date, field: "asset",
-                                                 reason: "must be a single non-empty token without whitespace")
+      if let reason = CalculationInputValidator.assetValidationReason(for: asset) {
+        throw CalculationInputError.invalidValue(
+          rowType: type,
+          asset: asset,
+          date: date,
+          field: "asset",
+          reason: reason)
       }
       self.type = type
       self.asset = asset

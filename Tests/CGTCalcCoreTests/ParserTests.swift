@@ -199,6 +199,40 @@ final class ParserTests: XCTestCase {
     }
   }
 
+  func testDatesRequireAnExactASCIIShapeAndARealCalendarDay() throws {
+    for token in [
+      "02/01/20244", "02/01/024", "01/1/2024", "01-01-2024", "01/01/202４", "٠١/٠١/٢٠٢٤",
+      "01/01/2024\n", "31/04/2024", "29/02/2023", "29/02/2100"
+    ] {
+      XCTAssertThrowsError(try DateParser.parse(token), token) { error in
+        guard case ParserError.invalidDate(let rejected) = error else {
+          return XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(rejected, token)
+      }
+    }
+    for token in ["29/02/2000", "29/02/2024", "31/12/9999"] {
+      XCTAssertEqual(try DateParser.format(DateParser.parse(token)), token)
+    }
+  }
+
+  func testInvisibleAssetCharactersAreRejectedDuringParsing() {
+    for (row, code) in [
+      ("BUY 01/01/2024 VWRL\u{200B} 1 10 0", "U+200B"),
+      ("BUY 01/01/2024 \u{200D}VWRL 1 10 0", "U+200D"),
+      ("SPOUSEIN 01/01/2024 \u{FEFF}VWRL 1 TOTALCOST 10", "U+FEFF"),
+      ("SPLIT 01/01/2024 VW\u{0000}RL 2", "U+0000"),
+      ("DIVIDEND 01/01/2024 VW\u{202E}RL 1 10", "U+202E")
+    ] {
+      XCTAssertThrowsError(try InputParser.parse(content: "# trades\n\n" + row), code) { error in
+        guard case ParserError.invalidField(3, "asset", let reason) = error else {
+          return XCTFail("Unexpected error for \(code)")
+        }
+        XCTAssertTrue(reason.contains(code))
+      }
+    }
+  }
+
   func testParseInvalidNumber() {
     let input = """
     BUY 01/01/2020 TEST not_a_number 10.0 5
@@ -475,7 +509,9 @@ final class ParserTests: XCTestCase {
 
   func testParserErrorDescriptions() {
     XCTAssertEqual(ParserError.invalidDate("x").errorDescription, "Invalid date: x")
+    XCTAssertEqual(ParserError.invalidDate("20\u{2060}24").errorDescription, "Invalid date: 20<U+2060>24")
     XCTAssertEqual(ParserError.invalidNumber("x").errorDescription, "Invalid number: x")
+    XCTAssertEqual(ParserError.invalidNumber("1\u{1B}0").errorDescription, "Invalid number: 1<U+001B>0")
     XCTAssertEqual(
       ParserError.invalidField(line: 2, field: "quantity", reason: "must be greater than zero").errorDescription,
       "Line 2: Invalid quantity: must be greater than zero")

@@ -12,11 +12,11 @@ public enum ParserError: Error, LocalizedError {
   public var errorDescription: String? {
     switch self {
     case .invalidDate(let string):
-      "Invalid date: \(string)"
+      "Invalid date: \(InputCharacters.escaped(string))"
     case .invalidNumber(let string):
-      "Invalid number: \(string)"
+      "Invalid number: \(InputCharacters.escaped(string))"
     case .invalidField(let line, let field, let reason):
-      "Line \(line): Invalid \(field): \(reason)"
+      "Line \(line): Invalid \(field): \(InputCharacters.escaped(reason))"
     case .insufficientFields(let line, let expected, let got):
       "Line \(line): Expected \(expected) fields, got \(got)"
     case .unknownLineType(let line):
@@ -60,7 +60,8 @@ public enum InputParser {
         continue
       }
 
-      let fields = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+      // A leading joiner can form one Character with the preceding space. Keep it in the token for validation.
+      let fields = trimmed.unicodeScalars.split(whereSeparator: \.properties.isWhitespace).map(String.init)
       guard !fields.isEmpty else { continue }
 
       do {
@@ -68,7 +69,7 @@ public enum InputParser {
       } catch let error as ParserError where includeLineNumbers {
         switch error {
         case .invalidDate(let date):
-          throw ParserError.invalidField(line: index + 1, field: "date", reason: date)
+          throw ParserError.invalidField(line: index + 1, field: "date", reason: "\(date). Expected DD/MM/YYYY.")
         case .invalidNumber(let number):
           throw ParserError.invalidField(line: index + 1, field: "number", reason: number)
         default: throw error
@@ -121,6 +122,14 @@ public enum InputParser {
     return try .assetEvent(self.parseAssetEvent(type, fields: fields, lineNumber: lineNumber, sourceOrder: sourceOrder))
   }
 
+  /// Add the physical line number to the shared identifier check without modifying the token.
+  private static func parseAsset(_ token: String, lineNumber: Int) throws -> String {
+    if let reason = CalculationInputValidator.assetValidationReason(for: token) {
+      throw ParserError.invalidField(line: lineNumber, field: "asset", reason: reason)
+    }
+    return token
+  }
+
   /// Parses a transaction row into a transaction model.
   /// Supported forms:
   /// - BUY/SELL: `<DATE> <ASSET> <AMOUNT> <PRICE> <EXPENSES>`
@@ -139,7 +148,7 @@ public enum InputParser {
     sourceOrder: Int) throws -> Transaction
   {
     let date = try DateParser.parse(fields[1])
-    let asset = fields[2]
+    let asset = try self.parseAsset(fields[2], lineNumber: lineNumber)
     let quantity = try parseDecimal(fields[3])
     try self.validate(quantity, as: .quantity, lineNumber: lineNumber)
     let price: Decimal
@@ -192,7 +201,7 @@ public enum InputParser {
                                       sourceOrder: Int) throws -> AssetEvent
   {
     let date = try DateParser.parse(fields[1])
-    let asset = fields[2]
+    let asset = try self.parseAsset(fields[2], lineNumber: lineNumber)
 
     switch type {
     case .capitalReturn, .dividend:

@@ -1,0 +1,1 @@
+Error parsing input: Line 3: Invalid asset: contains an invisible or control character (U+200B)

@@ -291,11 +291,18 @@ final class CLITests: XCTestCase {
     for newline in ["\n", "\r\n"] {
       for (row, expected) in [
         ("XYZ", "Unknown line type"),
-        ("BUY wrong A 1 2 0", "Invalid date: wrong"),
+        ("BUY wrong A 1 2 0", "Invalid date: wrong. Expected DD/MM/YYYY."),
+        ("SPLIT 01/01/20244 X 2", "Invalid date: 01/01/20244. Expected DD/MM/YYYY."),
+        ("BUY 01/01/20\u{1B}24 X 1 2 0", "Invalid date: 01/01/20<U+001B>24. Expected DD/MM/YYYY."),
+        ("BUY 02/01/2020 \u{200D}X 1 2 0", "Invalid asset: contains an invisible or control character (U+200D)"),
+        ("BUY 01/01/2024 X 1 2\u{2060}0 0", "Invalid number: 2<U+2060>0"),
+        ("SPLIT 02/01/2020 X\u{FEFF} 2", "Invalid asset: contains an invisible or control character (U+FEFF)"),
         ("BUY 01/01/2020 A x 1 0", "Invalid number: x")
       ] {
         let content = ["# trades", "", "BUY 01/01/2020 X 1 1 0", row].joined(separator: newline)
         let result = try self.runCLI(arguments: ["-"], stdin: content)
+        XCTAssertEqual(result.status, 1)
+        XCTAssertEqual(result.stdout, "")
         XCTAssertEqual(result.stderr, "Error parsing input: Line 4: \(expected)\n")
       }
     }

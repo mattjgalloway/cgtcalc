@@ -1,0 +1,4 @@
+# The second purchase has a trailing U+200B in its asset identifier.
+BUY 01/01/2024 X 100 1 0
+BUY 02/01/2024 X​ 100 2 0
+SELL 01/03/2024 X 100 3 0
