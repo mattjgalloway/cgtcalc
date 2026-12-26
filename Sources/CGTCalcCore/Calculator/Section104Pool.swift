@@ -31,13 +31,13 @@ struct Section104Pool {
   }
 
   /// Carry unresolved cost through any change to the basis, including distributions.
-  mutating func adjustCost(by amount: Decimal) {
+  mutating func adjustCost(by amount: Decimal, proportion: AllocationRatio? = nil) {
     self.pricingBasis = nil
     self.costBasis += amount
     if let prior = self.proportionalCost {
       // An accepted return within the cost-floor tolerance can exhaust the
       // fraction even if the Decimal balance still has a final digit.
-      let adjusted = prior.adding(amount)
+      let adjusted = (proportion ?? AllocationRatio(amount)).flatMap { prior.adding($0) }
       self.proportionalCost = self.costBasis > 0 && adjusted?.isNegative == false ? adjusted : nil
     }
   }

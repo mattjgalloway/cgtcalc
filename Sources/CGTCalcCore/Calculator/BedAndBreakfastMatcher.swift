@@ -67,6 +67,7 @@ enum BedAndBreakfastMatcher {
     sortedEvents: [AssetEvent],
     matchedBuyQuantity: Decimal,
     acquisitionCost: Decimal,
+    acquisitionShare: AllocationRatio?,
     previouslyAllocated: [UUID: CapitalReturnAllocation] = [:]) throws -> (
     adjustment: Decimal, allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
@@ -100,6 +101,7 @@ enum BedAndBreakfastMatcher {
       case .capitalReturn:
         let previous = previouslyAllocated[event.id, default: CapitalReturnAllocation()]
         let share = try previous.allocate(event, eventUnits: matchedQuantityOnEventDateBasis,
+                                          acquisitionShare: acquisitionShare,
                                           attributableCost: attributableCost,
                                           remainingMatchedCost: remainingMatchedCost)
         remainingMatchedCost -= share.matchedCostReduction
@@ -199,12 +201,14 @@ enum BedAndBreakfastMatcher {
     let excluded = max(0, unavailableAtClose[key, default: 0] - offset)
     let eligible = max(0, buyUnits - excluded)
     let eligibleCost = CostAllocation(cost: acquisitionCost, quantity: buyUnits).through(eligible)
+    let grossShare = day.pricing.proportion(buyUnits)
     let allocation = try self.eventAdjustmentAllocation(
       for: buy,
       through: nextOutbound,
       sortedEvents: sortedEvents,
       matchedBuyQuantity: eligible,
       acquisitionCost: eligibleCost,
+      acquisitionShare: eligible == buyUnits ? grossShare : nil,
       previouslyAllocated: previouslyAllocated)
     let adjustments = CostAllocation(cost: allocation.adjustment, quantity: acquisitionCost)
     var unitsThrough: Decimal = 0
@@ -227,7 +231,7 @@ enum BedAndBreakfastMatcher {
     // An adjusted purchase has already settled against the return, possibly to zero.
     // Do not mix that Decimal reduction with an unresolved gross share.
     let proportionalCost = allocation.adjustment == 0
-      ? day.pricing.proportion(buyUnits)
+      ? grossShare
       : AllocationRatio(acquisitionCost + allocation.adjustment)
     return (matches, actualMatchQty, proportionalCost, allocation.allocatedCapitalReturns)
   }

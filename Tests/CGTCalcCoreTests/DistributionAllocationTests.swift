@@ -3,6 +3,91 @@ import XCTest
 
 /// Engine-level smoke tests. Detailed rule behavior lives in focused unit-test files.
 final class DistributionAllocationTests: XCTestCase {
+  func testEqualisationCancelsCommissionWithoutCreatingCarriedLosses() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 F 1 8 0
+    SELL 02/01/2024 F 1 10 0
+    BUY 03/01/2024 F 3 10 1
+    CAPRETURN 04/01/2024 F 3 1
+    BUY 01/06/2024 G 1 1 0
+    SELL 01/07/2024 G 1 3002 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+      let year = try XCTUnwrap(result.taxYearSummaries.first)
+      let sale = try XCTUnwrap(year.disposals.first)
+      XCTAssertEqual(sale.rawAllowableCosts, 10)
+      XCTAssertEqual(sale.rawGain, 0)
+      XCTAssertEqual(sale.bedAndBreakfastMatches.first?.cost, 10)
+      XCTAssertEqual(year.lossCarryForward, 0)
+      XCTAssertEqual(result.taxYearSummaries.last?.taxableGain, 1)
+      XCTAssertEqual(result.holdings["F"]?.costBasis, 28)
+    }
+  }
+
+  func testComplementaryReturnSettlesTheUnmatchedPoolCost() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 F 1 10 0
+    SELL 02/01/2024 F 1 10 0
+    BUY 03/01/2024 F 3 10 1
+    CAPRETURN 04/01/2024 F 3 1
+    SELL 01/03/2024 F 2 10 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+      let year = try XCTUnwrap(result.taxYearSummaries.first)
+      XCTAssertEqual(year.disposals.last?.rawAllowableCosts, 20)
+      XCTAssertEqual(year.taxReturnMath.exact.allowableCosts, 30)
+      XCTAssertEqual(year.totalLoss, 0)
+      XCTAssertEqual(result.holdings["F"]?.costBasis, 10)
+    }
+  }
+
+  func testThirtyMatchedSalesCancelCommissionIncludingDayThirty() throws {
+    let sales = (2 ... 31).map { String(format: "SELL %02d/01/2024 F 1 10 0", $0) }
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 F 30 10 0
+    \(sales.joined(separator: "\n"))
+    BUY 01/02/2024 F 30 10 1
+    CAPRETURN 02/02/2024 F 30 1
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+      let year = try XCTUnwrap(result.taxYearSummaries.first)
+      XCTAssertEqual(year.disposals.count, 30)
+      XCTAssertTrue(year.disposals.allSatisfy { $0.rawGain == 0 })
+      let matches = year.disposals.flatMap(\.bedAndBreakfastMatches)
+      XCTAssertEqual(matches.count, 30)
+      XCTAssertEqual(matches.reduce(0) { $0 + $1.eventAdjustment }, -1)
+      XCTAssertEqual(year.totalLoss, 0)
+      XCTAssertEqual(year.lossCarryForward, 0)
+      XCTAssertEqual(result.holdings["F"]?.costBasis, 300)
+    }
+  }
+
+  func testExactNetSharePreservesUnequalValuesAcrossTaxYearsAndReservations() throws {
+    for (value, gain) in [("1", "0"), ("0.999999999997", "-0.000000000001"), ("1.000000000003", "0.000000000001")] {
+      let input = try InputParser.parse(content: """
+      BUY 01/04/2024 F 2 8 0
+      SELL 05/04/2024 F 1 10 0
+      SELL 06/04/2024 F 1 10 0
+      BUY 06/04/2024 F 3 10 1
+      CAPRETURN 07/04/2024 F 3 \(value)
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+        let years = result.taxYearSummaries
+        XCTAssertEqual(years.count, 2)
+        let expected = try XCTUnwrap(Decimal.parse(gain))
+        for year in years {
+          XCTAssertEqual(year.disposals.first?.rawGain, expected)
+          XCTAssertEqual(year.totalLoss, expected < 0 ? 1 : 0)
+        }
+        XCTAssertEqual(result.holdings["F"]?.costBasis, 26 - expected)
+      }
+    }
+  }
+
   func testFinalMatchedDestinationReceivesRepeatingCapitalReturnResidual() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 0.0003 500000 0

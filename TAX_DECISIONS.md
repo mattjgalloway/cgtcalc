@@ -225,7 +225,7 @@ Regression standard:
   - rows are grouped separately by asset, UTC calendar date, and event type; both amount and value are summed before cost-basis apportionment
   - both validations allow a small broker/fund rounding tolerance of `max(0.0001, expected units * 0.00001)`
   - an amount accepted within that tolerance is normalized to the eligible quantity established by validation; event value is apportioned proportionately using eligible event-date quantities, independent of disposal processing order
-  - proportional event values use nearest rounding at 10 decimal places before entering matched or Section 104 cost-basis calculations; this removes non-economic repeating-decimal residue without applying tax-report whole-pound rounding early
+  - proportional event values normally round to the nearest 10 decimal places. When the whole matched purchase slice is eligible and its net cost after equalisation is exactly representable, use that cost and derive the adjustment from the actual gross debit. This allows repeating fee and return shares to cancel without creating a loss. The last eligible destination still takes the remainder. See DistributionAllocationTests.
 - Why: multiple lines on one date are treated as one logical distribution event of that type, while the tolerance accepts harmless broker/platform fractional-unit dust without accepting meaningful mismatches.
 - Status: intended validation behavior.
 - Code:
@@ -283,7 +283,7 @@ The stages are deliberately separate:
    - Acquisition cost, proceeds, expenses, Section 104 cost, share matching, and raw gains retain full practical `Decimal` precision.
    - Intermediate values are not rounded unless division has created non-economic representation residue covered by an explicit normalization policy.
 3. **Apportionment precision**
-   - Fund event values retain their ten-place allocation policy. The last destination receives any remaining event value.
+   - Fund event values use the ten-place allocation policy with the exact net cost exception above. The last destination receives any remaining event value.
    - `CostAllocation` uses cumulative amounts for acquisition days, pool sources and mixed outbounds. It rounds repeating shares to 24 decimal places, retaining a finer scale when present in the input total. This leaves room in `Decimal` for sums across many rows.
    - A Section 104 draw has one quantity and cost before attribution to sources. These totals determine the pool debit and the amount shared by sales and transfers. Source order can change the breakdown only. Repeating source quantities reconcile under the existing arithmetic tolerance and never define the remaining balance. This accounting invariant is covered by `PoolPrecisionTests.testConsolidatedPoolDrawIsIndependentOfSourceOrder`.
    - Partial pool sales keep the original pricing ratio until a purchase or cost adjustment changes it. Restructures rescale the units. An exactly representable balance settles prior division residue. Full consumption always receives the remaining pool cost.

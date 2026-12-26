@@ -206,7 +206,10 @@ enum Section104Processor {
         groupIICost: groupIICost,
         poolCost: holding.costBasis)
       // Only the documented monetary tolerance can reach this floor.
-      if poolReduction > 0 { adjustedHolding.adjustCost(by: -min(poolReduction, holding.costBasis)) }
+      if poolReduction > 0 {
+        adjustedHolding.adjustCost(by: -min(poolReduction, holding.costBasis),
+                                   proportion: matchedReturn.proportionalPoolAdjustment(for: event))
+      }
       return adjustedHolding
     case .dividend(_, let value):
       guard holding.quantity > 0 else { return holding }

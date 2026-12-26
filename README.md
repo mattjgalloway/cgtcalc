@@ -263,7 +263,7 @@ The March row closes the period for the first 100 units. Only the 20 bought in A
 - The first distribution closes the period for a purchase. Only units still held qualify. If a sale or transfer out intervenes between a matched purchase and the distribution, the pool receives any remaining adjustment on the distribution date.
 - Asset-event amount validation allows a small tolerance for broker/fund rounding dust: the summed amount must match the expected units within `max(0.0001, expected units * 0.00001)`.
 - When a mismatch is accepted within that tolerance, cost-basis adjustments are apportioned using the calculator's eligible holding quantity, not the broker-rounded reported amount.
-- Proportional event values are normalized using nearest rounding at 10 decimal places before being applied to allowable cost. Whole-pound reporting uses the selected rounding mode later.
+- Proportional event values normally round to the nearest 10 decimal places. If a fully eligible matched purchase has an exact net cost after equalisation, the calculator uses that cost so a return and an equal fee cancel exactly. Whole-pound reporting uses the selected rounding mode later.
 - Same-day same-asset sells are merged into one effective disposal for calculation and rounding.
 
 ### Excess Reportable Income (ERI) on reporting offshore funds

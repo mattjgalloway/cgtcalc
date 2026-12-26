@@ -95,7 +95,7 @@ final class TextReportFormatterTests: XCTestCase {
     XCTAssertTrue(report.contains("total allowable cost £29.34\n"))
     let aggregate = try TextReportFormatter().format(CGTEngine.calculate(inputData: rows, roundingMode: .aggregate))
     XCTAssertTrue(aggregate.contains("with offset of £0.33333 with £0.00333 allocated expenses"))
-    XCTAssertTrue(aggregate.contains("12.5 gross proceeds - 9.670000000033333333333333 allowable costs"))
+    XCTAssertTrue(aggregate.contains("12.5 gross proceeds - 9.67 allowable costs"))
   }
 
   func testTinyExpensesAndWholePoundBoundariesRemainVisible() throws {

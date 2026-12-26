@@ -1,7 +1,7 @@
 import Foundation
 
 enum EventAllocationMath {
-  /// Event allocations use nearest rounding at ten decimal places before entering cost-basis calculations.
+  /// Default scale for proportional event values when an exact matched net cost is unavailable.
   static let monetaryScale = 10
 
   static func proportionalValue(eventValue: Decimal, destinationQuantity: Decimal,
