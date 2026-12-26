@@ -94,6 +94,49 @@ final class CLITests: XCTestCase {
     XCTAssertTrue(result.stderr.contains("Insufficient shares"))
   }
 
+  func testOutputCannotReplaceInputThroughAnAlias() throws {
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: directory) }
+    let input = directory.appendingPathComponent("trades.txt")
+    let original = Data("BUY 01/01/2024 X 1 10 0".utf8)
+    try original.write(to: input)
+    let link = directory.appendingPathComponent("symlink")
+    let hardLink = directory.appendingPathComponent("hardlink")
+    try files.createSymbolicLink(at: link, withDestinationURL: input)
+    try files.linkItem(at: input, to: hardLink)
+
+    var formats = ["text"]
+    #if os(macOS)
+      formats.append("pdf")
+    #endif
+    for format in formats {
+      for output in [input.path, input.path + "/", directory.path + "/./trades.txt", link.path, hardLink.path] {
+        let result = try self.runCLI(arguments: [input.path, "--format", format, "-o", output])
+        XCTAssertNotEqual(result.status, 0)
+        XCTAssertEqual(result.stdout, "")
+        XCTAssertTrue(result.stderr.contains("Output file must be different from the input file"))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: output)), original)
+        XCTAssertEqual(try Data(contentsOf: input), original)
+      }
+    }
+    let redirected = Process()
+    redirected.executableURL = try self.cliBinaryURL()
+    redirected.arguments = ["-", "-o", hardLink.path]
+    let rejected = try self.capture(redirected, input: nil, redirectedFrom: input)
+    XCTAssertNotEqual(rejected.status, 0)
+    XCTAssertTrue(rejected.stderr.contains("Output file must be different from the input file"))
+    XCTAssertEqual(try Data(contentsOf: hardLink), original)
+
+    let separate = directory.appendingPathComponent("report.txt")
+    try original.write(to: separate)
+    let result = try self.runCLI(arguments: [link.path, "-o", separate.path])
+    XCTAssertEqual(result.status, 0)
+    XCTAssertTrue(try String(contentsOf: separate, encoding: .utf8).contains("# SUMMARY"))
+    XCTAssertEqual(try Data(contentsOf: input), original)
+  }
+
   func testCLIReportsTextOutputWriteErrors() throws {
     let input = """
     BUY 01/01/2020 TEST 10 1 0
@@ -173,7 +216,9 @@ final class CLITests: XCTestCase {
   private enum CaptureError: Error { case timeout, abnormalExit }
 
   /// Use regular files so stdin, stdout and stderr can never block each other on a full pipe.
-  private func capture(_ process: Process, input: Data?, timeout: TimeInterval = 20) throws -> CLIResult {
+  private func capture(_ process: Process, input: Data?, redirectedFrom: URL? = nil,
+                       timeout: TimeInterval = 20) throws -> CLIResult
+  {
     let fm = FileManager.default
     let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -184,7 +229,7 @@ final class CLITests: XCTestCase {
     try (input ?? Data()).write(to: stdin)
     try Data().write(to: stdout)
     try Data().write(to: stderr)
-    let reader = try FileHandle(forReadingFrom: stdin)
+    let reader = try FileHandle(forReadingFrom: redirectedFrom ?? stdin)
     let out = try FileHandle(forWritingTo: stdout)
     let err = try FileHandle(forWritingTo: stderr)
     defer {

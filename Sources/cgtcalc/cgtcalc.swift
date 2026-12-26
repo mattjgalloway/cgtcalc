@@ -55,8 +55,24 @@ struct CGTCalcCommand: ParsableCommand {
   @Option(help: "Rounding policy: per-disposal or aggregate")
   var rounding: RoundingOption = .perDisposal
 
-  /// Reject incomplete output options before reading stdin or running the engine.
+  /// Compare file identities so links and alternate paths cannot overwrite the input.
+  private static func sameFile(_ input: String, _ output: String) -> Bool {
+    var source = stat()
+    var destination = stat()
+    if input == "-" {
+      guard fstat(STDIN_FILENO, &source) == 0, source.st_mode & S_IFMT == S_IFREG else { return false }
+    } else {
+      guard stat(URL(fileURLWithPath: input).path, &source) == 0 else { return false }
+    }
+    return stat(URL(fileURLWithPath: output).path, &destination) == 0
+      && source.st_dev == destination.st_dev && source.st_ino == destination.st_ino
+  }
+
+  /// Reject unsafe or incomplete output options before reading input or running the engine.
   func validate() throws {
+    if let outputFile, Self.sameFile(self.filename, outputFile) {
+      throw ValidationError("Output file must be different from the input file.")
+    }
     #if os(macOS)
       if self.format == .pdf, self.outputFile == nil {
         throw ValidationError("`--format pdf` requires `--output-file <path>`.")
