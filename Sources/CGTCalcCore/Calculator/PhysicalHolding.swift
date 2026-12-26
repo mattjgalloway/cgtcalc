@@ -12,7 +12,8 @@ struct PhysicalHolding {
   private var units = UnitBalance()
   var quantity: Decimal { self.units.value }
   private var lots: [Lot] = []
-  var groupIIQuantity: Decimal { self.lots.reduce(0) { $0 + $1.quantity } }
+  var groupIIUnits: UnitBalance { self.lots.reduce(UnitBalance()) { $0.adding($1.units) } }
+  var groupIIQuantity: Decimal { self.groupIIUnits.value }
   var groupIICost: Decimal { self.lots.reduce(0) { $0 + $1.cost } }
 
   /// Replay one trading day and return the acquisitions no longer held at its close.

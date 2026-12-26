@@ -355,7 +355,7 @@ private extension BedAndBreakfastMatcher {
       schedule: schedule,
       usedBuyQuantities: usedBuyQuantities,
       allocatedCapitalReturns: &allocatedCapitalReturns,
-      unavailableAtClose: [:])
+      distributions: DistributionPlan())
     return (result.matches, result.saleUnits)
   }
 }

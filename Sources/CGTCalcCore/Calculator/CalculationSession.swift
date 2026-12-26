@@ -149,7 +149,7 @@ struct CalculationSession {
       schedule: schedule,
       usedBuyQuantities: ledger.usedBuyQuantities,
       allocatedCapitalReturns: &ledger.allocatedCapitalReturns,
-      unavailableAtClose: self.distributions.unavailableAtClose)
+      distributions: self.distributions)
 
     for match in identification.matches {
       ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity

@@ -88,6 +88,65 @@ final class DistributionAllocationTests: XCTestCase {
     }
   }
 
+  func testConsolidationLeavesNoCapitalReturnInThePoolAfterThreeMatches() throws {
+    for (ratio, amount) in [("3:1", "1"), ("13:1", "0.2307692308")] {
+      for (fee, salePrice, gain) in [(0, 11, 4), (1, 10, 0)] {
+        let input = try InputParser.parse(content: """
+        BUY 01/01/2024 F 3 8 0
+        SELL 02/01/2024 F 1 \(salePrice) 0
+        SELL 03/01/2024 F 1 \(salePrice) 0
+        SELL 04/01/2024 F 1 \(salePrice) 0
+        BUY 05/01/2024 F 3 10 \(fee)
+        RESTRUCT 06/01/2024 F \(ratio)
+        CAPRETURN 07/01/2024 F \(amount) 1
+        """)
+        for mode in [RoundingMode.perDisposal, .aggregate] {
+          let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+          let year = try XCTUnwrap(result.taxYearSummaries.first)
+          let matches = year.disposals.flatMap(\.bedAndBreakfastMatches)
+          XCTAssertEqual(matches.count, 3)
+          XCTAssertEqual(matches.reduce(0) { $0 + $1.eventAdjustment }, -1)
+          XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, Decimal(29 + fee))
+          XCTAssertEqual(result.holdings["F"]?.costBasis, 24)
+          XCTAssertEqual(year.totalLoss, 0)
+          if mode == .aggregate { XCTAssertEqual(year.totalGain, Decimal(gain)) }
+          if fee == 1 { XCTAssertTrue(year.disposals.allSatisfy { $0.rawGain == 0 }) }
+        }
+      }
+    }
+  }
+
+  func testPartialMatchAfterConsolidationRetainsItsExactNetCost() throws {
+    for (ratio, amount) in [("3:1", "1"), ("7:1", "0.428571429"), ("13:1", "0.2307692308")] {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2024 F 1 8 0
+      SELL 02/01/2024 F 1 10 0
+      BUY 03/01/2024 F 3 10 1
+      RESTRUCT 04/01/2024 F \(ratio)
+      CAPRETURN 05/01/2024 F \(amount) 1
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+        XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 0)
+        XCTAssertEqual(result.holdings["F"]?.costBasis, 28)
+      }
+    }
+  }
+
+  func testRealFractionAfterConsolidationKeepsItsShareOfTheReturn() throws {
+    let input = try InputParser.parse(content: """
+    BUY 01/01/2024 F 3 8 0
+    SELL 02/01/2024 F 3 10 0
+    BUY 03/01/2024 F 3.00003 10 0
+    RESTRUCT 04/01/2024 F 3:1
+    CAPRETURN 05/01/2024 F 1.00001 1.00001
+    """)
+    let result = try CGTEngine.calculate(inputData: input)
+    let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+    XCTAssertEqual(sale.bedAndBreakfastMatches.first?.eventAdjustment, -1)
+    XCTAssertEqual(result.holdings["F"]?.costBasis, Decimal.parse("24.00029"))
+  }
+
   func testFinalMatchedDestinationReceivesRepeatingCapitalReturnResidual() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 0.0003 500000 0

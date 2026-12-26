@@ -3,6 +3,7 @@ import Foundation
 /// Entitlement follows physical trades, even when identification assigns their costs elsewhere.
 struct DistributionPlan {
   var events: [AssetEvent] = []
+  var groupIIUnits: [UUID: UnitBalance] = [:]
   var groupIICost: [UUID: Decimal] = [:]
   var unavailableAtClose: [CalculationTimeline.DayKey: Decimal] = [:]
 }
@@ -37,14 +38,16 @@ enum AssetEventValidator {
           plan.events.append(event)
           continue
         }
-        let expected = distribution.category == .dividend ? max(0, holding.quantity) : holding.groupIIQuantity
+        let eligible = holding.groupIIUnits
+        let expected = distribution.category == .dividend ? max(0, holding.quantity) : eligible.value
         try self.validateDistributionAmount(
           asset: event.asset, date: event.date, type: event.type, expected: expected, actual: distribution.amount)
         switch distribution.category {
         case .dividend:
           uplift = EventAllocationMath.cumulativeValue(
-            totalValue: distribution.value, allocatedQuantity: holding.groupIIQuantity, totalQuantity: expected)
+            totalValue: distribution.value, allocatedQuantity: eligible.value, totalQuantity: expected)
         case .capitalReturn:
+          plan.groupIIUnits[event.id] = eligible
           plan.groupIICost[event.id] = holding.groupIICost + uplift
         }
         distribution.amount = expected

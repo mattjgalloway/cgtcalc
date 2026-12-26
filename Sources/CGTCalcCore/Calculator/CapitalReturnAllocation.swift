@@ -2,7 +2,7 @@ import Foundation
 
 /// One event's allocation history bridges matched acquisitions and final pool settlement.
 struct CapitalReturnAllocation {
-  var quantity: Decimal = 0
+  private var units = UnitBalance()
   var attributedValue: Decimal = 0
   var attributableCost: Decimal = 0
   var matchedCostReduction: Decimal = 0
@@ -11,7 +11,7 @@ struct CapitalReturnAllocation {
 
   static func adding(_ lhs: Self, _ rhs: Self) -> Self {
     Self(
-      quantity: lhs.quantity + rhs.quantity,
+      units: lhs.units.adding(rhs.units),
       attributedValue: lhs.attributedValue + rhs.attributedValue,
       attributableCost: lhs.attributableCost + rhs.attributableCost,
       matchedCostReduction: lhs.matchedCostReduction + rhs.matchedCostReduction,
@@ -21,16 +21,19 @@ struct CapitalReturnAllocation {
   enum SettlementError: Error { case missingEntitlement, inconsistentAllocation }
 
   /// Consume only the remaining event value. The final eligible match receives any fractional residual.
-  func allocate(_ event: AssetEvent, eventUnits: Decimal, acquisitionShare: AllocationRatio? = nil,
+  func allocate(_ event: AssetEvent, eventUnits: UnitBalance, eligibleUnits: UnitBalance? = nil,
+                acquisitionShare: AllocationRatio? = nil,
                 attributableCost: Decimal,
                 remainingMatchedCost: Decimal) throws -> Self
   {
     guard case .capitalReturn(let amount, let value) = event.kind else { throw SettlementError.inconsistentAllocation }
     let remaining = max(0, value - self.attributedValue)
-    let portion = AllocationRatio(value)?.share(eventUnits, of: amount)
+    let total = eligibleUnits ?? UnitBalance(amount)
+    let portion = eventUnits.share(of: value, outOf: total)
     let share: Decimal
     var exactReduction: AllocationRatio?
-    if self.quantity + eventUnits >= amount {
+    // Three converted thirds can consume the whole event even when their Decimal sum falls short.
+    if self.units.adding(eventUnits).covers(total) {
       share = remaining
     } else if value > 0, let portion,
               let net = acquisitionShare?.adding(portion.negated)?.exactValue,
@@ -42,7 +45,7 @@ struct CapitalReturnAllocation {
       exactReduction = portion
     } else {
       share = min(remaining, EventAllocationMath.proportionalValue(
-        eventValue: value, destinationQuantity: eventUnits, eligibleQuantity: amount))
+        eventValue: value, destinationQuantity: eventUnits.value, eligibleQuantity: amount))
     }
     try CapitalReturnValidator.validate(
       asset: event.asset,
@@ -50,7 +53,7 @@ struct CapitalReturnAllocation {
       value: share,
       availableCost: attributableCost)
     let reduction = min(share, remainingMatchedCost)
-    return Self(quantity: eventUnits, attributedValue: share, attributableCost: attributableCost,
+    return Self(units: eventUnits, attributedValue: share, attributableCost: attributableCost,
                 matchedCostReduction: reduction, proportionalReduction: exactReduction ?? AllocationRatio(reduction))
   }
 

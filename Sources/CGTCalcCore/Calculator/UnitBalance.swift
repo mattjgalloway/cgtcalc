@@ -12,13 +12,39 @@ struct UnitBalance {
 
   /// Convert at the original ratio, retaining a Decimal for quantity comparisons.
   mutating func rescale(by ratio: UnitRatio) {
-    let prior = self.fraction ?? AllocationRatio(self.value)
-    self.update(ratio.forward(self.value), fraction: prior?.share(ratio.newUnits, of: ratio.oldUnits))
+    self.update(ratio.forward(self.value), fraction: self.proportion?.share(ratio.newUnits, of: ratio.oldUnits))
   }
 
   /// A sale or purchase changes the outstanding numerator in current units.
   mutating func add(_ units: Decimal) {
     self.update(self.value + units, fraction: self.fraction?.adding(units))
+  }
+
+  /// Combine independently converted lots on the same unit basis.
+  func adding(_ other: Self) -> Self {
+    var result = self
+    if let otherFraction = other.fraction {
+      result.update(self.value + other.value, fraction: self.proportion?.adding(otherFraction))
+    } else {
+      result.add(other.value)
+    }
+    return result
+  }
+
+  private var proportion: AllocationRatio? { self.fraction ?? AllocationRatio(self.value) }
+
+  /// Both the eligible balance and its matched portion can repeat after a conversion.
+  func share(of value: Decimal, outOf total: Self) -> AllocationRatio? {
+    guard let whole = total.proportion else { return nil }
+    return self.proportion?.share(value, of: whole)
+  }
+
+  /// Exhaustion uses the original ratios. A broker quantity tolerance could consume a real residual.
+  func covers(_ total: Self) -> Bool {
+    if let whole = total.proportion, let difference = self.proportion?.adding(whole.negated) {
+      return !difference.isNegative
+    }
+    return self.value >= total.value
   }
 
   /// Use a recovered value only if converting it to Decimal loses nothing.

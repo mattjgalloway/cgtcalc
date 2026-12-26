@@ -15,7 +15,7 @@ enum BedAndBreakfastMatcher {
     schedule: AssetSchedule,
     usedBuyQuantities: [UUID: Decimal],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
-    unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws
+    distributions: DistributionPlan) throws
     -> Identification
   {
     var identification = Identification()
@@ -27,7 +27,7 @@ enum BedAndBreakfastMatcher {
         purchase.rows, remainingToMatch: remaining, usedBuyQuantities: usedBuyQuantities,
         reserved: purchase.date == date ? 0 : purchase.reserved,
         sellDate: date, sortedEvents: schedule.events, nextOutbound: purchase.nextOutbound,
-        previouslyAllocated: allocatedCapitalReturns, unavailableAtClose: unavailableAtClose)
+        previouslyAllocated: allocatedCapitalReturns, distributions: distributions)
       identification.matches.append(contentsOf: result.matches)
       identification.proportionalCost = result.proportionalCost.flatMap { identification.proportionalCost?.adding($0) }
       allocatedCapitalReturns.merge(result.allocatedCapitalReturns, uniquingKeysWith: CapitalReturnAllocation.adding)
@@ -68,6 +68,7 @@ enum BedAndBreakfastMatcher {
     matchedBuyQuantity: Decimal,
     acquisitionCost: Decimal,
     acquisitionShare: AllocationRatio?,
+    groupIIUnits: [UUID: UnitBalance],
     previouslyAllocated: [UUID: CapitalReturnAllocation] = [:]) throws -> (
     adjustment: Decimal, allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
@@ -101,7 +102,7 @@ enum BedAndBreakfastMatcher {
       case .capitalReturn:
         let previous = previouslyAllocated[event.id, default: CapitalReturnAllocation()]
         let share = try previous.allocate(event, eventUnits: matchedQuantityOnEventDateBasis,
-                                          acquisitionShare: acquisitionShare,
+                                          eligibleUnits: groupIIUnits[event.id], acquisitionShare: acquisitionShare,
                                           attributableCost: attributableCost,
                                           remainingMatchedCost: remainingMatchedCost)
         remainingMatchedCost -= share.matchedCostReduction
@@ -110,7 +111,7 @@ enum BedAndBreakfastMatcher {
         // This uplift belongs to the pool. It still supports equalisation cost-floor validation for these units.
         attributableCost += EventAllocationMath.cumulativeValue(
           totalValue: value,
-          allocatedQuantity: matchedQuantityOnEventDateBasis,
+          allocatedQuantity: matchedQuantityOnEventDateBasis.value,
           totalQuantity: amount)
       case .split, .unsplit, .restruct:
         continue
@@ -150,14 +151,14 @@ enum BedAndBreakfastMatcher {
     buyDateQuantity: Decimal,
     from startDate: Date,
     at date: Date,
-    sortedEvents: [AssetEvent]) -> Decimal
+    sortedEvents: [AssetEvent]) -> UnitBalance
   {
-    guard buyDateQuantity > 0 else { return 0 }
-    var adjustedQuantity = buyDateQuantity
+    guard buyDateQuantity > 0 else { return UnitBalance() }
+    var adjustedQuantity = UnitBalance(buyDateQuantity)
 
     for event in self.restructureEvents(in: sortedEvents, after: startDate, through: date) {
       if let ratio = UnitRatio(event) {
-        adjustedQuantity = ratio.forward(adjustedQuantity)
+        adjustedQuantity.rescale(by: ratio)
       }
     }
 
@@ -173,7 +174,7 @@ enum BedAndBreakfastMatcher {
     sortedEvents: [AssetEvent],
     nextOutbound: Date?,
     previouslyAllocated: [UUID: CapitalReturnAllocation],
-    unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws -> (
+    distributions: DistributionPlan) throws -> (
     matches: [BedAndBreakfastMatch],
     quantityMatched: Decimal,
     proportionalCost: AllocationRatio?,
@@ -188,7 +189,7 @@ enum BedAndBreakfastMatcher {
     let reconciled = QuantityMaths.isReconciledMatch(requested: remainingToMatch, matched: adjusted)
     let actualMatchQty = reconciled ? remainingToMatch : min(remainingToMatch, adjusted)
     let buyUnits = reconciled || adjusted <= remainingToMatch ? available : self.quantityOnDateBasis(
-      buyDateQuantity: actualMatchQty, from: sellDate, at: buy.date, sortedEvents: sortedEvents)
+      buyDateQuantity: actualMatchQty, from: sellDate, at: buy.date, sortedEvents: sortedEvents).value
     guard buyUnits.isFinite, buyUnits > 0 else { throw ArithmeticRangeError() }
     let sellUnits = CostAllocation(cost: actualMatchQty, quantity: buyUnits)
     // Equalisation belongs to the same acquisition day as the matched cost.
@@ -198,7 +199,7 @@ enum BedAndBreakfastMatcher {
     // disposals in chronological order. Only the surviving slice can earn a return.
     let key = CalculationTimeline.dayKey(asset: buy.asset, date: buy.date)
     let offset = buy.date == sellDate ? 0 : reserved + day.used
-    let excluded = max(0, unavailableAtClose[key, default: 0] - offset)
+    let excluded = max(0, distributions.unavailableAtClose[key, default: 0] - offset)
     let eligible = max(0, buyUnits - excluded)
     let eligibleCost = CostAllocation(cost: acquisitionCost, quantity: buyUnits).through(eligible)
     let grossShare = day.pricing.proportion(buyUnits)
@@ -209,6 +210,7 @@ enum BedAndBreakfastMatcher {
       matchedBuyQuantity: eligible,
       acquisitionCost: eligibleCost,
       acquisitionShare: eligible == buyUnits ? grossShare : nil,
+      groupIIUnits: distributions.groupIIUnits,
       previouslyAllocated: previouslyAllocated)
     let adjustments = CostAllocation(cost: allocation.adjustment, quantity: acquisitionCost)
     var unitsThrough: Decimal = 0
