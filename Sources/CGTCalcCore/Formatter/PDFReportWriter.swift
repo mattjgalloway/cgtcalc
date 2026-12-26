@@ -125,7 +125,13 @@
       for section in sections {
         let summary = section.summary
         let aggregate = summary.roundingMode == .aggregate
-        layout.ensureSpace(56)
+        let gainsTotal = aggregate ? "£\(section.totalGains.string)" : ReportDocument.currency(section.totalGains)
+        let lossesTotal = aggregate ? "£\(section.totalLosses.string)" : ReportDocument.currency(section.totalLosses)
+        let extra = section.breakEvenCount > 0 ? " " + section.breakEvenSummary : ""
+        let summaryPlan = PDFTextPlan(
+          "\(section.gainsCount) gains with total \(gainsTotal); \(section.lossesCount) losses with total \(lossesTotal).\(extra)",
+          width: self.contentWidth, lineHeight: 12, font: self.bodyFont)
+        layout.ensureSpace(max(56, summaryPlan.height + 21))
         layout.drawText(
           "Tax Year \(summary.taxYear.label)",
           x: self.margin,
@@ -134,11 +140,6 @@
           color: self.colorPrimary)
         layout.y += 15
 
-        let gainsTotal = aggregate ? "£\(section.totalGains.string)" : ReportDocument.currency(section.totalGains)
-        let lossesTotal = aggregate ? "£\(section.totalLosses.string)" : ReportDocument.currency(section.totalLosses)
-        let summaryPlan = PDFTextPlan(
-          "\(section.gainsCount) gains with total \(gainsTotal); \(section.lossesCount) losses with total \(lossesTotal).",
-          width: self.contentWidth, lineHeight: 12, font: self.bodyFont)
         layout.draw(summaryPlan, x: self.margin, y: layout.y, color: self.colorText)
         layout.y += summaryPlan.height + 6
 
@@ -146,7 +147,8 @@
           let disposal = entry.disposal
           let prefix = entry.gain >= 0 ? "GAIN" : "LOSS"
           let amount = aggregate ? "£\(abs(entry.gain).string)" : ReportDocument.currency(abs(entry.gain))
-          let title = "\(index + 1). SOLD \(disposal.sellTransaction.quantity) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(prefix) \(amount)"
+          let outcome = entry.isBreakEven ? "BREAK-EVEN" : "\(prefix) \(amount)"
+          let title = "\(index + 1). SOLD \(disposal.sellTransaction.quantity) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(outcome)"
           var detailLines: [String] = []
           for match in entry.acquisitionMatches {
             let label = match.kind == .sameDay ? "Same day" : "Bed & breakfast"

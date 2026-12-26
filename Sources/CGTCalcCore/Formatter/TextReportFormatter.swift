@@ -96,14 +96,17 @@ public struct TextReportFormatter {
       output += "## TAX YEAR \(summary.taxYear.label)\n\n"
 
       output += "\(section.gainsCount) gains with total of \(section.totalGains.string).\n"
-      output += "\(section.lossesCount) losses with total of \(section.totalLosses.string).\n\n"
+      output += "\(section.lossesCount) losses with total of \(section.totalLosses.string).\n"
+      if section.breakEvenCount > 0 { output += section.breakEvenSummary + "\n" }
+      output += "\n"
 
       for (index, entry) in section.disposals.enumerated() {
         let disposal = entry.disposal
         let gainStr = abs(entry.gain).string
         let gainLabel = entry.gain >= 0 ? "GAIN" : "LOSS"
+        let outcome = entry.isBreakEven ? "at BREAK-EVEN" : "for \(gainLabel) of £\(gainStr)"
 
-        output += "\(index + 1)) SOLD \(disposal.sellTransaction.quantity.string) of \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) for \(gainLabel) of £\(gainStr)\n"
+        output += "\(index + 1)) SOLD \(disposal.sellTransaction.quantity.string) of \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) \(outcome)\n"
 
         output += "Matches with:\n"
 

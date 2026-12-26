@@ -58,7 +58,8 @@ final class ReportDocumentTests: XCTestCase {
 
     let section = TaxYearReportSection(summary: summary)
 
-    XCTAssertEqual(section.gainsCount, 2)
+    XCTAssertEqual(section.gainsCount, 1)
+    XCTAssertEqual(section.breakEvenCount, 1)
     XCTAssertEqual(section.lossesCount, 1)
     XCTAssertEqual(section.totalGains, 10)
     XCTAssertEqual(section.totalLosses, 4)

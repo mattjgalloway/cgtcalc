@@ -5,6 +5,24 @@ import XCTest
   import PDFKit
 
   final class PDFReportWriterTests: XCTestCase {
+    func testOnlyExactZerosAreBreakEvenInBothModes() throws {
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 EVEN 1 10 0
+      SELL 02/01/2024 EVEN 1 11 1
+      BUY 01/01/2024 SMALL 1 10 0
+      SELL 02/01/2024 SMALL 1 10.75 0
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+        let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        XCTAssertTrue(report.contains("1 break-even disposal."))
+        XCTAssertTrue(report.contains("EVEN on 02/01/2024 - BREAK-EVEN"))
+        XCTAssertTrue(report.contains(mode == .perDisposal ? "- GAIN £0" : "- GAIN £0.75"))
+        XCTAssertTrue(report.contains("1 gains with total"))
+        XCTAssertTrue(report.contains("Disposals 2"))
+      }
+    }
+
     func testPDFReportFormatterRendersPDFDataWithExpectedSections() throws {
       let result = ReportFormatterFixtureFactory.makeResult(transactionCount: 160)
       let rendered = try self.makePDFFormatter().render(result)

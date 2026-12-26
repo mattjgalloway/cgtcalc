@@ -2,6 +2,24 @@
 import XCTest
 
 final class TextReportFormatterTests: XCTestCase {
+  func testOnlyExactZerosAreBreakEvenInBothModes() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 EVEN 1 10 0
+    SELL 02/01/2024 EVEN 1 11 1
+    BUY 01/01/2024 SMALL 1 10 0
+    SELL 02/01/2024 SMALL 1 10.75 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let report = TextReportFormatter().format(result)
+      XCTAssertTrue(report.contains("1 break-even disposal."))
+      XCTAssertTrue(report.contains("EVEN on 02/01/2024 at BREAK-EVEN"))
+      XCTAssertTrue(report.contains(mode == .perDisposal ? "for GAIN of £0" : "for GAIN of £0.75"))
+      XCTAssertTrue(report.contains("1 gains with total"))
+      XCTAssertTrue(report.contains("Disposals = 2"))
+    }
+  }
+
   func testFormats2024_2025SpecialRateChangeLine() {
     let firstDisposal = TestSupport.disposal(
       asset: "TEST",
@@ -210,7 +228,7 @@ final class TextReportFormatterTests: XCTestCase {
       "Calculation: (100 * 20 - 0) - ( (30 * 12 + 0) + (100 * 10) ) = 940"))
   }
 
-  func testCountsZeroGainDisposalsAsGainsInTaxYearDetails() {
+  func testSeparatesBreakEvenDisposalsFromGainsAndLosses() {
     let zeroGain = TestSupport.disposal(
       asset: "ZERO",
       date: "01/06/2020",
@@ -241,9 +259,11 @@ final class TextReportFormatterTests: XCTestCase {
 
     let output = TextReportFormatter().format(result)
 
-    XCTAssertTrue(output.contains("1 gains with total of 0."))
+    XCTAssertTrue(output.contains("0 gains with total of 0."))
     XCTAssertTrue(output.contains("1 losses with total of 5."))
-    XCTAssertTrue(output.contains("for GAIN of £0"))
+    XCTAssertTrue(output.contains("1 break-even disposal."))
+    XCTAssertTrue(output.contains("at BREAK-EVEN"))
+    XCTAssertFalse(output.contains("for GAIN of £0"))
   }
 
   func testFormatsSpouseTransfersOutSectionWhenPresent() {

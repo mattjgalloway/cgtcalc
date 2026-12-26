@@ -31,6 +31,12 @@ struct TaxYearReportSection {
   let summary: TaxYearSummary
   let gainsCount: Int
   let lossesCount: Int
+  let breakEvenCount: Int
+
+  var breakEvenSummary: String {
+    self.breakEvenCount == 1 ? "1 break-even disposal." : "\(self.breakEvenCount) break-even disposals."
+  }
+
   let totalGains: Decimal
   let totalLosses: Decimal
   let disposals: [DisposalReportEntry]
@@ -39,7 +45,8 @@ struct TaxYearReportSection {
     self.summary = summary
     self.disposals = summary.disposals.map { DisposalReportEntry(disposal: $0, roundingMode: summary.roundingMode) }
     self.lossesCount = self.disposals.filter { $0.gain < 0 }.count
-    self.gainsCount = self.disposals.count - self.lossesCount
+    self.breakEvenCount = self.disposals.filter(\.isBreakEven).count
+    self.gainsCount = self.disposals.count - self.lossesCount - self.breakEvenCount
     self.totalGains = self.disposals.reduce(0) { $0 + max(0, $1.gain) }
     self.totalLosses = self.disposals.reduce(0) { $0 + max(0, -$1.gain) }
   }
@@ -77,6 +84,11 @@ struct DisposalReportEntry {
 
   var gain: Decimal {
     self.disposal.gain(for: self.roundingMode)
+  }
+
+  /// A small positive gain rounded to zero still counts as a gain.
+  var isBreakEven: Bool {
+    self.disposal.rawGain == 0
   }
 
   /// Share half a penny of display error across the sale rate, pool rate and
