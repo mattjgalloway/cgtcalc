@@ -8,7 +8,7 @@ extension ReportDocument {
   }
 
   private static func unitRate(_ value: Decimal) -> String {
-    "£" + value.rounded(to: 5).string
+    "£" + value.rounded(to: ReportPrecision.moneyPlaces).string
   }
 
   static let summaryHeader = [
@@ -40,10 +40,15 @@ extension ReportDocument {
   var holdingRows: [HoldingRow] {
     self.result.holdings.sorted { $0.key < $1.key }.compactMap { asset, holding in
       guard holding.quantity > 0 else { return nil }
-      return HoldingRow(asset: asset, quantity: holding.quantity.string,
-                        averageCost: holding.costBasis > 0 && holding.averageCost.rounded(to: 5) == 0
-                          ? "<£0.00001" : Self.unitRate(holding.averageCost),
-                        totalCost: "£\(holding.costBasis.string)")
+      // Round each cost independently, keeping a positive amount distinguishable from zero.
+      func cost(_ value: Decimal) -> String {
+        let rounded = value.rounded(to: ReportPrecision.moneyPlaces)
+        return holding.costBasis > 0 && rounded == 0 ? "<£0.00001" : "£\(rounded.string)"
+      }
+      let average = holding.averageCost
+      let precision = ReportPrecision(unitPrice: average)
+      return HoldingRow(asset: asset, quantity: precision.quantity(holding.quantity).string,
+                        averageCost: cost(average), totalCost: cost(holding.costBasis))
     }
   }
 

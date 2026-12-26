@@ -13,7 +13,7 @@
     /// Use the preferred breaks where they fit. Listings may use a compact font
     /// for a slightly wide row. Longer tokens always wrap at measured boundaries.
     init(_ text: String, width: CGFloat, lineHeight: CGFloat, font: CTFont, compactFont: CTFont? = nil) {
-      let preferred = Self.preferredLines(text, width: width)
+      let preferred = text.components(separatedBy: "\n").flatMap { Self.preferredLines($0, width: width) }
       let widths = preferred.map { Self.width($0, font: font) }
       self.lineHeight = lineHeight
       if let compactFont, widths.contains(where: { $0 > width }),

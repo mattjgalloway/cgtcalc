@@ -33,7 +33,7 @@ Rounding: per-disposal. These totals cover all supplied disposals. Use figures f
 
 # HOLDINGS
 
-Lobster: 400 units, average cost £4.18667 per unit, total allowable cost £1674.666666666666666666666666
+Lobster: 400 units, average cost £4.18667 per unit, total allowable cost £1674.66667
 
 
 # TRANSACTIONS

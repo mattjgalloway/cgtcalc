@@ -106,21 +106,19 @@ public struct TextReportFormatter {
         let gainLabel = entry.gain >= 0 ? "GAIN" : "LOSS"
         let outcome = entry.isBreakEven ? "at BREAK-EVEN" : "for \(gainLabel) of £\(gainStr)"
 
-        output += "\(index + 1)) SOLD \(disposal.sellTransaction.quantity.string) of \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) \(outcome)\n"
+        let working = entry.working
+        output += "\(index + 1)) SOLD \(working.saleQuantity.string) of \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) \(outcome)\n"
 
         output += "Matches with:\n"
 
-        let working = entry.working
-        if !entry.acquisitionMatches.isEmpty {
-          for match in entry.acquisitionMatches {
-            let matchDate = DateParser.format(match.date)
-            let suffix = working.suffix(for: match)
-            let label = match.kind == .sameDay ? "SAME DAY" : "BED & BREAKFAST"
-            output += "  - \(label): \(match.quantity.string) bought on \(matchDate) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string)\(suffix)\n"
-          }
+        for match in working.purchases {
+          let matchDate = DateParser.format(match.date)
+          let suffix = working.suffix(for: match)
+          let label = match.kind == .sameDay ? "SAME DAY" : "BED & BREAKFAST"
+          output += "  - \(label): \(match.quantity.string) bought on \(matchDate) at £\(match.price.string)\(suffix)\n"
         }
 
-        if let detail = entry.section104Detail {
+        if let detail = working.section104Detail {
           output += "  - SECTION 104: \(detail)\n"
         }
 

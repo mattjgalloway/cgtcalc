@@ -65,17 +65,101 @@ final class TextReportFormatterTests: XCTestCase {
     }
   }
 
-  func testHoldingsUseExactClosingCostIndependentOfRoundedRate() throws {
+  func testFractionalDisposalUsesShortFiguresOnlyInWorkings() throws {
+    let result = try ReportFormatterFixtureFactory.fractionalDisposal()
+    let report = TextReportFormatter().format(result)
+    XCTAssertTrue(report.contains("SOLD 0.81234568 of TEST on 01/02/2024 for GAIN of £2"))
+    XCTAssertTrue(report.contains("0.41234568 bought on 02/02/2024 at £8.76543"))
+    XCTAssertTrue(report.contains("SECTION 104: 0.1 of 1 units at average cost £19"))
+    XCTAssertTrue(report.contains("""
+    Calculation: (0.81234568 * 12.34568 - 0.12346)
+      - ( (0.41234568 * 8.76543 + 0.01235)
+        + (0.3 * 6 + 0.00765)
+        + (0.1 * 19) )
+      = 2.57111 (rounded down to 2)
+    """))
+    XCTAssertTrue(report.contains("SOLD 0.812345678901 of TEST at £12.3456789 with £0.123456789 expenses"))
+    XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, Decimal.parse("2.5711140676917130137"))
+  }
+
+  func testRecurringAllocationsUseConsistentExpensesAndOffsets() throws {
     let rows = try InputParser.parse(content: """
-    SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.000001
+    BUY 01/01/2024 A 1 10 0
+    SELL 01/02/2024 A 1 12.5 0
+    BUY 03/02/2024 A 3 10 0.01
+    CAPRETURN 01/03/2024 A 3 1
+    """)
+    let report = try TextReportFormatter().format(CGTEngine.calculate(inputData: rows))
+    XCTAssertTrue(report.contains("with offset of £0.33333\n"))
+    XCTAssertTrue(report.contains("(1 * 10 + 0.00333 - 0.33333) ) = 2.83 (rounded down to 2)"))
+    XCTAssertTrue(report.contains("total allowable cost £29.34\n"))
+    let aggregate = try TextReportFormatter().format(CGTEngine.calculate(inputData: rows, roundingMode: .aggregate))
+    XCTAssertTrue(aggregate.contains("with offset of £0.33333 with £0.00333 allocated expenses"))
+    XCTAssertTrue(aggregate.contains("12.5 gross proceeds - 9.670000000033333333333333 allowable costs"))
+  }
+
+  func testTinyExpensesAndWholePoundBoundariesRemainVisible() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 1 10 0.0000001
+    SELL 01/01/2024 A 1 10 0
+    BUY 01/01/2024 B 1 10 0.100001
+    SELL 01/01/2024 B 1 11.1 0
+    BUY 01/01/2024 C 1 10 0
+    SELL 01/01/2024 C 1 10.100001 0.1
+    """)
+    let report = try TextReportFormatter().format(CGTEngine.calculate(inputData: rows))
+    XCTAssertTrue(report.contains("(1 * 10 + 0.0000001) ) = -0.0000001 (rounded down to -1)"))
+    XCTAssertTrue(report.contains("11.1 gross proceeds - 10.100001 allowable costs = 0.999999 (rounded down to 0)"))
+    XCTAssertTrue(report.contains("10.100001 gross proceeds - 10.1 allowable costs = 0.000001 (rounded down to 0)"))
+  }
+
+  func testQuantitiesKeepExtraDigitsForExpensiveUnitsAndNearlyFullSales() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 1 10000000 0
+    SELL 02/01/2024 A 0.123456789 10000000 0
+    BUY 01/01/2024 B 1 10 0
+    SELL 02/01/2024 B 0.999999999 12 0
+    BUY 01/01/2024 C 1 2 0
+    SELL 02/01/2024 C 0.123456789 10000000 0
+    """)
+    let report = try TextReportFormatter().format(CGTEngine.calculate(inputData: rows))
+    XCTAssertTrue(report.contains("(0.123456789 * 10000000 - 0) - ( (0.123456789 * 10000000) ) = 0"))
+    XCTAssertTrue(report.contains("A: 0.876543211 units"))
+    XCTAssertTrue(report.contains("SECTION 104: 0.999999999 of 1 units"))
+    XCTAssertFalse(report.contains("1 of 1 units"))
+    XCTAssertTrue(report.contains("B: 0.000000001 units"))
+    XCTAssertTrue(report.contains("(0.123456789 * 10000000 - 0) - ( (0.123456789 * 2) )"))
+  }
+
+  func testCombinedRoundingErrorCanExceedHalfAPennyWithoutChangingWholePounds() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 500.0000000049 1.0000051 0
+    SELL 02/01/2024 A 500.0000000049 500000.0000049 0.25
+    """)
+    // The rounded operands imply 249999499.745, over half a penny below the actual gain.
+    let report = try TextReportFormatter().format(CGTEngine.calculate(inputData: rows))
+    XCTAssertTrue(report.contains(
+      "Calculation: 250000000.00490000000002401 gross proceeds - 500.25255000490002499 allowable costs"))
+    XCTAssertTrue(report.contains("(rounded down to 249999499)"))
+  }
+
+  func testHoldingsRoundClosingCostIndependentlyOfRoundedRate() throws {
+    let rows = try InputParser.parse(content: """
+    SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.123456789
     BUY 02/01/2024 B 1000000 0.000001 0
+    BUY 02/01/2024 C 0.1234567891 2 0
+    BUY 02/01/2024 D 1 0.000001 0
     BUY 03/01/2024 SOLD 5 10 0
     SELL 04/01/2024 SOLD 5 11 0
     """)
     let result = try CGTEngine.calculate(inputData: rows)
     let report = TextReportFormatter().format(result)
-    XCTAssertTrue(report.contains("A: 3 units, average cost £3.33333 per unit, total allowable cost £10.000001"))
+    XCTAssertTrue(report.contains("A: 3 units, average cost £3.37449 per unit, total allowable cost £10.12346\n"))
     XCTAssertTrue(report.contains("B: 1000000 units, average cost <£0.00001 per unit, total allowable cost £1"))
+    XCTAssertTrue(report.contains("C: 0.12345679 units, average cost £2 per unit, total allowable cost £0.24691\n"))
+    XCTAssertTrue(report.contains("D: 1 units, average cost <£0.00001 per unit, total allowable cost <£0.00001"))
+    XCTAssertTrue(report.contains("SPOUSEIN 3 of A with exact total cost £10.123456789"))
+    XCTAssertEqual(result.holdings["C"]?.costBasis, Decimal.parse("0.2469135782"))
     XCTAssertFalse(report.contains("SOLD: 5 units"))
   }
 

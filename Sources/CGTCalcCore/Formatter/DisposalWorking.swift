@@ -1,95 +1,131 @@
 import Foundation
 
 extension DisposalReportEntry {
-  /// Share half a penny of display error across unit rates. Fees and adjustments stay exact.
-  private var displayTolerance: Decimal {
-    let rates = 1 + (self.section104 == nil ? 0 : 1) + self.acquisitionMatches.count
-    return Decimal(5) / (1000 * Decimal(rates))
-  }
-
-  /// Use extra digits when a large trade magnifies rounding or a small rate would disappear.
-  func displayed(_ value: Decimal, units: Decimal) -> Decimal {
-    var scale = 5
-    while scale < -value.exponent {
-      let rounded = value.rounded(to: scale)
-      if rounded != 0, abs(value - rounded).scaled(by: units) < self.displayTolerance { return rounded }
-      scale += 1
-    }
-    return value
-  }
-
-  /// Use the same rate on the match line and in the calculation.
-  var section104Detail: String? {
-    guard let pool = self.section104 else { return nil }
-    let units = pool.matchedQuantity == pool.poolQuantity ? pool.matchedQuantity.string
-      : "\(pool.matchedQuantity.string) of \(pool.poolQuantity.string)"
-    let price = self.displayed(pool.averageCost, units: pool.matchedQuantity)
-    return "\(units) units at average cost £\(price.string)"
-  }
-
+  /// Use one set of display values for the equation and the corresponding match rows.
   struct Working {
+    struct Purchase {
+      let kind: MatchKind
+      let date: Date
+      let quantity: Decimal
+      let price: Decimal
+      let expenses: Decimal
+      let offset: Decimal
+      let restructureMultiplier: Decimal
+
+      /// Match descriptions and the equation use the same rounded operands.
+      init(_ match: AcquisitionMatch, precision: ReportPrecision) {
+        self.kind = match.kind
+        self.date = match.date
+        self.quantity = precision.quantity(match.quantity)
+        self.price = precision.amount(match.purchasePrice, units: match.quantity)
+        self.expenses = precision.amount(match.purchaseExpenses)
+        self.offset = precision.amount(match.eventAdjustment)
+        self.restructureMultiplier = match.restructureMultiplier
+      }
+
+      var expression: String {
+        let adjustment = self.offset == 0 ? "" : " \(self.offset < 0 ? "-" : "+") \(abs(self.offset).string)"
+        return "(\(self.quantity.string) * \(self.price.string) + \(self.expenses.string)\(adjustment))"
+      }
+
+      var cost: Decimal {
+        self.quantity.scaled(by: self.price) + self.expenses + self.offset
+      }
+    }
+
+    let saleQuantity: Decimal
+    let purchases: [Purchase]
+    let section104Detail: String?
     let line: String
     let usesTotals: Bool
 
-    /// Keep each allocated expense visible even when the equation shows only total costs.
-    func suffix(for match: AcquisitionMatch) -> String {
+    /// Keep allocated expenses visible even when the equation shows only total costs.
+    func suffix(for purchase: Purchase) -> String {
       var suffix = ""
-      if match.restructureMultiplier != 1 {
-        suffix += " with restructure multiplier \(match.restructureMultiplier.rounded(to: 5).string)"
+      if purchase.restructureMultiplier != 1 {
+        suffix += " with restructure multiplier \(purchase.restructureMultiplier.rounded(to: 5).string)"
       }
-      if match.eventAdjustment != 0 {
-        suffix += " with offset of £\(abs(match.eventAdjustment).string)"
+      if purchase.offset != 0 {
+        suffix += " with offset of £\(abs(purchase.offset).string)"
       }
-      if self.usesTotals, match.purchaseExpenses != 0 {
-        suffix += " with £\(match.purchaseExpenses.string) allocated expenses"
+      if self.usesTotals, purchase.expenses != 0 {
+        suffix += " with £\(purchase.expenses.string) allocated expenses"
       }
       return suffix
     }
   }
 
-  /// Use the recorded amounts when a multiplication of displayed rates would change the result.
+  /// Project the sale, purchases and pool once for both renderers.
   var working: Working {
-    let raw = self.disposal.rawGain
-    let totals = "\(self.disposal.rawProceeds.string) gross proceeds - \(self.disposal.rawAllowableCosts.string) allowable costs"
-    let working = self.roundingMode == .aggregate ? nil : self.detailedWorking
-    let shown = working == nil ? raw : self.displayedGain
-    let rounding = shown == self.gain ? "" : " (rounded down to \(self.gain.string))"
-    return Working(line: "Calculation: \(working ?? totals) = \(shown.string)\(rounding)", usesTotals: working == nil)
-  }
-
-  /// Keep the expanded working only when it supports the reported whole-pound gain.
-  private var detailedWorking: String? {
+    let count = 1 + self.acquisitionMatches.count + (self.section104 == nil ? 0 : 1)
     let sale = self.disposal.sellTransaction
-    let salePrice = self.displayed(sale.reportPricing.price, units: sale.quantity)
-    var parts: [String] = []
-    var displayedCosts: Decimal = 0
-    for match in self.acquisitionMatches {
-      let price = self.displayed(match.purchasePrice, units: match.quantity)
-      let expenses = match.purchaseExpenses
-      let offset = match.eventAdjustment
-      let adjustment = offset == 0 ? "" : " \(offset < 0 ? "-" : "+") \(abs(offset).string)"
-      parts.append("(\(match.quantity.string) * \(price.string) + \(expenses.string)\(adjustment))")
-      displayedCosts += match.quantity.scaled(by: price) + expenses + offset
-    }
+    let salePrice = sale.reportPricing.price
+    let highestPrice = max(
+      salePrice,
+      self.section104?.averageCost ?? 0,
+      self.acquisitionMatches.lazy.map(\.purchasePrice).max() ?? 0)
+    let precision = ReportPrecision(unitPrice: highestPrice, termCount: count)
+    let price = precision.amount(salePrice, units: sale.quantity)
+    var quantity = precision.quantity(sale.quantity)
+    let expenses = precision.amount(sale.expenses)
+    let purchases = self.acquisitionMatches.map { Working.Purchase($0, precision: precision) }
+    var parts = purchases.map(\.expression)
+    var costs = purchases.reduce(Decimal.zero) { $0 + $1.cost }
+    var section104Detail: String?
     if let pool = self.section104 {
-      let price = self.displayed(pool.averageCost, units: pool.matchedQuantity)
-      parts.append("(\(pool.matchedQuantity.string) * \(price.string))")
-      displayedCosts += pool.matchedQuantity.scaled(by: price)
+      let rate = precision.amount(pool.averageCost, units: pool.matchedQuantity)
+      var matched = precision.quantity(pool.matchedQuantity)
+      var total = precision.quantity(pool.poolQuantity)
+      let partial = pool.matchedQuantity != pool.poolQuantity
+      // A partial sale must not read as "1 of 1" after rounding.
+      if partial, matched == total {
+        matched = pool.matchedQuantity
+        total = pool.poolQuantity
+        if purchases.isEmpty { quantity = sale.quantity }
+      }
+      let units = partial ? "\(matched.string) of \(total.string)" : matched.string
+      section104Detail = "\(units) units at average cost £\(rate.string)"
+      parts.append("(\(matched.string) * \(rate.string))")
+      costs += matched.scaled(by: rate)
     }
-    let implied = sale.quantity.scaled(by: salePrice) - sale.expenses - displayedCosts
-    guard !parts.isEmpty, implied.isFinite, TaxMethods.roundedGain(implied) == self.gain else { return nil }
-    let salePart = "(\(sale.quantity.string) * \(salePrice.string) - \(sale.expenses.string))"
-    return "\(salePart) - ( \(parts.joined(separator: " + ")) )"
+
+    let implied = quantity.scaled(by: price) - expenses - costs
+    let useDetails = self.roundingMode == .perDisposal && !parts.isEmpty && self.supportsGain(implied)
+    let shown = useDetails ? self.displayedGain : self.disposal.rawGain
+    let rounding = shown == self.gain ? "" : " (rounded down to \(self.gain.string))"
+    let result = "= \(shown.string)\(rounding)"
+    let line: String
+    if useDetails {
+      let salePart = "(\(quantity.string) * \(price.string) - \(expenses.string))"
+      let single = "Calculation: \(salePart) - ( \(parts.joined(separator: " + ")) ) \(result)"
+      if parts.count >= 3, single.count > 120 {
+        line = "Calculation: \(salePart)\n  - ( \(parts.joined(separator: "\n    + ")) )\n  \(result)"
+      } else {
+        line = single
+      }
+    } else {
+      line = "Calculation: \(self.disposal.rawProceeds.string) gross proceeds - \(self.disposal.rawAllowableCosts.string) allowable costs \(result)"
+    }
+    return Working(saleQuantity: quantity, purchases: purchases, section104Detail: section104Detail,
+                   line: line, usesTotals: !useDetails)
   }
 
-  /// Avoid displaying a value just below a pound as if it had reached the next pound.
+  /// Check the combined effect of rounding every operand, including fees and offsets.
+  private func supportsGain(_ implied: Decimal) -> Bool {
+    implied.isFinite && implied.isZero == self.isBreakEven
+      && TaxMethods.roundedGain(implied) == self.gain
+      && abs(implied - self.disposal.rawGain) < ReportPrecision.halfPenny
+  }
+
+  /// Keep small gains visible and values just below a pound below that boundary.
   private var displayedGain: Decimal {
     let raw = self.disposal.rawGain
-    var places = 5
-    while places < -raw.exponent, TaxMethods.roundedGain(raw.rounded(to: places)) != self.gain {
+    var places = ReportPrecision.moneyPlaces
+    while places < -raw.exponent {
+      let shown = raw.rounded(to: places)
+      if shown != 0, TaxMethods.roundedGain(shown) == self.gain { return shown }
       places += 1
     }
-    let shown = raw.rounded(to: places)
-    return shown == 0 ? raw : shown
+    return raw
   }
 }

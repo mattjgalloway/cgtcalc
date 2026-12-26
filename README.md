@@ -159,9 +159,11 @@ The tool can be invoked like so:
 swift run cgtcalc data.txt
 ```
 
-The default report shows the multiplication for each disposal unless rounded unit rates would change the whole-pound result. In that case it shows gross proceeds less exact allowable costs. Allocated expenses and event adjustments retain their precision. Section 104 rows show the units used from the pool. Displayed prices normally use up to five decimal places, with extra digits for large trades. Small differences below a penny can remain when checking the displayed figures. The engine rounds the gain from the underlying amounts. Aggregate mode shows gross proceeds less allowable costs for every disposal.
+The default report shows how each disposal was calculated. Quantities normally use up to eight decimal places. Prices, expenses, adjustments and the gain before whole-pound rounding normally use up to five. Extra digits keep small amounts visible and limit rounding differences on large trades. Long calculations with three or more matched costs put each cost on a separate line.
 
-Holdings show the closing total allowable cost from the pool. The average cost per unit is rounded to five decimal places, so multiplying it by the quantity may give a different total. A positive rate that would round to zero appears as `<£0.00001`.
+The calculator uses the original amounts throughout. If the displayed calculation would differ from the underlying gain by half a penny or more, change the whole-pound result or misstate a break-even sale, the report shows exact gross proceeds less allowable costs instead. Aggregate mode always shows those exact totals. The transaction and asset event listings retain the original precision.
+
+Holdings normally show up to eight decimal places for quantities and five for costs. Use the closing total allowable cost to check the holding. The report rounds it independently of the average unit cost. Multiplying the displayed average by the quantity can give a different total, especially on large holdings. A positive cost that would round to zero appears as `<£0.00001`.
 
 ```
 # SUMMARY

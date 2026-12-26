@@ -69,18 +69,35 @@ import XCTest
       }
     }
 
-    func testHoldingsUseExactClosingCostIndependentOfRoundedRate() throws {
+    func testFractionalDisposalShowsShortFiguresAndOriginalSourceValues() throws {
+      let result = try ReportFormatterFixtureFactory.fractionalDisposal()
+      let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertTrue(report.contains("SOLD 0.81234568 TEST"))
+      XCTAssertTrue(report.contains("0.41234568 at £8.76543 on 02/02/2024"))
+      XCTAssertTrue(report.contains("Section 104: 0.1 of 1 units at average cost £19"))
+      XCTAssertTrue(report.contains(
+        "Calculation: (0.81234568 * 12.34568 - 0.12346) - ( (0.41234568 * 8.76543 + 0.01235) + (0.3 * 6 + 0.00765) + (0.1 * 19) ) = 2.57111 (rounded down to 2)"))
+      XCTAssertTrue(report.contains("SOLD 0.812345678901 of TEST at £12.3456789 with £0.123456789 expenses"))
+    }
+
+    func testHoldingsRoundClosingCostIndependentlyOfRoundedRate() throws {
       let rows = try InputParser.parse(content: """
-      SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.000001
+      SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.123456789
       BUY 02/01/2024 B 1000000 0.000001 0
+      BUY 02/01/2024 C 0.1234567891 2 0
+      BUY 02/01/2024 D 1 0.000001 0
       BUY 03/01/2024 SOLD 5 10 0
       SELL 04/01/2024 SOLD 5 11 0
       """)
       let result = try CGTEngine.calculate(inputData: rows)
       let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
       XCTAssertTrue(report.contains("Asset Quantity Average cost per unit Total allowable cost"))
-      XCTAssertTrue(report.contains("A 3 £3.33333 £10.000001"))
+      XCTAssertTrue(report.contains("A 3 £3.37449 £10.12346"))
       XCTAssertTrue(report.contains("B 1000000 <£0.00001 £1"))
+      XCTAssertTrue(report.contains("C 0.12345679 £2 £0.24691"))
+      XCTAssertTrue(report.contains("D 1 <£0.00001 <£0.00001"))
+      XCTAssertTrue(report.contains("SPOUSEIN 3 of A with exact total cost £10.123456789"))
       XCTAssertFalse(report.contains("SOLD 5 £10 £50"))
     }
 
@@ -369,7 +386,7 @@ import XCTest
 
     func testWideHoldingAmountsRemainCompleteInsideTheTable() throws {
       let price = "123456789012345678901234567890123456"
-      let units = "1.2345678901234567890123456789"
+      let units = "12345678901234567890123456789"
       let input = try InputParser.parse(content: """
       BUY 01/01/2020 A 1 \(price) 0
       BUY 01/01/2020 B \(units) 1 0
@@ -548,8 +565,8 @@ import XCTest
       let data = try self.renderPDF(result)
       let pdf = try XCTUnwrap(PDFDocument(data: data))
       let contents = try XCTUnwrap(pdf.string).filter { !$0.isWhitespace }
-      let expected = try XCTUnwrap(TextReportFormatter().format(result).split(separator: "\n")
-        .first { $0.hasPrefix("Calculation:") })
+      let expected = try XCTUnwrap(TextReportFormatter().format(result).components(separatedBy: "\n\n")
+        .first { $0.contains("Calculation:") }?.components(separatedBy: "Calculation:").last)
       XCTAssertTrue(contents.contains(String(expected.filter { !$0.isWhitespace })))
       XCTAssertEqual(contents.components(separatedBy: "(1*10+0)").count - 1, 500)
       XCTAssertTrue(contents.contains("=1000TaxReturnInformation"))

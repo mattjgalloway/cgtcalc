@@ -148,16 +148,16 @@
           let prefix = entry.gain >= 0 ? "GAIN" : "LOSS"
           let amount = aggregate ? "£\(abs(entry.gain).string)" : ReportDocument.currency(abs(entry.gain))
           let outcome = entry.isBreakEven ? "BREAK-EVEN" : "\(prefix) \(amount)"
-          let title = "\(index + 1). SOLD \(disposal.sellTransaction.quantity) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(outcome)"
           let working = entry.working
+          let title = "\(index + 1). SOLD \(working.saleQuantity.string) \(disposal.sellTransaction.asset) on \(DateParser.format(disposal.sellTransaction.date)) - \(outcome)"
           var detailLines: [String] = []
-          for match in entry.acquisitionMatches {
+          for match in working.purchases {
             let label = match.kind == .sameDay ? "Same day" : "Bed & breakfast"
             detailLines.append(
-              "\(label): \(match.quantity) at £\(entry.displayed(match.purchasePrice, units: match.quantity).string) on \(DateParser.format(match.date))\(working.suffix(for: match))")
+              "\(label): \(match.quantity.string) at £\(match.price.string) on \(DateParser.format(match.date))\(working.suffix(for: match))")
           }
 
-          if let detail = entry.section104Detail {
+          if let detail = working.section104Detail {
             detailLines.append("Section 104: \(detail)")
           }
 

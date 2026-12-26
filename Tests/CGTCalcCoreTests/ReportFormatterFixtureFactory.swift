@@ -2,6 +2,16 @@
 import Foundation
 
 enum ReportFormatterFixtureFactory {
+  static func fractionalDisposal() throws -> CalculationResult {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 TEST 1 19 0
+    SELL 01/02/2024 TEST 0.812345678901 12.3456789 0.123456789
+    BUY 02/02/2024 TEST 0.412345678912 8.7654321 0.0123456789
+    BUY 03/02/2024 TEST 0.3 6 0.0076543219
+    """)
+    return try CGTEngine.calculate(inputData: rows)
+  }
+
   static func makeResult(transactionCount: Int = 2) -> CalculationResult {
     let taxYear = TaxYear(startYear: 2023)
     let buy = Transaction(type: .buy, date: self.date("01/05/2023"), asset: "FOO", quantity: 200, price: 8, expenses: 0)
