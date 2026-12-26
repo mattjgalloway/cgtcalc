@@ -23,41 +23,41 @@ final class Section104ProcessorTests: XCTestCase {
       into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
-    let matches = Section104Processor.makeMatches(quantityNeeded: 3, holding: holding)
-    let remaining = Section104Processor.applyMatches(matches, to: holding)
+    let draw = Section104Processor.draw(quantityNeeded: 3, holding: holding)
+    let remaining = Section104Processor.applying(draw, to: holding)
 
-    XCTAssertEqual(matches.reduce(Decimal(0)) { $0 + $1.cost }, 100)
+    XCTAssertEqual(draw.matches.reduce(Decimal(0)) { $0 + $1.cost }, 100)
     XCTAssertEqual(remaining.costBasis, 0)
   }
 
   func testMakeMatchesReconcilesDifferenceExactlyAtTolerance() throws {
     let holding = try self.makeHolding(quantity: 10, price: 10)
-    let matches = Section104Processor.makeMatches(
+    let draw = Section104Processor.draw(
       quantityNeeded: 10 + self.tolerance,
       holding: holding)
 
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.quantity }, 10 + self.tolerance)
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10 + self.tolerance)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
   }
 
   func testMakeMatchesDoesNotReconcileDifferenceBeyondTolerance() throws {
     let beyondTolerance = try XCTUnwrap(Decimal.parse("0.0000000100000001"))
     let holding = try self.makeHolding(quantity: 10, price: 10)
-    let matches = Section104Processor.makeMatches(
+    let draw = Section104Processor.draw(
       quantityNeeded: 10 + beyondTolerance,
       holding: holding)
 
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.quantity }, 10)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10)
   }
 
   func testMakeMatchesReconcilesPoolSlightlyBelowRequestedQuantity() throws {
     let available = 10 - self.tolerance
     let holding = try self.makeHolding(quantity: available, price: 10)
-    let matches = Section104Processor.makeMatches(quantityNeeded: 10, holding: holding)
-    let remaining = Section104Processor.applyMatches(matches, to: holding)
+    let draw = Section104Processor.draw(quantityNeeded: 10, holding: holding)
+    let remaining = Section104Processor.applying(draw, to: holding)
 
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.quantity }, 10)
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
     XCTAssertEqual(remaining.quantity, 0)
     XCTAssertEqual(remaining.costBasis, 0)
     XCTAssertTrue(remaining.pool.isEmpty)
@@ -66,30 +66,30 @@ final class Section104ProcessorTests: XCTestCase {
   func testMakeMatchesReconcilesPoolSlightlyAboveRequestedQuantity() throws {
     let available = 10 + self.tolerance
     let holding = try self.makeHolding(quantity: available, price: 10)
-    let matches = Section104Processor.makeMatches(quantityNeeded: 10, holding: holding)
-    let remaining = Section104Processor.applyMatches(matches, to: holding)
+    let draw = Section104Processor.draw(quantityNeeded: 10, holding: holding)
+    let remaining = Section104Processor.applying(draw, to: holding)
 
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.quantity }, 10)
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
     XCTAssertEqual(remaining.quantity, 0)
     XCTAssertEqual(remaining.costBasis, 0)
     XCTAssertTrue(remaining.pool.isEmpty)
   }
 
   func testMakeMatchesDoesNotMatchToleranceSizedRequestAgainstEmptyPool() {
-    let matches = Section104Processor.makeMatches(
+    let draw = Section104Processor.draw(
       quantityNeeded: self.tolerance,
       holding: Section104Pool())
 
-    XCTAssertTrue(matches.isEmpty)
+    XCTAssertTrue(draw.matches.isEmpty)
   }
 
   func testPartialDisposalDoesNotConsumeCompletePoolCostBasis() throws {
     let holding = try self.makeHolding(quantity: 10, price: 10)
-    let matches = Section104Processor.makeMatches(quantityNeeded: 4, holding: holding)
-    let remaining = Section104Processor.applyMatches(matches, to: holding)
+    let draw = Section104Processor.draw(quantityNeeded: 4, holding: holding)
+    let remaining = Section104Processor.applying(draw, to: holding)
 
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, 40)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, 40)
     XCTAssertEqual(remaining.quantity, 6)
     XCTAssertEqual(remaining.costBasis, 60)
   }
@@ -105,15 +105,15 @@ final class Section104ProcessorTests: XCTestCase {
         through: nil),
       into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
-    let matches = Section104Processor.makeMatches(
+    let draw = Section104Processor.draw(
       quantityNeeded: 10 + self.tolerance,
       holding: holding)
-    let remaining = Section104Processor.applyMatches(matches, to: holding)
+    let remaining = Section104Processor.applying(draw, to: holding)
 
-    XCTAssertEqual(matches.count, 2)
-    XCTAssertEqual(matches[0].quantity, 4)
-    XCTAssertEqual(matches[1].quantity, 6 + self.tolerance)
-    XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, 100)
+    XCTAssertEqual(draw.matches.count, 2)
+    XCTAssertEqual(draw.matches[0].quantity, 4)
+    XCTAssertEqual(draw.matches[1].quantity, 6 + self.tolerance)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, 100)
     XCTAssertEqual(remaining.quantity, 0)
     XCTAssertEqual(remaining.costBasis, 0)
     XCTAssertTrue(remaining.pool.isEmpty)
@@ -234,11 +234,11 @@ final class Section104ProcessorTests: XCTestCase {
       into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
-    let matches = Section104Processor.makeMatches(quantityNeeded: 50, holding: holding)
+    let draw = Section104Processor.draw(quantityNeeded: 50, holding: holding)
 
-    XCTAssertEqual(matches.count, 1)
-    XCTAssertEqual(matches[0].quantity, 50)
-    XCTAssertEqual(matches[0].cost, 550, accuracy: 0.00001)
+    XCTAssertEqual(draw.matches.count, 1)
+    XCTAssertEqual(draw.matches[0].quantity, 50)
+    XCTAssertEqual(draw.matches[0].cost, 550, accuracy: 0.00001)
   }
 
   func testApplyMatchesReducesHoldingQuantityCostAndPool() throws {
@@ -253,8 +253,8 @@ final class Section104ProcessorTests: XCTestCase {
       into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
-    let matches = Section104Processor.makeMatches(quantityNeeded: 150, holding: holding)
-    let updatedHolding = Section104Processor.applyMatches(matches, to: holding)
+    let draw = Section104Processor.draw(quantityNeeded: 150, holding: holding)
+    let updatedHolding = Section104Processor.applying(draw, to: holding)
 
     XCTAssertEqual(updatedHolding.quantity, 50)
     XCTAssertEqual(updatedHolding.costBasis, 550, accuracy: 0.00001)
@@ -274,13 +274,13 @@ final class Section104ProcessorTests: XCTestCase {
       into: Section104Pool(),
       usedBuyQuantities: [:], allocatedCapitalReturns: [:], groupIICost: [:])
 
-    let matches = Section104Processor.makeMatches(quantityNeeded: 150, holding: holding)
+    let draw = Section104Processor.draw(quantityNeeded: 150, holding: holding)
 
-    XCTAssertEqual(matches.count, 2)
-    XCTAssertEqual(matches[0].sourceOrder, 0)
-    XCTAssertEqual(matches[0].quantity, 100)
-    XCTAssertEqual(matches[1].sourceOrder, 1)
-    XCTAssertEqual(matches[1].quantity, 50)
+    XCTAssertEqual(draw.matches.count, 2)
+    XCTAssertEqual(draw.matches[0].sourceOrder, 0)
+    XCTAssertEqual(draw.matches[0].quantity, 100)
+    XCTAssertEqual(draw.matches[1].sourceOrder, 1)
+    XCTAssertEqual(draw.matches[1].quantity, 50)
   }
 
   func testProcessActionsAddsOnlyUnmatchedRemainderOfPartlyUsedBuy() throws {
@@ -457,13 +457,13 @@ final class Section104ProcessorTests: XCTestCase {
 
   func testClosingPricesDoNotRewriteHistoricalDraws() throws {
     let initial = try self.makeHolding(quantity: 3, price: 10)
-    let matches = Section104Processor.makeMatches(quantityNeeded: 1, holding: initial)
-    let after = Section104Processor.applyMatches(matches, to: initial)
+    let draw = Section104Processor.draw(quantityNeeded: 1, holding: initial)
+    let after = Section104Processor.applying(draw, to: initial)
     let dividend = TestSupport.dividend("02/02/2021", "TEST", 2, 4)
     let updated = try Section104Processor.applyAssetEvent(dividend, to: after)
     let closing = Section104Processor.closingHolding(updated)
-    XCTAssertEqual(matches.first?.cost, 10)
-    XCTAssertEqual(matches.first?.poolCost, 30)
+    XCTAssertEqual(draw.matches.first?.cost, 10)
+    XCTAssertEqual(draw.matches.first?.poolCost, 30)
     XCTAssertEqual(closing.pool.first?.cost, 24)
     XCTAssertEqual(closing.pool.first?.poolQuantity, 2)
     XCTAssertEqual(closing.pool.first?.poolCost, 24)

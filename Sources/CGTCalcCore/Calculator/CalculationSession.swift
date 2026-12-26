@@ -155,12 +155,9 @@ struct CalculationSession {
 
     try self.replay(schedule, through: outboundDate, ledger: &ledger)
     let processedHolding = ledger.holding
-    let section104QuantityNeeded = groupedQuantity - identification.saleUnits
-    let section104Matches = section104QuantityNeeded > 0
-      ? Section104Processor.makeMatches(quantityNeeded: section104QuantityNeeded, holding: processedHolding)
-      : []
-
-    let matchedQuantity = identification.saleUnits + section104Matches.reduce(0) { $0 + $1.quantity }
+    let draw = Section104Processor.draw(
+      quantityNeeded: groupedQuantity - identification.saleUnits, holding: processedHolding)
+    let matchedQuantity = identification.saleUnits + draw.quantity
     guard QuantityMaths.isReconciledMatch(requested: groupedQuantity, matched: matchedQuantity) else {
       if let laterDate = self.firstLaterAcquisitionDate(
         outboundDate: outboundDate,
@@ -183,8 +180,8 @@ struct CalculationSession {
     let allocationByOutbound = self.allocateMatchBreakdown(
       outbounds: outboundGroup.rows,
       bnbMatches: identification.matches,
-      section104Matches: section104Matches)
-    ledger.holding = Section104Processor.applyMatches(section104Matches, to: processedHolding)
+      draw: draw)
+    ledger.holding = Section104Processor.applying(draw, to: processedHolding)
     return OutboundGroupProcessResult(
       updatedLedger: ledger,
       allocationByOutbound: allocationByOutbound)
@@ -196,22 +193,19 @@ struct CalculationSession {
   }
 
   private struct MatchAllocation {
-    var bedAndBreakfastMatches: [BedAndBreakfastMatch] = []
-    var section104Matches: [Section104Match] = []
-
-    var totalCost: Decimal {
-      self.bedAndBreakfastMatches.reduce(0) { $0 + $1.cost } +
-        self.section104Matches.reduce(0) { $0 + $1.cost }
-    }
+    let bedAndBreakfastMatches: [BedAndBreakfastMatch]
+    let section104Matches: [Section104Match]
+    let totalCost: Decimal
   }
 
   private func allocateMatchBreakdown(
     outbounds: [Transaction],
     bnbMatches: [BedAndBreakfastMatch],
-    section104Matches: [Section104Match]) -> [UUID: MatchAllocation]
+    draw: Section104Processor.Draw) -> [UUID: MatchAllocation]
   {
     let totalQuantity = outbounds.reduce(Decimal(0)) { $0 + $1.quantity }
     guard totalQuantity > 0 else { return [:] }
+    let totalCost = bnbMatches.reduce(Decimal.zero) { $0 + $1.cost } + draw.cost
     var allocations: [UUID: MatchAllocation] = [:]
     var through: Decimal = 0
     for outbound in outbounds.sorted(by: self.outboundAllocationSortsBefore) {
@@ -240,7 +234,7 @@ struct CalculationSession {
             eventAdjustment: share(match.eventAdjustment),
             cost: portion(match.cost, cumulative: &costThrough))
         },
-        section104Matches: section104Matches.map { match in
+        section104Matches: draw.matches.map { match in
           Section104Match(
             transactionId: match.transactionId,
             sourceOrder: match.sourceOrder,
@@ -249,7 +243,7 @@ struct CalculationSession {
             date: match.date,
             poolQuantity: match.poolQuantity,
             poolCost: match.poolCost)
-        })
+        }, totalCost: share(totalCost))
     }
     return allocations
   }

@@ -285,6 +285,7 @@ The stages are deliberately separate:
 3. **Apportionment precision**
    - Fund event values retain their ten-place allocation policy. The last destination receives any remaining event value.
    - `CostAllocation` uses cumulative amounts for acquisition days, pool sources and mixed outbounds. It rounds repeating shares to 24 decimal places, retaining a finer scale when present in the input total. This leaves room in `Decimal` for sums across many rows.
+   - A Section 104 draw has one quantity and cost before attribution to sources. These totals determine the pool debit and the amount shared by sales and transfers. Source order can change the breakdown only. Repeating source quantities reconcile under the existing arithmetic tolerance and never define the remaining balance. This accounting invariant is covered by `PoolPrecisionTests.testConsolidatedPoolDrawIsIndependentOfSourceOrder`.
    - Partial pool sales keep the original pricing ratio until a purchase or cost adjustment changes it. Restructures rescale the units. An exactly representable balance settles prior division residue. Full consumption always receives the remaining pool cost.
    - Same-day merged sells retain exact aggregate proceeds separately from the weighted per-unit price used for display.
 4. **Tax reporting precision**

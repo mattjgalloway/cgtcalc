@@ -82,16 +82,19 @@ enum Section104Processor {
     return updatedHolding
   }
 
-  /// Prices a Section 104 disposal quantity using the current pool average cost.
-  /// - Parameters:
-  ///   - quantityNeeded: Quantity still to match after same-day and B&B rules.
-  ///   - holding: The current Section 104 pool state.
-  /// - Returns: Pool-provenance matches at the current average cost.
-  static func makeMatches(quantityNeeded: Decimal, holding: Section104Pool) -> [Section104Match] {
-    guard quantityNeeded > 0 else { return [] }
+  /// Authoritative draw amounts are independent of the source rows used to explain them.
+  struct Draw {
+    let quantity: Decimal
+    let cost: Decimal
+    let matches: [Section104Match]
 
+    static var empty: Draw { Draw(quantity: 0, cost: 0, matches: []) }
+  }
+
+  /// Price a single draw before attributing it to the original acquisitions.
+  static func draw(quantityNeeded: Decimal, holding: Section104Pool) -> Draw {
     let poolQuantity = holding.quantity
-    guard poolQuantity > 0 else { return [] }
+    guard quantityNeeded > 0, poolQuantity > 0 else { return .empty }
 
     let poolCostBasis = holding.costBasis
     let consumesEntirePool = holding.isFullDisposal(quantityNeeded)
@@ -113,7 +116,7 @@ enum Section104Processor {
       let isFinalFullPoolMatch = consumesEntirePool && index == poolMatches.index(before: poolMatches.endIndex)
       let matchQty = isFinalFullPoolMatch ? remainingQuantity : min(remainingQuantity, match.quantity)
       let previous = cumulativeMatchedQuantity
-      cumulativeMatchedQuantity += matchQty
+      cumulativeMatchedQuantity = matchQty == remainingQuantity ? targetQuantity : previous + matchQty
       let matchCost = pricing.share(from: previous, to: cumulativeMatchedQuantity)
       matches.append(Section104Match(
         transactionId: match.transactionId,
@@ -126,7 +129,7 @@ enum Section104Processor {
       remainingQuantity -= matchQty
     }
 
-    return matches
+    return matches.isEmpty ? .empty : Draw(quantity: targetQuantity, cost: targetCost, matches: matches)
   }
 
   /// Price the remaining provenance once at the reporting boundary. Interim
@@ -150,34 +153,17 @@ enum Section104Processor {
     return closing
   }
 
-  /// Removes matched Section 104 quantity and cost from the live holding.
-  /// - Parameters:
-  ///   - matches: Pool matches consumed by a disposal.
-  ///   - holding: The holding to reduce.
-  /// - Returns: The holding after quantity, cost basis, and pool entries are updated.
-  static func applyMatches(_ matches: [Section104Match], to holding: Section104Pool) -> Section104Pool {
-    guard !matches.isEmpty else { return holding }
-
+  /// Debit the priced draw once. Source quantities are only used to update provenance.
+  static func applying(_ draw: Draw, to holding: Section104Pool) -> Section104Pool {
+    guard draw.quantity > 0 else { return holding }
     var updatedHolding = holding
-    let totalUsed = matches.reduce(Decimal(0)) { $0 + $1.quantity }
-    let matchedCost = matches.reduce(Decimal(0)) { $0 + $1.cost }
     updatedHolding.pricingBasis = holding.pricingBasis ?? CostAllocation(
       cost: holding.costBasis,
       quantity: holding.quantity)
-    updatedHolding.quantity -= totalUsed
-    updatedHolding.costBasis -= matchedCost
-    if holding.isFullDisposal(totalUsed) {
-      updatedHolding.pricingBasis = nil
-      updatedHolding.hasDecimalMultiplier = false
-      updatedHolding.quantity = 0
-    }
-    if updatedHolding.quantity == 0 {
-      updatedHolding.costBasis = 0
-    }
-    updatedHolding.pool = self.applyingMatches(matches, to: updatedHolding.pool)
-    if updatedHolding.quantity == 0 {
-      updatedHolding.pool = []
-    }
+    updatedHolding.quantity -= draw.quantity
+    updatedHolding.costBasis -= draw.cost
+    if holding.isFullDisposal(draw.quantity) { return Section104Pool() }
+    updatedHolding.pool = self.applyingMatches(draw.matches, to: updatedHolding.pool)
     return updatedHolding
   }
 
