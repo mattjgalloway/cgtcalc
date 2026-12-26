@@ -330,6 +330,57 @@ import XCTest
       XCTAssertFalse(snapshot.contains("\(veryLongAsset)0"))
     }
 
+    func testRecipientRowsRoundTripDirectlyFromPDFKit() throws {
+      for asset in ["GB00TEST0000", String(repeating: "A", count: 34)] {
+        let rows = try InputParser.parse(content: """
+        BUY 01/01/2024 \(asset) 700 10 1
+        SPOUSEOUT 01/02/2024 \(asset) 123.456789
+        """)
+        let result = try CGTEngine.calculate(inputData: rows)
+        let pdf = try XCTUnwrap(PDFDocument(data: self.renderPDF(result)))
+        let lines = try XCTUnwrap(pdf.string).components(separatedBy: .newlines)
+        let index = try XCTUnwrap(lines.firstIndex(where: { $0.hasPrefix("SPOUSEIN ") }))
+        XCTAssertEqual(lines.prefix(index).last, "Recipient input:")
+        let row = lines[index]
+        XCTAssertEqual(row, "SPOUSEIN 01/02/2024 \(asset) 123.456789 TOTALCOST 1234.744256841428571428571429")
+        let recipient = try CGTEngine.calculate(inputData: InputParser.parse(content: row))
+        XCTAssertEqual(recipient.holdings[asset]?.costBasis, result.spouseTransfersOut.first?.costBasis)
+      }
+    }
+
+    func testRecipientLabelsStayOnTheSamePageAsTheirRows() throws {
+      let input = (0 ..< 30).map { "BUY 01/01/2024 Café\($0) 1 7 1\nSPOUSEOUT 01/02/2024 Café\($0) 1" }
+      let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input.joined(separator: "\n")))
+      let pdf = try XCTUnwrap(PDFDocument(data: self.renderPDF(result)))
+      var copied: [String] = []
+      for page in 0 ..< pdf.pageCount {
+        let lines = try XCTUnwrap(pdf.page(at: page)?.string).components(separatedBy: .newlines)
+        for (index, line) in lines.enumerated() where line.hasPrefix("SPOUSEIN ") {
+          XCTAssertEqual(lines.prefix(index).last, "Recipient input:")
+          copied.append(line)
+        }
+      }
+      XCTAssertEqual(copied.count, 30)
+      let recipient = try CGTEngine.calculate(inputData: InputParser.parse(content: copied.joined(separator: "\n")))
+      for index in 0 ..< 30 {
+        XCTAssertEqual(recipient.holdings["Café\(index)"]?.costBasis, 8)
+      }
+    }
+
+    func testOversizedRecipientRowPreservesEveryDigitWithCopyGuidance() throws {
+      let asset = String(repeating: "LONG", count: 75)
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 \(asset) 700 10 1
+      SPOUSEOUT 01/02/2024 \(asset) 123.456789
+      """)
+      let result = try CGTEngine.calculate(inputData: rows)
+      let pdf = try XCTUnwrap(PDFDocument(data: self.renderPDF(result)))
+      let text = try XCTUnwrap(pdf.string)
+      XCTAssertTrue(text.contains("copy the complete row from the text report"))
+      let compact = text.filter { !$0.isWhitespace }
+      XCTAssertTrue(compact.contains("SPOUSEIN01/02/2024\(asset)123.456789TOTALCOST1234.744256841428571428571429"))
+    }
+
     func testPDFSnapshotIncludesSpouseTransfersOutSectionWhenPresent() throws {
       let transferTx = TestSupport.spouseOut("01/02/2024", "FUND", 40)
       let transfer = SpouseTransferOut(transaction: transferTx, costBasis: 420.25)
@@ -347,7 +398,7 @@ import XCTest
       XCTAssertTrue(snapshot.contains("01/02/2024 SPOUSEOUT 40 of FUND"))
       XCTAssertTrue(snapshot.contains("transferred cost basis £420.25"))
       XCTAssertTrue(snapshot.contains("informational"))
-      XCTAssertTrue(snapshot.contains("Recipient input: SPOUSEIN 01/02/2024 FUND 40 TOTALCOST 420.25"))
+      XCTAssertTrue(snapshot.contains("Recipient input:\nSPOUSEIN 01/02/2024 FUND 40 TOTALCOST 420.25"))
     }
 
     func testLongAssetFitsTheDisposalTitleAndTheTransactionList() throws {

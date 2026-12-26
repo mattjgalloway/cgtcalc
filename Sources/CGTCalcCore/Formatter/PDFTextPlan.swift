@@ -29,6 +29,20 @@
       }
     }
 
+    /// Keep the label and the complete, parseable input together. Only wrap as a last resort.
+    init(recipientInput: String, width: CGFloat, font: CTFont) {
+      self.lineHeight = 11.5
+      let compact = CTFontCreateCopyWithAttributes(font, 8, nil, nil)
+      if let fitting = [font, compact].first(where: { Self.width(recipientInput, font: $0) <= width }) {
+        self.font = fitting
+        self.lines = ["Recipient input:", recipientInput]
+      } else {
+        self.font = font
+        self.lines = ["Recipient input (copy the complete row from the text report):"]
+          + Self.lines(recipientInput, width: width, font: font)
+      }
+    }
+
     static func fits(at y: CGFloat, height: CGFloat, pageHeight: CGFloat, margin: CGFloat) -> Bool {
       y + height <= pageHeight - margin
     }

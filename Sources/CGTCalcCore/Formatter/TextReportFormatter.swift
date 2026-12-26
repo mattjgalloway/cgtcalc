@@ -33,7 +33,9 @@ public struct TextReportFormatter {
     // Spouse transfers out
     if !result.spouseTransfersOut.isEmpty {
       output += "\n\n# SPOUSE TRANSFERS OUT\n\n"
-      output += self.formatLines(document.spouseTransferLines)
+      output += self.formatLines(document.spouseTransferRows.flatMap {
+        [$0.description, "Recipient input: \($0.recipientInput)"]
+      })
     }
 
     // Transactions

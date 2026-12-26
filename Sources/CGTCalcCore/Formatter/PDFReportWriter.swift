@@ -74,7 +74,15 @@
       self.drawTaxReturnInformation(document, layout: &layout)
       self.drawHoldings(document.holdingRows, layout: &layout)
       if !result.spouseTransfersOut.isEmpty {
-        self.drawListing(document.spouseTransferLines, title: "Spouse Transfers Out", layout: &layout)
+        let title = "Spouse Transfers Out"
+        self.drawSectionHeader(title, layout: &layout)
+        let plans = document.spouseTransferRows.flatMap { row in
+          [
+            self.listingPlan(row.description),
+            PDFTextPlan(recipientInput: row.recipientInput, width: self.contentWidth, font: self.monoFont)
+          ]
+        }
+        self.drawMonospaceLines(plans, sectionTitle: title, layout: &layout)
       }
       self.drawListing(document.transactionLines, title: "Transactions", layout: &layout)
       self.drawListing(document.assetEventLines, title: "Asset Events", layout: &layout)
@@ -295,7 +303,7 @@
         layout.y += self.sectionSpacing
         return
       }
-      self.drawMonospaceLines(lines, sectionTitle: title, layout: &layout)
+      self.drawMonospaceLines(lines.lazy.map(self.listingPlan), sectionTitle: title, layout: &layout)
     }
 
     private func drawSectionHeader(_ title: String, layout: inout PDFLayout) {
@@ -420,12 +428,19 @@
       return TaxReturnEntry(rows: rows, exactTotalsLine: taxReturn.exactTotalsLine, specialLine: specialLine)
     }
 
-    private func drawMonospaceLines(_ lines: [String], sectionTitle: String, layout: inout PDFLayout) {
+    /// Plan each source line using the same fonts as the PDF drawing pass.
+    private func listingPlan(_ line: String) -> PDFTextPlan {
+      PDFTextPlan(line, width: self.contentWidth, lineHeight: 11.5,
+                  font: self.monoFont, compactFont: self.compactMonoFont)
+    }
+
+    /// Keep a measured row together on one page whenever possible.
+    private func drawMonospaceLines(_ plans: some Sequence<PDFTextPlan>, sectionTitle: String,
+                                    layout: inout PDFLayout)
+    {
       let available = layout.pageHeight - 2 * layout.margin - self.sectionHeaderHeight
       let continuation = "\(sectionTitle) (cont.)"
-      for line in lines {
-        let plan = PDFTextPlan(line, width: self.contentWidth, lineHeight: 11.5,
-                               font: self.monoFont, compactFont: self.compactMonoFont)
+      for plan in plans {
         // Keep a normal row together. A single long transaction may need several pages.
         if plan.height + 2 <= available, layout.ensureSpace(plan.height + 2) {
           self.drawSectionHeader(continuation, layout: &layout)

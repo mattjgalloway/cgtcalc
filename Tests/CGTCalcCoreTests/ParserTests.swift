@@ -87,6 +87,12 @@ final class ParserTests: XCTestCase {
     XCTAssertEqual(transaction.totalCost, Decimal.parse("12345678.9"))
   }
 
+  func testTruncatedRecipientRowIdentifiesMissingTotal() {
+    XCTAssertThrowsError(try InputParser.parse(content: "SPOUSEIN 01/02/2024 A 1 TOTALCOST\n12.34")) {
+      XCTAssertTrue($0.localizedDescription.contains("missing amount after TOTALCOST"))
+    }
+  }
+
   func testParseRejectsUnknownSpouseInBasisKeyword() {
     XCTAssertThrowsError(try InputParser.parse(
       content: "SPOUSEIN 01/06/2020 TEST 100 TOTAL 1234"))

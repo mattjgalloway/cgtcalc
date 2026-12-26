@@ -44,13 +44,17 @@ extension ReportDocument {
     }
   }
 
-  var spouseTransferLines: [String] {
-    self.result.spouseTransfersOut.flatMap { transfer in
+  struct SpouseTransferRow {
+    let description: String
+    let recipientInput: String
+  }
+
+  var spouseTransferRows: [SpouseTransferRow] {
+    self.result.spouseTransfersOut.map { transfer in
       let tx = transfer.transaction
-      return [
-        "\(DateParser.format(tx.date)) SPOUSEOUT \(tx.quantity.string) of \(tx.asset) at transferred cost basis \(Self.currency(transfer.costBasis)) (\(Self.unitRate(transfer.averageCost)) per unit, informational)",
-        "Recipient input: \(transfer.recipientInput)"
-      ]
+      return SpouseTransferRow(
+        description: "\(DateParser.format(tx.date)) SPOUSEOUT \(tx.quantity.string) of \(tx.asset) at transferred cost basis \(Self.currency(transfer.costBasis)) (\(Self.unitRate(transfer.averageCost)) per unit, informational)",
+        recipientInput: transfer.recipientInput)
     }
   }
 

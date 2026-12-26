@@ -94,6 +94,9 @@ public enum InputParser {
       case .spouseIn: 5
       case .spouseOut: 4
       }
+      if type == .spouseIn, fields.count == 5, fields[4] == "TOTALCOST" {
+        throw ParserError.invalidField(line: lineNumber, field: "total cost", reason: "missing amount after TOTALCOST")
+      }
       if type == .spouseIn, fields.count == 6 {
         guard fields[4] == "TOTALCOST" else {
           throw ParserError.invalidField(

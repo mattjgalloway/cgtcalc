@@ -138,7 +138,7 @@ Numeric tokens accept ASCII decimal digits with optional `£` and valid thousand
 Notes for spouse transfers:
 
 - `SPOUSEOUT` does not take price or expenses. The calculator derives transferred allowable cost using normal share-identification ordering (same day, then following 30 days, then Section 104 fallback) and reports it in a dedicated `SPOUSE TRANSFERS OUT` section.
-- The `SPOUSEOUT` report emits a machine-copyable `SPOUSEIN ... TOTALCOST ...` row. This exact total transferred cost is the authoritative handoff to the recipient's calculation.
+- The `SPOUSEOUT` report emits a machine-copyable `SPOUSEIN ... TOTALCOST ...` row. This exact total transferred cost is the authoritative handoff to the recipient's calculation. Copy the complete row starting at `SPOUSEIN`. If it wraps in the PDF, copy it from the text report.
 - Legacy `SPOUSEIN <DATE> <ASSET> <AMOUNT> <PRICE>` rows remain supported as user-supplied per-unit basis. The displayed rounded average cost is informational and should not be transcribed when an exact `TOTALCOST` handoff is available.
 - This tool calculates one person at a time; use separate input files/runs for each spouse/civil partner.
 
