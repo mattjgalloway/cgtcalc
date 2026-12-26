@@ -73,7 +73,7 @@ Each `AssetSchedule` indexes purchase days, same-day reservations, the next outb
 
 ### Quantities and costs
 
-A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. The live `Section104Pool` keeps each source’s ID, order, date and remaining units. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
+A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. AllocationRatio preserves unresolved shares as checked, reduced fractions alongside the Decimal ledger. It supplies an amount only after an exact conversion back to Decimal. The live `Section104Pool` keeps each source’s ID, order, date and remaining units. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
 
 The precision and carry decisions, including worked examples and follow-ups, are in [TAX_DECISIONS.md](TAX_DECISIONS.md).
 

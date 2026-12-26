@@ -2,6 +2,63 @@
 import XCTest
 
 final class PoolPrecisionTests: XCTestCase {
+  func testToleratedReturnCannotMakeTheNextDrawNegative() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 F 3 1 1
+    SELL 01/02/2024 F 1 2 0
+    SELL 02/02/2024 F 1 2 0
+    CAPRETURN 01/03/2024 F 1 1.3333333333333333333333335
+    SELL 01/04/2024 F 0.6 1 0
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.last)
+    XCTAssertGreaterThanOrEqual(sale.rawAllowableCosts, 0)
+    _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: .perDisposal,
+                              transactions: result.transactions, assetEvents: result.assetEvents)
+  }
+
+  func testDistributionPreservesProportionsAndGenuineTinyExpense() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 F 3 1 1
+    SELL 01/02/2024 F 1 2 0
+    SELL 02/02/2024 F 1 2 0
+    DIVIDEND 01/03/2024 F 1 12
+    SELL 01/04/2024 F 0.75 16 0.000000000000000000000001
+    """)
+    let sale = try XCTUnwrap(CGTEngine.calculate(inputData: rows).taxYearSummaries.first?.disposals.last)
+    XCTAssertEqual(sale.rawAllowableCosts, Decimal.parse("10.000000000000000000000001"))
+    XCTAssertEqual(sale.gain, 1)
+  }
+
+  func testNewDepositPreservesTheExactCostOfEarlierPartialDraws() throws {
+    for february in ["SELL 01/02/2024 F 2 2 0", "SELL 01/02/2024 F 1 2 0\nSELL 02/02/2024 F 1 2 0"] {
+      for march in ["SELL 20/03/2024 F 3 4 0", "SPOUSEOUT 20/03/2024 F 3"] {
+        let input = try InputParser.parse(content: """
+        BUY 01/01/2024 F 3 1 1
+        \(february)
+        BUY 15/03/2024 F 3 4 0
+        \(march)
+        """)
+        for mode in [RoundingMode.perDisposal, .aggregate] {
+          let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+          let year = try XCTUnwrap(result.taxYearSummaries.first)
+          if march.hasPrefix("SELL") {
+            let sale = try XCTUnwrap(year.disposals.last)
+            // (4/3 + 12) × 3/4 = 10 regardless of how February was split.
+            XCTAssertEqual(sale.rawAllowableCosts, 10)
+            XCTAssertEqual(sale.rawGain, 2)
+            XCTAssertEqual(sale.gain, 2)
+          } else {
+            XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 10)
+          }
+          let remaining = try XCTUnwrap(result.holdings["F"])
+          let total = year.disposals.reduce(remaining.costBasis) { $0 + $1.rawAllowableCosts }
+          XCTAssertEqual(total + (result.spouseTransfersOut.first?.costBasis ?? 0), 16)
+        }
+      }
+    }
+  }
+
   func testRestructureRetainsTinySources() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/01/2024 A 0.0000000000000000000000001 10 0

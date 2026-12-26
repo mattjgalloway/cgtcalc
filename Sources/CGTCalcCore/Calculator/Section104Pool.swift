@@ -12,8 +12,10 @@ struct Section104Pool {
   var quantity: Decimal = 0
   var costBasis: Decimal = 0
   var pool: [Source] = []
-  // A sale preserves the pool average. Keep the pre-sale ratio until another action changes it.
+  /// A sale preserves the pool average. Keep the pre-sale ratio until another action changes it.
   var pricingBasis: CostAllocation?
+  // A deposit resets the pricing basis but must not turn rounded thirds into exact inputs.
+  var proportionalCost: AllocationRatio?
   var hasDecimalMultiplier = false
 
   /// Fractional legacy multipliers can approximate an exact restructure ratio.
@@ -26,12 +28,23 @@ struct Section104Pool {
     return abs(self.quantity - requested) <= min(cap, requested * relative)
   }
 
+  /// Carry unresolved cost through any change to the basis, including distributions.
+  mutating func adjustCost(by amount: Decimal) {
+    self.pricingBasis = nil
+    self.costBasis += amount
+    if let prior = self.proportionalCost {
+      // An accepted return within the cost-floor tolerance can exhaust the
+      // fraction even if the Decimal balance still has a final digit.
+      let adjusted = AllocationRatio(amount).flatMap(prior.adding)
+      self.proportionalCost = self.costBasis > 0 && adjusted?.isNegative == false ? adjusted : nil
+    }
+  }
+
   /// A new acquisition resets the ratio used for successive partial sales.
   mutating func deposit(_ slice: AcquisitionDay.Slice) {
     let buy = slice.buy
     self.quantity += slice.quantity
-    self.costBasis += slice.cost
-    self.pricingBasis = nil
+    self.adjustCost(by: slice.cost)
     self.pool.append(Source(
       transactionId: buy.id,
       sourceOrder: buy.sourceOrder,

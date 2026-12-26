@@ -102,8 +102,15 @@ enum Section104Processor {
     // Re-dividing the remainder after every sale compounds rounding error. Price
     // successive draws on the same original ratio until a basis-changing action.
     let basis = holding.pricingBasis ?? CostAllocation(cost: poolCostBasis, quantity: poolQuantity)
-    let targetCost = consumesEntirePool ? poolCostBasis : basis.draw(
-      targetQuantity, remainingQuantity: poolQuantity, remainingCost: poolCostBasis)
+    let targetCost: Decimal = if consumesEntirePool {
+      poolCostBasis
+    } else if let exact = holding.proportionalCost?.share(targetQuantity, of: poolQuantity)?.exactValue,
+              exact >= 0, exact <= poolCostBasis
+    {
+      exact
+    } else {
+      basis.draw(targetQuantity, remainingQuantity: poolQuantity, remainingCost: poolCostBasis)
+    }
     let pricing = CostAllocation(cost: targetCost, quantity: targetQuantity)
     var remainingQuantity = targetQuantity
     var cumulativeMatchedQuantity: Decimal = 0
@@ -156,13 +163,16 @@ enum Section104Processor {
   /// Debit the priced draw once. Source quantities are only used to update provenance.
   static func applying(_ draw: Draw, to holding: Section104Pool) -> Section104Pool {
     guard draw.quantity > 0 else { return holding }
+    if holding.isFullDisposal(draw.quantity) { return Section104Pool() }
     var updatedHolding = holding
     updatedHolding.pricingBasis = holding.pricingBasis ?? CostAllocation(
       cost: holding.costBasis,
       quantity: holding.quantity)
     updatedHolding.quantity -= draw.quantity
     updatedHolding.costBasis -= draw.cost
-    if holding.isFullDisposal(draw.quantity) { return Section104Pool() }
+    let original = holding.proportionalCost ?? AllocationRatio(holding.costBasis)
+    let remainder = original?.share(updatedHolding.quantity, of: holding.quantity)
+    updatedHolding.proportionalCost = remainder?.exactValue == updatedHolding.costBasis ? nil : remainder
     updatedHolding.pool = self.applyingMatches(draw.matches, to: updatedHolding.pool)
     return updatedHolding
   }
@@ -191,14 +201,12 @@ enum Section104Processor {
         groupIICost: groupIICost,
         poolCost: holding.costBasis)
       // Only the documented monetary tolerance can reach this floor.
-      if poolReduction > 0 { adjustedHolding.pricingBasis = nil }
-      adjustedHolding.costBasis = max(0, holding.costBasis - poolReduction)
+      if poolReduction > 0 { adjustedHolding.adjustCost(by: -min(poolReduction, holding.costBasis)) }
       return adjustedHolding
     case .dividend(_, let value):
       guard holding.quantity > 0 else { return holding }
       var adjustedHolding = holding
-      if value > 0 { adjustedHolding.pricingBasis = nil }
-      adjustedHolding.costBasis += value
+      if value > 0 { adjustedHolding.adjustCost(by: value) }
       return adjustedHolding
     }
   }
