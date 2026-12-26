@@ -312,10 +312,10 @@ final class Section104ProcessorTests: XCTestCase {
 
   func testApplyRestructureEventsIgnoresNonRestructureEventTypes() {
     let initialHolding = Section104Pool(
-      quantity: 100,
+      units: UnitBalance(100),
       costBasis: 500,
       pool: [
-        Section104Pool.Source(transactionId: UUID(), quantity: 100, date: TestSupport.date("01/01/2019"))
+        Section104Pool.Source(transactionId: UUID(), units: UnitBalance(100), date: TestSupport.date("01/01/2019"))
       ])
     let events = [
       TestSupport.capReturn("02/01/2019", "TEST", 100, 10),
@@ -333,10 +333,10 @@ final class Section104ProcessorTests: XCTestCase {
 
   func testApplyRestructureEventsSupportsExactRatioRestruct() {
     let initialHolding = Section104Pool(
-      quantity: 30,
+      units: UnitBalance(30),
       costBasis: 300,
       pool: [
-        Section104Pool.Source(transactionId: UUID(), quantity: 30, date: TestSupport.date("01/01/2019"))
+        Section104Pool.Source(transactionId: UUID(), units: UnitBalance(30), date: TestSupport.date("01/01/2019"))
       ])
     let restruct = AssetEvent(
       date: TestSupport.date("02/01/2019"),

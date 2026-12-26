@@ -5,11 +5,13 @@ struct Section104Pool {
   struct Source {
     let transactionId: UUID
     var sourceOrder: Int?
-    var quantity: Decimal
+    var units: UnitBalance
+    var quantity: Decimal { self.units.value }
     let date: Date
   }
 
-  var quantity: Decimal = 0
+  var units = UnitBalance()
+  var quantity: Decimal { self.units.value }
   var costBasis: Decimal = 0
   var pool: [Source] = []
   /// A sale preserves the pool average. Keep the pre-sale ratio until another action changes it.
@@ -57,12 +59,12 @@ struct Section104Pool {
   /// Retain the original source for the matched quantity breakdown.
   private mutating func deposit(_ slice: AcquisitionDay.Slice) {
     let buy = slice.buy
-    self.quantity += slice.quantity
+    self.units.add(slice.quantity)
     self.adjustCost(by: slice.cost)
     self.pool.append(Source(
       transactionId: buy.id,
       sourceOrder: buy.sourceOrder,
-      quantity: slice.quantity,
+      units: UnitBalance(slice.quantity),
       date: buy.date))
   }
 }

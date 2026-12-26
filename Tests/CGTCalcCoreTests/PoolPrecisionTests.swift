@@ -2,6 +2,65 @@
 import XCTest
 
 final class PoolPrecisionTests: XCTestCase {
+  func testConsolidationDoesNotCreateALossOrChangeTransferCost() throws {
+    for last in ["SELL 03/01/2024 F 2 30000 0", "SPOUSEOUT 03/01/2024 F 2"] {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2024 F 10 10000 0
+      RESTRUCT 02/01/2024 F 3:1
+      \(last)
+      RESTRUCT 04/01/2024 F 1:3
+      SELL 05/01/2024 F 4 10000 0
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+        let year = try XCTUnwrap(result.taxYearSummaries.first)
+        XCTAssertEqual(year.disposals.first?.rawAllowableCosts ?? 0, last.hasPrefix("SELL") ? 60000 : 40000)
+        if last.hasPrefix("SPOUSEOUT") { XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 60000) }
+        XCTAssertEqual(year.disposals.last?.rawAllowableCosts, 40000)
+        XCTAssertTrue(year.disposals.allSatisfy { $0.rawGain == 0 })
+        XCTAssertEqual(year.totalLoss, 0)
+        XCTAssertEqual(year.totalGain, 0)
+        XCTAssertEqual(result.holdings["F"]?.quantity, 0)
+      }
+    }
+  }
+
+  func testDrawBeforeConsolidationDoesNotDistortTheNextPrice() throws {
+    for last in ["SELL 04/01/2024 F 2 30000 0", "SPOUSEOUT 04/01/2024 F 2"] {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2024 F 10 10000 0
+      SELL 02/01/2024 F 1 10000 0
+      RESTRUCT 03/01/2024 F 3:1
+      \(last)
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+        let year = try XCTUnwrap(result.taxYearSummaries.first)
+        XCTAssertTrue(year.disposals.allSatisfy { $0.rawGain == 0 })
+        XCTAssertEqual(year.totalLoss, 0)
+        if last.hasPrefix("SPOUSEOUT") { XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 60000) }
+        XCTAssertEqual(result.holdings["F"]?.quantity, 1)
+        XCTAssertEqual(result.holdings["F"]?.costBasis, 30000)
+      }
+    }
+  }
+
+  func testReciprocalRestructuresRestoreLargeQuantityWithoutRelaxingOversells() throws {
+    let text = """
+    BUY 01/01/2024 F 4000000001 0.01 0
+    RESTRUCT 02/01/2024 F 21:9
+    RESTRUCT 03/01/2024 F 9:21
+    """
+    let holding = try CGTEngine.calculate(inputData: InputParser.parse(content: text))
+    XCTAssertEqual(holding.holdings["F"]?.quantity, 4000000001)
+    let sale = try InputParser.parse(content: text + "\nSELL 04/01/2024 F 4000000001 0.01 0")
+    let result = try CGTEngine.calculate(inputData: sale)
+    XCTAssertEqual(result.holdings["F"]?.quantity, 0)
+    XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 0)
+    let excess = try InputParser.parse(content: text + "\nSELL 04/01/2024 F 4000000001.00000001 0.01 0")
+    XCTAssertThrowsError(try CGTEngine.calculate(inputData: excess))
+  }
+
   func testToleratedReturnCannotMakeTheNextDrawNegative() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/01/2024 F 3 1 1

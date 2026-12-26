@@ -100,10 +100,12 @@ enum Section104Processor {
     // successive draws on the same original ratio until a basis-changing action.
     let basis = holding.pricingBasis ?? CostAllocation(cost: poolCostBasis, quantity: poolQuantity)
     let original = holding.proportionalCost ?? AllocationRatio(poolCostBasis)
-    let proportionalCost = consumesEntirePool ? original : original?.share(targetQuantity, of: poolQuantity)
+    let available = holding.units.fraction ?? AllocationRatio(poolQuantity)
+    let proportionalCost = consumesEntirePool ? original : available.flatMap { original?.share(targetQuantity, of: $0) }
     let targetCost: Decimal = if consumesEntirePool {
       poolCostBasis
-    } else if holding.proportionalCost != nil, let exact = proportionalCost?.exactValue,
+    } else if holding.proportionalCost != nil || holding.units.fraction != nil,
+              let exact = proportionalCost?.exactValue,
               exact >= 0, exact <= poolCostBasis
     {
       exact
@@ -171,10 +173,10 @@ enum Section104Processor {
     updatedHolding.pricingBasis = holding.pricingBasis ?? CostAllocation(
       cost: holding.costBasis,
       quantity: holding.quantity)
-    updatedHolding.quantity -= draw.quantity
+    updatedHolding.units.add(-draw.quantity)
     updatedHolding.costBasis -= draw.cost
     let original = holding.proportionalCost ?? AllocationRatio(holding.costBasis)
-    let remainder = original?.share(updatedHolding.quantity, of: holding.quantity)
+    let remainder = draw.proportionalCost.flatMap { original?.adding($0.negated) }
     updatedHolding.proportionalCost = remainder?.exactValue == updatedHolding.costBasis ? nil : remainder
     updatedHolding.pool = self.applyingMatches(draw.matches, to: updatedHolding.pool)
     return updatedHolding
@@ -227,12 +229,16 @@ enum Section104Processor {
       if adjustedHolding.quantity > 0, ratio.decimalMultiplier {
         adjustedHolding.hasDecimalMultiplier = true
       }
-      adjustedHolding.quantity = ratio.forward(adjustedHolding.quantity)
-      if let basis = adjustedHolding.pricingBasis {
+      adjustedHolding.units.rescale(by: ratio)
+      // A pre-sale balance can repeat on the new basis even when the live balance is exact.
+      // In that case the live cost and units already encode the original average price.
+      if adjustedHolding.units.fraction == nil, adjustedHolding.proportionalCost == nil {
+        adjustedHolding.pricingBasis = nil
+      } else if let basis = adjustedHolding.pricingBasis {
         adjustedHolding.pricingBasis = CostAllocation(cost: basis.cost, quantity: ratio.forward(basis.quantity))
       }
       for i in adjustedHolding.pool.indices {
-        adjustedHolding.pool[i].quantity = ratio.forward(adjustedHolding.pool[i].quantity)
+        adjustedHolding.pool[i].units.rescale(by: ratio)
       }
     }
 
@@ -308,7 +314,11 @@ enum Section104Processor {
       guard matchedQuantity > 0 else { return poolMatch }
 
       var remaining = poolMatch
-      remaining.quantity = max(0, poolMatch.quantity - matchedQuantity)
+      if matchedQuantity >= poolMatch.quantity {
+        remaining.units = UnitBalance()
+      } else {
+        remaining.units.add(-matchedQuantity)
+      }
       return remaining
     }
   }

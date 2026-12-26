@@ -345,6 +345,7 @@ The annual calculation lives in `TaxReturnMath` and `TaxYearSummarizer`. The cal
 ### `SPLIT`, `UNSPLIT`, and `RESTRUCT` are pure quantity-basis changes
 
 - Decision: these events rescale quantities while preserving pooled allowable cost.
+- Arithmetic invariant: retain unresolved unit ratios through pool and physical balance changes. Price a partial draw against the unrounded denominator and recover exact units after reciprocal conversions where representable. This preserves the basis and the existing oversell limits (PoolPrecisionTests).
 - Why: the current model treats them as ratio-based quantity restructures without cash proceeds or multiple replacement assets.
 - Status: intended supported corporate-action scope.
 - Code:

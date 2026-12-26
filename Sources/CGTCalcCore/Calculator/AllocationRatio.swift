@@ -67,7 +67,13 @@ struct AllocationRatio: Equatable {
 
   /// Apply an exact share after cancelling common factors on both diagonals.
   func share(_ units: Decimal, of total: Decimal) -> Self? {
-    guard let part = Self(units), let whole = Self(total), whole.numerator > 0,
+    guard let whole = Self(total) else { return nil }
+    return self.share(units, of: whole)
+  }
+
+  /// A consolidation can also leave the available unit count as a repeating ratio.
+  func share(_ units: Decimal, of whole: Self) -> Self? {
+    guard let part = Self(units), whole.numerator > 0,
           let inverse = Self(whole.denominator, whole.numerator) else { return nil }
     return part.multiplied(by: inverse)?.multiplied(by: self)
   }
