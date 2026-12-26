@@ -35,6 +35,42 @@ final class PublicAPIAssetEventTests: XCTestCase {
     }
   }
 
+  func testSmallerCapitalReturnSuggestsCheckingForAMissingDistribution() throws {
+    let purchases = try [
+      Transaction(type: .buy, date: self.date("01/01/2024"), asset: "INC", quantity: 100, price: 10, expenses: 0),
+      Transaction(type: .buy, date: self.date("01/04/2024"), asset: "INC", quantity: 20, price: 12, expenses: 0)
+    ]
+    let june = try self.date("01/06/2024")
+    let voucher = AssetEvent(date: june, asset: "INC", kind: .capitalReturn(amount: 20, value: 5))
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: purchases, assetEvents: [voucher])) { error in
+      guard case CalculationError.invalidAssetEventAmount("INC", let date, .capitalReturn,
+                                                          let expected, let actual) = error
+      else {
+        return XCTFail("Expected a capital return quantity error")
+      }
+      XCTAssertEqual(date, june)
+      XCTAssertEqual(expected, 120)
+      XCTAssertEqual(actual, 20)
+      XCTAssertTrue(error.localizedDescription.contains("earlier distribution"))
+      XCTAssertTrue(error.localizedDescription.contains("income-only"))
+    }
+
+    let march = try AssetEvent(date: self.date("01/03/2024"), asset: "INC", kind: .dividend(amount: 100, value: 0))
+    let result = try CGTEngine.calculate(transactions: purchases, assetEvents: [march, voucher])
+    XCTAssertEqual(result.holdings["INC"]?.quantity, 120)
+    XCTAssertEqual(result.holdings["INC"]?.costBasis, 1235)
+  }
+
+  func testOtherQuantityMismatchesDoNotSuggestAMissingPeriod() throws {
+    let day = try self.date("01/06/2024")
+    for (type, amount) in [(AssetEventType.capitalReturn, 121), (.dividend, 20)] {
+      let error = CalculationError.invalidAssetEventAmount(asset: "INC", date: day, type: type,
+                                                           expected: 120, actual: Decimal(amount))
+      XCTAssertEqual(error.localizedDescription,
+                     "Invalid \(type.rawValue) amount for INC on 01/06/2024: expected 120, got \(amount)")
+    }
+  }
+
   func testCanUseCoreEngineWithoutInputParser() throws {
     let transactions = try [
       Transaction(

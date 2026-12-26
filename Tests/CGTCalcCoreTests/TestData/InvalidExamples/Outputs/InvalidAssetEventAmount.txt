@@ -1,1 +1,1 @@
-Error calculating CGT: Invalid CAPRETURN amount for TEST on 01/03/2019: expected 100, got 99
+Error calculating CGT: Invalid CAPRETURN amount for TEST on 01/03/2019: expected 100, got 99. CAPRETURN counts units bought since the previous distribution and still held. Check for a missing earlier distribution, including an income-only payment.

@@ -215,7 +215,7 @@ NONE
 
 The first distribution after you buy fund units may include equalisation. Check the share class and the voucher to see whether the fund paid that capital back to you or retained it.
 
-- **Income units (Inc)** — enter the equalisation paid back to you as `CAPRETURN`. Leave ordinary cash income out of this CGT calculation. If the payment consists entirely of income, there is no adjustment to enter.
+- **Income units (Inc)** — enter the equalisation paid back to you as `CAPRETURN`. Leave ordinary cash income out of this CGT calculation. An income-only payment does not change the cost basis, but the calculator may need its distribution date to identify which units qualify for later equalisation.
 - **Accumulation units (Acc)** — enter the taxable income retained by the fund as `DIVIDEND`. If the voucher shows a total that includes retained equalisation, subtract the equalisation once to get the income figure. If it already shows taxable income separately, use that figure directly. **Omit `CAPRETURN` for retained equalisation.**
 
 For example, suppose you buy 100 units of each class for £1,000 each. Both vouchers show £30 taxable income and £10 equalisation. The accumulation class retains all £40 and the income class pays out £40.
@@ -230,6 +230,19 @@ CAPRETURN 01/04/2024 FUND-INC 100 10
 The allowable cost becomes **£1,030 for FUND-ACC** and **£990 for FUND-INC**. Each `CAPRETURN` row instructs the calculator to deduct capital. Adding one for the £10 retained by FUND-ACC would leave its cost £10 too low.
 
 See HMRC's guidance on [equalisation paid back to investors](https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg57705) and [accumulation units](https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg57707). [Fundsmith's prospectus, section 34.4](https://www.fundsmith.co.uk/media/xynh0gzl/fundsmith-equity-fund-prospectus-2024.pdf#page=67) explains how the two share classes handle equalisation.
+
+### Income-only distribution periods
+
+If a `CAPRETURN` lists fewer units than the calculator expects, check the earlier vouchers for a missing distribution. For a confirmed income-only distribution with no cost adjustment, use a zero-value `DIVIDEND` row with the full holding on its entitlement date. This closes the period without adding income to the pool.
+
+```text
+BUY 01/01/2024 INC 100 10 0
+DIVIDEND 01/03/2024 INC 100 0
+BUY 01/04/2024 INC 20 12 0
+CAPRETURN 01/06/2024 INC 20 5
+```
+
+The March row closes the period for the first 100 units. Only the 20 bought in April count towards the June return. Without the March row the calculator expects 120. Only record a period end that appears in your fund records.
 
 ### Distribution dates and quantities
 
