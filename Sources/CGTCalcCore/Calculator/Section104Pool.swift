@@ -35,13 +35,27 @@ struct Section104Pool {
     if let prior = self.proportionalCost {
       // An accepted return within the cost-floor tolerance can exhaust the
       // fraction even if the Decimal balance still has a final digit.
-      let adjusted = AllocationRatio(amount).flatMap(prior.adding)
+      let adjusted = prior.adding(amount)
       self.proportionalCost = self.costBasis > 0 && adjusted?.isNegative == false ? adjusted : nil
     }
   }
 
-  /// A new acquisition resets the ratio used for successive partial sales.
-  mutating func deposit(_ slice: AcquisitionDay.Slice) {
+  /// The unmatched balance is the complement of the identified purchase share.
+  mutating func deposit(_ day: AcquisitionDay) throws {
+    guard day.remaining > 0 else { return }
+    let slices = try day.slices(taking: day.remaining)
+    let previous = self.proportionalCost ?? AllocationRatio(self.costBasis)
+    let initialCount = self.pool.count
+    for slice in slices where !self.pool.contains(where: { $0.transactionId == slice.buy.id }) {
+      self.deposit(slice)
+    }
+    if day.used > 0, self.pool.count - initialCount == slices.count {
+      self.proportionalCost = day.pricing.proportion(day.remaining).flatMap { previous?.adding($0) }
+    }
+  }
+
+  /// Retain the original source for the matched quantity breakdown.
+  private mutating func deposit(_ slice: AcquisitionDay.Slice) {
     let buy = slice.buy
     self.quantity += slice.quantity
     self.adjustCost(by: slice.cost)

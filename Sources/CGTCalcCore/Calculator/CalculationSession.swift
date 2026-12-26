@@ -111,7 +111,7 @@ struct CalculationSession {
       if outbound.type.isTaxableDisposal {
         let rawGain = outbound.proceeds - totalCost - outbound.expenses
         try ArithmeticRangeError.check(rawGain, totalCost + outbound.expenses)
-        state.disposals.append(Disposal(
+        var disposal = Disposal(
           sellTransaction: outbound,
           taxYear: TaxYear.from(date: outbound.date),
           gain: TaxMethods.roundedGain(rawGain),
@@ -119,7 +119,9 @@ struct CalculationSession {
           rawProceeds: outbound.proceeds,
           rawAllowableCosts: totalCost + outbound.expenses,
           section104Matches: allocation.section104Matches,
-          bedAndBreakfastMatches: allocation.bedAndBreakfastMatches))
+          bedAndBreakfastMatches: allocation.bedAndBreakfastMatches)
+        disposal.proportionalCost = allocation.proportionalCost?.adding(outbound.expenses)
+        state.disposals.append(disposal)
       } else {
         try ArithmeticRangeError.check(totalCost)
         state.spouseTransfersOut.append(SpouseTransferOut(transaction: outbound, costBasis: totalCost))
@@ -179,7 +181,7 @@ struct CalculationSession {
 
     let allocationByOutbound = self.allocateMatchBreakdown(
       outbounds: outboundGroup.rows,
-      bnbMatches: identification.matches,
+      identification: identification,
       draw: draw)
     ledger.holding = Section104Processor.applying(draw, to: processedHolding)
     return OutboundGroupProcessResult(
@@ -196,15 +198,18 @@ struct CalculationSession {
     let bedAndBreakfastMatches: [BedAndBreakfastMatch]
     let section104Matches: [Section104Match]
     let totalCost: Decimal
+    let proportionalCost: AllocationRatio?
   }
 
   private func allocateMatchBreakdown(
     outbounds: [Transaction],
-    bnbMatches: [BedAndBreakfastMatch],
+    identification: BedAndBreakfastMatcher.Identification,
     draw: Section104Processor.Draw) -> [UUID: MatchAllocation]
   {
     let totalQuantity = outbounds.reduce(Decimal(0)) { $0 + $1.quantity }
     guard totalQuantity > 0 else { return [:] }
+    let proportionalCost = draw.proportionalCost.flatMap { identification.proportionalCost?.adding($0) }
+    let bnbMatches = identification.matches
     let totalCost = bnbMatches.reduce(Decimal.zero) { $0 + $1.cost } + draw.cost
     var allocations: [UUID: MatchAllocation] = [:]
     var through: Decimal = 0
@@ -243,7 +248,7 @@ struct CalculationSession {
             date: match.date,
             poolQuantity: match.poolQuantity,
             poolCost: match.poolCost)
-        }, totalCost: share(totalCost))
+        }, totalCost: share(totalCost), proportionalCost: proportionalCost?.share(outbound.quantity, of: totalQuantity))
     }
     return allocations
   }

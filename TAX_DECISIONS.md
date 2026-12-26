@@ -291,6 +291,7 @@ The stages are deliberately separate:
    - Same-day merged sells retain exact aggregate proceeds separately from the weighted per-unit price used for display.
 4. **Tax reporting precision**
    - The selected reporting policy rounds at the disposal or tax-year boundary described below.
+   - For aggregate reporting, combine original proportions for annual cost, gains, losses, net loss and rate-period gains independently. Use a recovered Decimal only when the ratio converts exactly. This prevents independent thirds from creating a pound of carry or suppressing a pound of gain (AggregateAllocationTests).
    - Tax reporting rounding must not be reused as an intermediate calculation or allocation rule.
 5. **Display precision**
    - Text and PDF rounding exists only to render values for a person.

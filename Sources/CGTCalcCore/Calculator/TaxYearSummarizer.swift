@@ -60,7 +60,7 @@ enum TaxYearSummarizer {
       max(0, -netGain)
     case .aggregate:
       // Independently rounded gain and loss boxes can show a loss even when the exact amounts offset.
-      TaxMethods.roundedUpToWholePounds(max(0, taxReturn.exact.losses - taxReturn.exact.gains))
+      TaxMethods.roundedUpToWholePounds(max(0, taxReturn.exactNetLoss))
     }
     let relief = TaxYearSummary.LossRelief(
       openingBalance: openingLoss,

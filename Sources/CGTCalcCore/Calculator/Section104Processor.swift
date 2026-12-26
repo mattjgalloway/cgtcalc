@@ -63,11 +63,7 @@ enum Section104Processor {
       }
       let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
       try ArithmeticRangeError.check(day.pricing.cost, day.pricing.quantity)
-      for slice in try day.slices(taking: day.remaining) {
-        let buy = slice.buy
-        if updatedHolding.pool.contains(where: { $0.transactionId == buy.id }) { continue }
-        updatedHolding.deposit(slice)
-      }
+      try updatedHolding.deposit(day)
       for case .event(let event) in actionsOnDate {
         let unitsBefore = updatedHolding.quantity
         updatedHolding = try self.applyAssetEvent(
@@ -87,8 +83,9 @@ enum Section104Processor {
     let quantity: Decimal
     let cost: Decimal
     let matches: [Section104Match]
+    let proportionalCost: AllocationRatio?
 
-    static var empty: Draw { Draw(quantity: 0, cost: 0, matches: []) }
+    static var empty: Draw { Draw(quantity: 0, cost: 0, matches: [], proportionalCost: AllocationRatio(0)) }
   }
 
   /// Price a single draw before attributing it to the original acquisitions.
@@ -102,9 +99,11 @@ enum Section104Processor {
     // Re-dividing the remainder after every sale compounds rounding error. Price
     // successive draws on the same original ratio until a basis-changing action.
     let basis = holding.pricingBasis ?? CostAllocation(cost: poolCostBasis, quantity: poolQuantity)
+    let original = holding.proportionalCost ?? AllocationRatio(poolCostBasis)
+    let proportionalCost = consumesEntirePool ? original : original?.share(targetQuantity, of: poolQuantity)
     let targetCost: Decimal = if consumesEntirePool {
       poolCostBasis
-    } else if let exact = holding.proportionalCost?.share(targetQuantity, of: poolQuantity)?.exactValue,
+    } else if holding.proportionalCost != nil, let exact = proportionalCost?.exactValue,
               exact >= 0, exact <= poolCostBasis
     {
       exact
@@ -136,7 +135,11 @@ enum Section104Processor {
       remainingQuantity -= matchQty
     }
 
-    return matches.isEmpty ? .empty : Draw(quantity: targetQuantity, cost: targetCost, matches: matches)
+    return matches.isEmpty ? .empty : Draw(
+      quantity: targetQuantity,
+      cost: targetCost,
+      matches: matches,
+      proportionalCost: proportionalCost)
   }
 
   /// Price the remaining provenance once at the reporting boundary. Interim

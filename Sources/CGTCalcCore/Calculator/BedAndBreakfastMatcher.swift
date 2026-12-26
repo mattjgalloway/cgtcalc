@@ -3,6 +3,12 @@ import Foundation
 // MARK: - Bed and Breakfast Matcher
 
 enum BedAndBreakfastMatcher {
+  struct Identification {
+    var matches: [BedAndBreakfastMatch] = []
+    var saleUnits: Decimal = 0
+    var proportionalCost = AllocationRatio(0)
+  }
+
   /// Match purchase days in order. Only later purchases reserve their own outflows.
   static func findMatches(
     on date: Date, quantity: Decimal,
@@ -10,10 +16,9 @@ enum BedAndBreakfastMatcher {
     usedBuyQuantities: [UUID: Decimal],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
     unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws
-    -> (matches: [BedAndBreakfastMatch], saleUnits: Decimal)
+    -> Identification
   {
-    var matches: [BedAndBreakfastMatch] = []
-    var matched: Decimal = 0
+    var identification = Identification()
     var remaining = quantity
     guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: date) else { throw ArithmeticRangeError() }
     for purchase in schedule.candidates(from: date, through: end) {
@@ -23,12 +28,13 @@ enum BedAndBreakfastMatcher {
         reserved: purchase.date == date ? 0 : purchase.reserved,
         sellDate: date, sortedEvents: schedule.events, nextOutbound: purchase.nextOutbound,
         previouslyAllocated: allocatedCapitalReturns, unavailableAtClose: unavailableAtClose)
-      matches.append(contentsOf: result.matches)
+      identification.matches.append(contentsOf: result.matches)
+      identification.proportionalCost = result.proportionalCost.flatMap { identification.proportionalCost?.adding($0) }
       allocatedCapitalReturns.merge(result.allocatedCapitalReturns, uniquingKeysWith: CapitalReturnAllocation.adding)
-      matched += result.quantityMatched
+      identification.saleUnits += result.quantityMatched
       remaining -= result.quantityMatched
     }
-    return (matches, matched)
+    return identification
   }
 
   /// Converts a rebuy quantity back to the sell-date share basis after any splits or reverse splits.
@@ -168,11 +174,12 @@ enum BedAndBreakfastMatcher {
     unavailableAtClose: [CalculationTimeline.DayKey: Decimal]) throws -> (
     matches: [BedAndBreakfastMatch],
     quantityMatched: Decimal,
+    proportionalCost: AllocationRatio?,
     allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
     let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
     let available = day.remaining - reserved
-    guard let buy = buys.first, available > 0 else { return ([], 0, [:]) }
+    guard let buy = buys.first, available > 0 else { return ([], 0, AllocationRatio(0), [:]) }
     let adjusted = self.adjustedQuantity(
       for: buy, buyDateQuantity: available, relativeTo: sellDate, sortedEvents: sortedEvents)
     guard adjusted.isFinite, adjusted > 0 else { throw ArithmeticRangeError() }
@@ -217,6 +224,11 @@ enum BedAndBreakfastMatcher {
         cost: slice.cost + adjustment)
     }
 
-    return (matches, actualMatchQty, allocation.allocatedCapitalReturns)
+    // An adjusted purchase has already settled against the return, possibly to zero.
+    // Do not mix that Decimal reduction with an unresolved gross share.
+    let proportionalCost = allocation.adjustment == 0
+      ? day.pricing.proportion(buyUnits)
+      : AllocationRatio(acquisitionCost + allocation.adjustment)
+    return (matches, actualMatchQty, proportionalCost, allocation.allocatedCapitalReturns)
   }
 }

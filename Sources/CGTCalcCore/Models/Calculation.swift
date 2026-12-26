@@ -130,6 +130,8 @@ public struct Disposal: Identifiable {
   public let rawGain: Decimal
   public let rawProceeds: Decimal
   public let rawAllowableCosts: Decimal
+  /// Only the engine has the original allocation ratios. Manual summaries retain their supplied decimals.
+  var proportionalCost: AllocationRatio?
   public let section104Matches: [Section104Match]
   public let bedAndBreakfastMatches: [BedAndBreakfastMatch]
 

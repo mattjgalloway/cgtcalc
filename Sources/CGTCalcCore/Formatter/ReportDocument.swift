@@ -7,7 +7,10 @@ struct ReportDocument {
   var taxReturnNote: String {
     let scope = "Rounding: \(self.result.roundingMode.rawValue). These totals cover all supplied disposals. Use figures for the relevant asset category when completing an SA108 section."
     if self.result.roundingMode == .aggregate {
-      return "\(scope) The return figures are rounded independently from the exact workings."
+      let note = self.taxYears.contains(where: \.reconciledProportions)
+        ? " Annual totals combine repeating fractions before rounding. Individual disposal figures can differ in the last decimal places."
+        : ""
+      return "\(scope) The return figures are rounded independently from the exact workings.\(note)"
     }
     return scope
   }
@@ -37,6 +40,7 @@ struct TaxYearReportSection {
     self.breakEvenCount == 1 ? "1 break-even disposal." : "\(self.breakEvenCount) break-even disposals."
   }
 
+  let reconciledProportions: Bool
   let totalGains: Decimal
   let totalLosses: Decimal
   let disposals: [DisposalReportEntry]
@@ -47,8 +51,12 @@ struct TaxYearReportSection {
     self.lossesCount = self.disposals.filter { $0.gain < 0 }.count
     self.breakEvenCount = self.disposals.filter(\.isBreakEven).count
     self.gainsCount = self.disposals.count - self.lossesCount - self.breakEvenCount
+    let amounts = summary.taxReturnMath.exact
     self.totalGains = self.disposals.reduce(0) { $0 + max(0, $1.gain) }
     self.totalLosses = self.disposals.reduce(0) { $0 + max(0, -$1.gain) }
+    self.reconciledProportions = summary.roundingMode == .aggregate
+      && (amounts.gains != self.totalGains || amounts.losses != self.totalLosses
+        || summary.taxReturnMath.exactNetLoss != amounts.losses - amounts.gains)
   }
 }
 

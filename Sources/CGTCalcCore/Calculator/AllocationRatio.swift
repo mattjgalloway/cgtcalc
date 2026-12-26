@@ -4,7 +4,7 @@ import Foundation
 /// All ledger amounts remain Decimal. If a checked intermediate exceeds the available
 /// range, the caller retains the existing cumulative Decimal allocation.
 struct AllocationRatio: Equatable {
-  private let numerator: Int128
+  private var numerator: Int128
   private let denominator: Int128
 
   /// Keep a positive denominator and reserve the sign bit for subtraction.
@@ -40,6 +40,18 @@ struct AllocationRatio: Equatable {
           let bottom = Decimal.parse(String(self.denominator)) else { return nil }
     let value = top / bottom
     return Self(value) == self ? value : nil
+  }
+
+  /// Preserve the exact sign of a cost or a gain.
+  var negated: Self {
+    var copy = self
+    copy.numerator = -copy.numerator
+    return copy
+  }
+
+  /// Add a ledger amount without converting a repeating fraction to a decimal.
+  func adding(_ amount: Decimal) -> Self? {
+    Self(amount).flatMap(self.adding)
   }
 
   /// Combine proportions over their least common denominator.

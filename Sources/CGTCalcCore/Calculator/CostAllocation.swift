@@ -6,6 +6,11 @@ struct CostAllocation {
   let cost: Decimal
   let quantity: Decimal
 
+  /// Keep the original proportion for annual sums of independently rounded shares.
+  func proportion(_ units: Decimal) -> AllocationRatio? {
+    AllocationRatio(self.cost)?.share(units, of: self.quantity)
+  }
+
   /// Retain full totals and leave the final recipient the remainder. Leave guard digits for summing
   /// repeating ratios in Foundation Decimal before whole-pound reporting.
   func through(_ units: Decimal) -> Decimal {
