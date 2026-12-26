@@ -89,9 +89,9 @@ extension ReportDocument {
       case .restruct(let oldUnits, let newUnits):
         return "\(prefix) RESTRUCT by \(oldUnits.string):\(newUnits.string)"
       case .capitalReturn(let amount, let value):
-        return "\(prefix) CAPITAL RETURN on \(amount.string) for \(Self.currency(value))"
+        return "\(prefix) CAPITAL RETURN on \(amount.string) for £\(value.string)"
       case .dividend(let amount, let value):
-        return "\(prefix) DIVIDEND on \(amount.string) for \(Self.currency(value))"
+        return "\(prefix) DIVIDEND on \(amount.string) for £\(value.string)"
       }
     }
   }

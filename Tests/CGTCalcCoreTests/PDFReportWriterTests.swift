@@ -5,6 +5,22 @@ import XCTest
   import PDFKit
 
   final class PDFReportWriterTests: XCTestCase {
+    func testSourceDistributionsRetainSubpennyAmounts() throws {
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 A 1 10 0
+      BUY 01/01/2024 B 1 10 0
+      DIVIDEND 01/02/2024 A 1 0.000001
+      CAPRETURN 01/02/2024 B 1 0.123456
+      SELL 01/03/2024 A 1 11 0
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+        let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        XCTAssertTrue(report.contains("A DIVIDEND on 1 for £0.000001"))
+        XCTAssertTrue(report.contains("B CAPITAL RETURN on 1 for £0.123456"))
+      }
+    }
+
     func testOnlyExactZerosAreBreakEvenInBothModes() throws {
       let rows = try InputParser.parse(content: """
       BUY 01/01/2024 EVEN 1 10 0
