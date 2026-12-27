@@ -78,12 +78,23 @@ enum CalculationResultValidator {
     else { return false }
     let poolUnits = pool.reduce(Decimal.zero) { $0 + $1.quantity }
     if let first = pool.first, !QuantityMaths.fits(poolUnits, within: first.poolQuantity) { return false }
-    let quantity = acquisitions.reduce(Decimal.zero) { $0 + $1.quantity } + poolUnits
+    let purchaseUnits = acquisitions.reduce(Decimal.zero) { $0 + $1.quantity }
     let cost = acquisitions.reduce(Decimal.zero) { $0 + $1.cost } + pool.reduce(Decimal.zero) { $0 + $1.cost }
-    guard quantity.isFinite, QuantityMaths.isReconciledMatch(requested: sale.quantity, matched: quantity),
+    guard self.coversSale(disposal, purchases: purchaseUnits, pool: poolUnits),
           cost.isFinite, disposal.rawAllowableCosts == cost + sale.expenses else { return false }
     // The engine deducts expenses last, which can differ at the limit of Decimal precision.
     return reconciles || disposal.rawGain == disposal.rawProceeds - cost - sale.expenses
+  }
+
+  /// Adding a recurring conversion back to a large pool draw can lose a final digit.
+  /// Only an engine draw can corroborate the exact subtraction used during identification.
+  private static func coversSale(_ disposal: Disposal, purchases: Decimal, pool: Decimal) -> Bool {
+    let sold = disposal.sellTransaction.quantity
+    let combined = purchases + pool
+    guard combined.isFinite else { return false }
+    if QuantityMaths.isReconciledMatch(requested: sold, matched: combined) { return true }
+    return disposal.poolRemainder == pool && pool > 0 && pool < sold
+      && purchases > 0 && purchases < sold && sold - purchases == pool
   }
 
   /// Reuse structured input checks while identifying failures by the enclosing disposal.

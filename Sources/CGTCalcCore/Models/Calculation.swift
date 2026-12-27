@@ -135,6 +135,8 @@ public struct Disposal: Identifiable {
   public let rawAllowableCosts: Decimal
   /// Only the engine has the original allocation ratios. Manual summaries retain their supplied decimals.
   var proportionalCost: AllocationRatio?
+  /// Sale-date units left after identification when the pool supplied the exact remainder.
+  var poolRemainder: Decimal?
   public let section104Matches: [Section104Match]
   public let bedAndBreakfastMatches: [BedAndBreakfastMatch]
 

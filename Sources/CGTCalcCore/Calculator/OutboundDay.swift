@@ -81,6 +81,10 @@ struct OutboundDay {
       rawProceeds: sale.proceeds, rawAllowableCosts: cost + sale.expenses,
       section104Matches: pool, bedAndBreakfastMatches: purchases)
     disposal.proportionalCost = proportion?.adding(sale.expenses)
+    // A shared draw includes transfers, so it cannot verify the sale's remainder.
+    if self.rows.count == 1, !purchases.isEmpty, !pool.isEmpty, draw.quantity == identification.remaining.value {
+      disposal.poolRemainder = draw.quantity
+    }
     return disposal
   }
 

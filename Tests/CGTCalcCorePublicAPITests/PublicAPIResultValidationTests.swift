@@ -77,6 +77,50 @@ final class PublicAPIResultValidationTests: XCTestCase {
     self.reject(matched(at: day31))
   }
 
+  func testManualBreakdownCannotAssumeAConvertedPoolRemainder() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/03/2024 A 2000000 1 0
+    SELL 06/04/2024 A 1000000 12.34 0
+    RESTRUCT 07/04/2024 A 1:0.333333333333
+    BUY 13/04/2024 A 0.000123456789 7 0
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    let year = try XCTUnwrap(result.taxYearSummaries.first)
+    let sale = try XCTUnwrap(year.disposals.first)
+    let pool = try XCTUnwrap(sale.section104Matches.first)
+    let rebuy = try XCTUnwrap(sale.bedAndBreakfastMatches.first)
+    XCTAssertEqual(pool.quantity, sale.sellTransaction.quantity - rebuy.quantity)
+    XCTAssertNoThrow(try CalculationResult(validating: [year], roundingMode: .perDisposal,
+                                           transactions: result.transactions, assetEvents: result.assetEvents))
+
+    // Foundation versions may differ in the last digit of the sum. Without
+    // the engine draw, the rows themselves must meet the published tolerance.
+    let tolerance = Decimal(sign: .plus, exponent: -28, significand: 1)
+    let drift = abs(rebuy.quantity + pool.quantity - sale.sellTransaction.quantity)
+    let altered = Section104Match(transactionId: pool.transactionId, quantity: pool.quantity + 0.01,
+                                  cost: pool.cost, date: pool.date,
+                                  poolQuantity: pool.poolQuantity, poolCost: pool.poolCost)
+    for (source, valid) in [(pool, drift <= tolerance), (altered, false)] {
+      let manual = Disposal(sellTransaction: sale.sellTransaction, taxYear: year.taxYear, gain: sale.gain,
+                            rawGain: sale.rawGain, rawAllowableCosts: sale.rawAllowableCosts,
+                            section104Matches: [source], bedAndBreakfastMatches: [rebuy])
+      let supplied = TaxYearSummary(taxYear: year.taxYear, disposals: [manual], totalGain: year.totalGain,
+                                    totalLoss: year.totalLoss, netGain: year.netGain, exemption: year.exemption,
+                                    taxableGain: year.taxableGain, lossCarryForward: year.lossCarryForward)
+      func assemble() throws -> CalculationResult {
+        try CalculationResult(validating: [supplied], roundingMode: .perDisposal,
+                              transactions: result.transactions, assetEvents: result.assetEvents)
+      }
+      if valid {
+        XCTAssertNoThrow(try assemble())
+      } else {
+        XCTAssertThrowsError(try assemble()) {
+          XCTAssertEqual($0 as? CalculationResult.AssemblyError, .inconsistentDisposal(manual.id))
+        }
+      }
+    }
+  }
+
   func testPoolCannotUseAProvenanceDateAfterTheSaleDay() throws {
     func pooled(at date: Date) -> Disposal {
       let source = Section104Match(transactionId: UUID(), quantity: 1, cost: 80, date: date,

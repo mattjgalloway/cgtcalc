@@ -115,6 +115,32 @@ final class PublicAPICrossYearPurchaseTests: XCTestCase {
     }
   }
 
+  func testSharedConvertedPurchaseAndPoolReconcileAtTheOriginalDraw() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/03/2024 A 300000000 1 0
+    SELL 05/04/2024 A 0.000000000001 15 0.000000000001
+    SELL 06/04/2024 A 150000000 12.34 0.05
+    RESTRUCT 07/04/2024 A 123:113
+    BUY 13/04/2024 A 0.000123456789 7.32 0.03
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let sales = result.taxYearSummaries.flatMap(\.disposals)
+      let purchase = try XCTUnwrap(result.transactions.last)
+      XCTAssertEqual(sales.flatMap(\.bedAndBreakfastMatches).map(\.buyTransaction.id), [purchase.id, purchase.id])
+      let last = try XCTUnwrap(sales.last)
+      let rebuy = try XCTUnwrap(last.bedAndBreakfastMatches.first)
+      let pool = try XCTUnwrap(last.section104Matches.first)
+      // Identification subtracts the recurring conversion first. Reversing
+      // that operation with the two Decimal rows can add a spurious tail.
+      XCTAssertEqual(pool.quantity, 150000000 - rebuy.quantity)
+      let checked = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                          transactions: [], assetEvents: [])
+      XCTAssertEqual(checked.taxYearSummaries.map(\.netGain), result.taxYearSummaries.map(\.netGain))
+      XCTAssertEqual(checked.lossCarryForward, result.lossCarryForward)
+    }
+  }
+
   func testIndependentYearsCountOnlyTheSaleShareAfterConsolidation() throws {
     let buy = try Transaction(type: .buy, date: DateParser.parse("05/05/2024"), asset: "A",
                               quantity: 1, price: 3, expenses: 0)
