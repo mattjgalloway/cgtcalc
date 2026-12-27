@@ -10,10 +10,6 @@ struct AcquisitionDay {
     let cost: Decimal
 
     static let zero = Debit(units: UnitBalance(), cost: 0)
-
-    func adding(_ other: Self) -> Self {
-      Self(units: self.units.adding(other.units), cost: self.cost + other.cost)
-    }
   }
 
   struct Slice {
@@ -41,6 +37,15 @@ struct AcquisitionDay {
     var day = self
     day.used = used
     return day
+  }
+
+  /// Validate the new debit against the same purchase as any reserved same-day outbounds.
+  func applying(_ debit: Debit, reserved: Decimal) throws -> Debit {
+    let total = self.pricing.quantity
+    guard let units = self.used.units.adding(debit.units, within: total),
+          reserved == 0 || units.adding(UnitBalance(reserved), within: total) != nil
+    else { throw ArithmeticRangeError() }
+    return Debit(units: units, cost: self.used.cost + debit.cost)
   }
 
   /// An exact total across purchase days can settle a recurring share. Only a
@@ -80,9 +85,11 @@ struct AcquisitionDay {
       reductions = try CostAllocation.attribute(reduction, to: gross)
     }
     return slices.enumerated().map { index, slice in
-      BedAndBreakfastMatch(
+      var match = BedAndBreakfastMatch(
         buyTransaction: slice.buy, quantity: saleUnits[index], buyDateQuantity: slice.quantity,
         eventAdjustment: -reductions[index], cost: costs[index])
+      match.purchaseShare = PurchaseShare(units: debit.units, total: self.pricing.quantity)
+      return match
     }
   }
 

@@ -105,11 +105,13 @@ struct OutboundDay {
     let acquisitions = purchases.enumerated().map { index, match in
       let buyQuantity = match.quantity == match.buyDateQuantity ? quantities[index]
         : match.buyDateQuantity.prorated(sale.quantity, outOf: totalQuantity)
-      return BedAndBreakfastMatch(
+      var share = BedAndBreakfastMatch(
         buyTransaction: match.buyTransaction, quantity: quantities[index],
         buyDateQuantity: buyQuantity,
         eventAdjustment: -reductions[index],
         cost: costs[index])
+      share.purchaseShare = match.purchaseShare.prorated(sale.quantity, outOf: totalQuantity)
+      return share
     }
     let pooled = pool.enumerated().map { index, match in
       let offset = purchases.count + index

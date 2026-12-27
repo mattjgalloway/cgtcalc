@@ -30,6 +30,56 @@ final class AcquisitionDayTests: XCTestCase {
     }
   }
 
+  func testRecurringTinyDebitAndItsComplementCanCloseAPurchase() throws {
+    let tiny = Decimal(sign: .plus, exponent: -25, significand: 1)
+    let units: Decimal = 300000000
+    let rows = [
+      TestSupport.buy("01/03/2024", "A", units, 1, 0),
+      TestSupport.sell("05/04/2024", "A", tiny, 5, 0),
+      TestSupport.sell("06/04/2024", "A", units - tiny, 5, 0),
+      TestSupport.buy("05/05/2024", "A", units / 3, 1, 0)
+    ]
+    let event = AssetEvent(date: TestSupport.date("07/04/2024"), asset: "A", oldUnits: 3, newUnits: 1)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(transactions: rows, assetEvents: [event], roundingMode: mode)
+      let matches = result.taxYearSummaries.flatMap(\.disposals).flatMap(\.bedAndBreakfastMatches)
+      XCTAssertEqual(matches.map(\.quantity), [tiny, units - tiny])
+      XCTAssertEqual(result.holdings["A"]?.quantity, units / 3)
+      XCTAssertEqual(result.holdings["A"]?.costBasis, units)
+      XCTAssertNoThrow(try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                             transactions: [], assetEvents: []))
+    }
+  }
+
+  func testSmallMatchCannotLeaveTheEntirePurchaseAvailableAgain() throws {
+    let total = Decimal(sign: .plus, exponent: 12, significand: 1)
+    let tiny = Decimal(sign: .plus, exponent: -27, significand: 1)
+    let opening = TestSupport.buy("01/01/2024", "A", total * 2, 0, 0)
+    let purchase = TestSupport.buy("03/05/2024", "A", total, 0, 0)
+    let first = TestSupport.sell("01/05/2024", "A", tiny, 1, 0)
+    let full = TestSupport.sell("02/05/2024", "A", total, 1, 0)
+    let reserved = TestSupport.sell("03/05/2024", "A", tiny, 1, 0)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      for sales in [[first, full], [full, reserved]] {
+        XCTAssertThrowsError(try CGTEngine.calculate(transactions: [opening, purchase] + sales,
+                                                     assetEvents: [], roundingMode: mode))
+        {
+          XCTAssertTrue($0 is ArithmeticRangeError)
+        }
+      }
+
+      // Moving the tiny sale after the full match leaves the pool to supply it.
+      let later = TestSupport.sell("04/05/2024", "A", tiny, 1, 0)
+      let result = try CGTEngine.calculate(transactions: [opening, full, purchase, later],
+                                           assetEvents: [], roundingMode: mode)
+      let sales = result.taxYearSummaries.flatMap(\.disposals)
+      XCTAssertEqual(sales.flatMap(\.bedAndBreakfastMatches).map(\.buyDateQuantity), [total])
+      XCTAssertEqual(sales.flatMap(\.section104Matches).map(\.quantity), [tiny])
+      XCTAssertNoThrow(try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                             transactions: [], assetEvents: []))
+    }
+  }
+
   func testSmallSameDayBalanceKeepsItsOriginalUnitPrice() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/05/2024 A 1 1 0

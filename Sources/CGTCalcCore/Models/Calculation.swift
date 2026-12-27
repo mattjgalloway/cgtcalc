@@ -87,6 +87,8 @@ public struct BedAndBreakfastMatch: Identifiable {
   public let buyTransaction: Transaction
   public let quantity: Decimal
   public let buyDateQuantity: Decimal
+  /// The original proportion, before distributing final digits between explanatory rows.
+  var purchaseShare: PurchaseShare
   public let eventAdjustment: Decimal
   public let cost: Decimal
 
@@ -110,6 +112,7 @@ public struct BedAndBreakfastMatch: Identifiable {
     self.buyTransaction = buyTransaction
     self.quantity = quantity
     self.buyDateQuantity = buyDateQuantity
+    self.purchaseShare = PurchaseShare(units: UnitBalance(buyDateQuantity), total: buyTransaction.quantity)
     self.eventAdjustment = eventAdjustment
     self.cost = cost
   }
@@ -356,8 +359,9 @@ public struct CalculationResult {
   /// Check independently supplied summaries and derive the final carry. Supply years chronologically.
   /// A supplied breakdown must cover the sale and account for all costs including sale expenses.
   /// Purchase dates must fall on the sale day or the next 30 UTC days. Pool sources cannot be later
-  /// than the sale day. Each disposal checks its own purchase-day totals, counting repeated fills once.
-  /// This does not replay usage across sales. Without matches, the caller supplies the cost basis.
+  /// than the sale day. Each purchase ID has one quantity to share across all supplied years.
+  /// Purchase terms must agree with the original transaction if present, or with the first match.
+  /// This does not replay pool history. Without matches, the caller supplies the cost basis.
   public init(validating years: [TaxYearSummary], roundingMode: RoundingMode,
               transactions: [Transaction], assetEvents: [AssetEvent], holdings: [String: Section104Holding] = [:],
               spouseTransfersOut: [SpouseTransferOut] = []) throws
@@ -365,7 +369,7 @@ public struct CalculationResult {
     try CalculationInputValidator.validate(transactions: transactions, assetEvents: assetEvents)
     _ = try CalculationTimeline.checkedGroupedDistributions(assetEvents)
     try CalculationResultValidator.validate(holdings: holdings, transfers: spouseTransfersOut)
-    let checked = try CalculationResultValidator.validate(years, roundingMode: roundingMode)
+    let checked = try CalculationResultValidator.validate(years, roundingMode: roundingMode, transactions: transactions)
     self.init(taxYearSummaries: checked.summaries, transactions: transactions, assetEvents: assetEvents,
               lossCarryForward: checked.lossCarryForward,
               holdings: holdings, spouseTransfersOut: spouseTransfersOut, roundingMode: roundingMode)

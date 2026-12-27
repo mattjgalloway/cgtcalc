@@ -27,6 +27,19 @@ struct UnitBalance {
     self.update(ratio.forward(self.value), fraction: self.proportion?.share(ratio.newUnits, of: ratio.oldUnits))
   }
 
+  /// Preserve recurring purchase units when sharing a debit among fills or outbounds.
+  func prorated(_ part: Decimal, outOf total: Decimal) -> Self {
+    if part == total { return self }
+    if self.fraction == nil, self.value == total { return Self(part) }
+    var result = Self()
+    // Even a representable share can have an out-of-range intermediate product.
+    let exponent = self.value.exponent + part.exponent
+    var share = exponent <= Int(Int8.max) ? self.value.prorated(part, outOf: total) : .nan
+    if !share.isFinite { share = self.value.scaled(by: part / total) }
+    result.update(share, fraction: self.proportion?.share(part, of: total))
+    return result
+  }
+
   /// A sale or purchase changes the outstanding numerator in current units.
   mutating func add(_ units: Decimal) {
     self.update(self.value + units, fraction: self.fraction?.adding(units))
@@ -42,6 +55,44 @@ struct UnitBalance {
       result.add(other.value)
     }
     return result
+  }
+
+  /// Combine purchase claims without losing a positive debit at the larger claim's scale.
+  func adding(_ other: Self, within total: Decimal) -> Self? {
+    guard self.value.isFinite, other.value.isFinite, self.value >= 0, other.value >= 0,
+          total.isFinite, total > 0 else { return nil }
+    let sum = self.adding(other)
+    guard sum.value.isFinite else { return nil }
+    if self.value > 0, other.value > 0 {
+      if self.fraction == nil, self.value == total { return nil }
+      if other.fraction == nil, other.value == total { return nil }
+      if sum.fraction == nil, !sum.retains(self, other) { return nil }
+      if sum.value == total, sum.fraction != nil, !Self(total).covers(sum) { return nil }
+
+      // The last draw takes the computed remainder. Adding it back can differ
+      // from the original total beyond the range of the checked fractions.
+      if sum.value != total {
+        let remaining = Self(total).subtracting(self)
+        if remaining.value == other.value, remaining.fraction == other.fraction { return Self(total) }
+      }
+    }
+    return QuantityMaths.fits(sum.value, within: total) ? sum : nil
+  }
+
+  /// Check the smaller claim by subtracting the larger from the recorded sum.
+  /// A later sale must not be able to spend units lost in a partial addition.
+  private func retains(_ first: Self, _ second: Self) -> Bool {
+    let (larger, smaller) = first.value >= second.value ? (first, second) : (second, first)
+    // A recurring remainder can be smaller than one digit of the sum.
+    if let fraction = larger.fraction, let exact = self.proportion?.adding(fraction.negated),
+       exact == smaller.proportion { return true }
+    let recorded = self.subtracting(larger)
+    guard recorded.value > 0 else { return false }
+    if recorded.value >= smaller.value {
+      if recorded.fraction == nil, smaller.fraction == nil { return true }
+      return recorded.covers(smaller)
+    }
+    return QuantityMaths.isArithmeticDust(smaller.value - recorded.value, at: self.value)
   }
 
   /// Subtract a converted match without turning its recurring units into an exact input.

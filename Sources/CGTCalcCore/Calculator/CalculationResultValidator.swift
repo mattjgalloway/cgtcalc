@@ -3,9 +3,11 @@ import Foundation
 /// Checks independently supplied summaries without replaying the original ledger.
 enum CalculationResultValidator {
   /// Verify identities across years and derive each closing balance from the previous one.
-  static func validate(_ years: [TaxYearSummary], roundingMode: RoundingMode) throws -> TaxYearSummaryResult {
+  static func validate(_ years: [TaxYearSummary], roundingMode: RoundingMode,
+                       transactions: [Transaction]) throws -> TaxYearSummaryResult
+  {
     var disposalIDs = Set<UUID>()
-    var sales = SourceIdentities()
+    var sources = DisposalSources(transactions: transactions)
     var checked: [TaxYearSummary] = []
     var carry: Decimal = 0
     for year in years {
@@ -14,9 +16,8 @@ enum CalculationResultValidator {
             year.exemption >= 0,
             checked.last.map({ $0.taxYear < year.taxYear }) ?? true else { throw failure }
       for disposal in year.disposals {
-        let sale = disposal.sellTransaction
-        guard disposalIDs.insert(disposal.id).inserted, sales.insert(sale.id, sources: sale.sourceIDs),
-              self.isConsistent(disposal, in: year.taxYear)
+        guard disposalIDs.insert(disposal.id).inserted, self.isConsistent(disposal, in: year.taxYear),
+              sources.record(disposal)
         else {
           throw CalculationResult.AssemblyError.inconsistentDisposal(disposal.id)
         }
@@ -73,11 +74,10 @@ enum CalculationResultValidator {
     // A split changes the buy-date quantity. Only sale-date units reconcile with the disposal.
     guard let window = try? IdentificationWindow(startingOn: sale.date),
           acquisitions.allSatisfy({ self.isValid($0, for: sale) && window.contains($0.buyTransaction.date) }),
-          self.fitsAcquisitionDays(acquisitions),
           pool.allSatisfy({ self.isValid($0, in: pool) && CalculationTimeline.day(for: $0.date) <= window.start })
     else { return false }
     let poolUnits = pool.reduce(Decimal.zero) { $0 + $1.quantity }
-    if let first = pool.first, !self.fits(poolUnits, within: first.poolQuantity) { return false }
+    if let first = pool.first, !QuantityMaths.fits(poolUnits, within: first.poolQuantity) { return false }
     let quantity = acquisitions.reduce(Decimal.zero) { $0 + $1.quantity } + poolUnits
     let cost = acquisitions.reduce(Decimal.zero) { $0 + $1.cost } + pool.reduce(Decimal.zero) { $0 + $1.cost }
     guard quantity.isFinite, QuantityMaths.isReconciledMatch(requested: sale.quantity, matched: quantity),
@@ -91,43 +91,14 @@ enum CalculationResultValidator {
     (try? CalculationInputValidator.validate(transactions: [trade], assetEvents: [])) != nil
   }
 
-  /// Count a purchase once even when a disposal lists several slices of it.
-  /// Cumulative allocation can move a final digit between fills, so compare the day totals.
-  private static func fitsAcquisitionDays(_ matches: [BedAndBreakfastMatch]) -> Bool {
-    var sources: [UUID: Transaction] = [:]
-    var days: [Date: (used: Decimal, available: Decimal)] = [:]
-    for match in matches {
-      let buy = match.buyTransaction
-      let day = CalculationTimeline.day(for: buy.date)
-      days[day, default: (0, 0)].used += match.buyDateQuantity
-      if let first = sources[buy.id] {
-        guard CalculationTimeline.day(for: first.date) == day, first.type == buy.type,
-              first.quantity == buy.quantity, first.price == buy.price, first.expenses == buy.expenses,
-              first.explicitTotalCost == buy.explicitTotalCost, first.explicitTotalValue == buy.explicitTotalValue
-        else { return false }
-      } else {
-        sources[buy.id] = buy
-        days[day, default: (0, 0)].available += buy.quantity
-      }
-    }
-    return days.values.allSatisfy { day in
-      day.available.isFinite && self.fits(day.used, within: day.available)
-    }
-  }
-
-  /// Allow the same final-digit discrepancies as the matching engine.
-  private static func fits(_ units: Decimal, within available: Decimal) -> Bool {
-    units.isFinite && units >= 0 && (units <= available || QuantityMaths.isReconciledMatch(
-      requested: units,
-      matched: available))
-  }
-
   /// Allocation across outbounds may leave a zero-sized slice of a purchase.
   private static func isValid(_ match: BedAndBreakfastMatch, for sale: Transaction) -> Bool {
     let buy = match.buyTransaction
     return buy.type.isAcquisition && buy.asset == sale.asset && self.isValid(buy)
       && match.quantity.isFinite && match.quantity >= 0
       && match.buyDateQuantity.isFinite && match.buyDateQuantity >= 0
+      && match.quantity.isZero == match.buyDateQuantity.isZero
+      && (!match.quantity.isZero || (match.cost == 0 && match.eventAdjustment == 0))
       && match.eventAdjustment.isFinite && match.cost.isFinite && match.cost >= 0
   }
 

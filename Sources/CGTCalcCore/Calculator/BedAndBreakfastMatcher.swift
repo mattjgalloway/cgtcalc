@@ -43,7 +43,7 @@ enum BedAndBreakfastMatcher {
         identification: identification, sellDate: date, sortedEvents: schedule.events,
         nextOutbound: purchase.nextOutbound,
         previouslyAllocated: allocatedCapitalReturns, distributions: distributions)
-      usedByDay[purchase.date] = day.used.adding(matched.debit)
+      usedByDay[purchase.date] = try day.applying(matched.debit, reserved: reserved)
       identification.remaining = identification.remaining.subtracting(matched.saleUnits)
       identification.matches.append(contentsOf: matched.matches)
       identification.cost = identification.cost.adding(matched.cost)

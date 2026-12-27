@@ -26,11 +26,12 @@ final class PublicAPIResultValidationTests: XCTestCase {
   }
 
   /// The annual numbers balance in these examples, even for the contradictory disposals.
-  private func assemble(_ disposals: [Disposal]) throws -> CalculationResult {
+  private func assemble(_ disposals: [Disposal], transactions: [Transaction] = []) throws -> CalculationResult {
     let total = disposals.reduce(Decimal.zero) { $0 + $1.gain }
     let summary = TaxYearSummary(taxYear: self.year, disposals: disposals, totalGain: total, totalLoss: 0,
                                  netGain: total, exemption: 3000, taxableGain: 0, lossCarryForward: 0)
-    return try CalculationResult(validating: [summary], roundingMode: .perDisposal, transactions: [], assetEvents: [])
+    return try CalculationResult(validating: [summary], roundingMode: .perDisposal,
+                                 transactions: transactions, assetEvents: [])
   }
 
   private func reject(_ disposal: Disposal, after previous: [Disposal] = [],
@@ -104,6 +105,139 @@ final class PublicAPIResultValidationTests: XCTestCase {
     self.reject(self.disposal(matches: [first, slice(on: self.day.addingTimeInterval(86400))]))
   }
 
+  func testEachPurchaseHasOneBalanceAcrossSales() throws {
+    let tomorrow = self.day.addingTimeInterval(86400)
+    let buy = Transaction(type: .buy, date: tomorrow, asset: "A", quantity: 1, price: 80, expenses: 0)
+    let other = Transaction(type: .buy, date: tomorrow, asset: "A", quantity: 1, price: 80, expenses: 0)
+    let first = self.disposal(matches: [self.match(buy: buy)])
+    let sale = self.sale(date: tomorrow)
+    let second = self.disposal(sale: sale, matches: [self.match(buy: buy)])
+    self.reject(second, after: [first])
+    XCTAssertNoThrow(try self.assemble([second]))
+    XCTAssertNoThrow(try self.assemble([first, self.disposal(sale: sale, matches: [self.match(buy: other)])]))
+
+    // There is room across the two fills together, but the first purchase is exhausted.
+    let mixed = self.disposal(sale: sale, matches: [
+      self.match(buy: other, units: 0.75, buyUnits: 0.75, cost: 60),
+      self.match(buy: buy, units: 0.25, buyUnits: 0.25, cost: 20)
+    ])
+    self.reject(mixed, after: [first])
+    self.reject(first, after: [mixed])
+  }
+
+  func testSameDaySaleCannotInventAConversionToFitTheRemainingPurchase() throws {
+    let tomorrow = self.day.addingTimeInterval(86400)
+    let purchase = Transaction(type: .buy, date: tomorrow, asset: "A", quantity: 1, price: 80, expenses: 0)
+    let half = self.match(buy: purchase, units: 0.5, buyUnits: 0.5, cost: 40)
+    let first = self.disposal(matches: [half, self.match(units: 0.5, buyUnits: 0.5, cost: 40)])
+    let sameDay = self.sale(date: tomorrow.addingTimeInterval(3600))
+    self.reject(self.disposal(sale: sameDay, matches: [self.match(buy: purchase, buyUnits: 0.5)]), after: [first])
+    let other = Transaction(type: .buy, date: tomorrow, asset: "A", quantity: 1, price: 80, expenses: 0)
+    let second = self.disposal(
+      sale: sameDay,
+      matches: [half, self.match(buy: other, units: 0.5, buyUnits: 0.5, cost: 40)])
+    XCTAssertNoThrow(try self.assemble([first, second]))
+  }
+
+  func testPositiveSaleCannotClaimZeroPurchaseUnits() throws {
+    let buy = Transaction(type: .buy, date: self.day, asset: "A", quantity: 1, price: 80, expenses: 0)
+    let first = self.disposal(matches: [self.match(buy: buy)])
+    self.reject(self.disposal(matches: [self.match(buy: buy, buyUnits: 0)]), after: [first])
+    let surcharge = self.match(buy: buy, units: 0, buyUnits: 0, cost: 1)
+    self.reject(self.disposal(matches: [surcharge, self.match(cost: 79)]), after: [first])
+    let adjustment = BedAndBreakfastMatch(buyTransaction: buy, quantity: 0, buyDateQuantity: 0,
+                                          eventAdjustment: -1, cost: 0)
+    self.reject(self.disposal(matches: [adjustment, self.match()]), after: [first])
+    let empty = self.match(buy: buy, units: 0, buyUnits: 0, cost: 0)
+    XCTAssertNoThrow(try self.assemble([first, self.disposal(matches: [empty, self.match()])]))
+  }
+
+  func testTinyAdditionalClaimCannotDisappearIntoAnExhaustedLargePurchase() {
+    let large = Decimal(sign: .plus, exponent: 20, significand: 1)
+    let tiny = Decimal(sign: .plus, exponent: -20, significand: 1)
+    let buy = Transaction(type: .buy, date: self.day.addingTimeInterval(86400),
+                          asset: "A", quantity: large, price: 0, expenses: 0)
+    let full = self.disposal(matches: [self.match(buy: buy, buyUnits: large)])
+    let extra = self.disposal(matches: [self.match(buy: buy, buyUnits: tiny)])
+    self.reject(extra, after: [full])
+    self.reject(full, after: [extra])
+  }
+
+  func testRoundedSumCannotHideAnOverclaimAgainstATinyRemainder() throws {
+    let total = Decimal(sign: .plus, exponent: 12, significand: 1)
+    let tiny = Decimal(sign: .plus, exponent: -27, significand: 1)
+    let buy = Transaction(type: .buy, date: self.day.addingTimeInterval(86400),
+                          asset: "A", quantity: total, price: 0, expenses: 0)
+    let almost = self.disposal(matches: [self.match(buy: buy, buyUnits: total - 10 * tiny)])
+    let remaining = self.disposal(matches: [self.match(buy: buy, buyUnits: 10 * tiny)])
+    XCTAssertNoThrow(try self.assemble([almost, remaining]))
+    XCTAssertNoThrow(try self.assemble([remaining, almost]))
+    let excess = self.disposal(matches: [self.match(buy: buy, buyUnits: 11 * tiny)])
+    self.reject(excess, after: [almost])
+    self.reject(almost, after: [excess])
+  }
+
+  func testOnePurchaseIDMustKeepTheSameTermsAcrossSales() throws {
+    let id = UUID()
+    func claim(at date: Date, asset: String = "A", quantity: Decimal = 2, price: Decimal = 80) -> Disposal {
+      let buy = Transaction(id: id, type: .buy, date: date, asset: asset, quantity: quantity, price: price, expenses: 0)
+      let sale = Transaction(type: .sell, date: self.day, asset: asset, quantity: 1, price: 100, expenses: 5)
+      return self.disposal(sale: sale, matches: [self.match(buy: buy)])
+    }
+    let first = claim(at: self.day)
+    XCTAssertNoThrow(try self.assemble([first, claim(at: self.day.addingTimeInterval(86399))]))
+    self.reject(claim(at: self.day.addingTimeInterval(86400)), after: [first])
+    self.reject(claim(at: self.day, asset: "B"), after: [first])
+    self.reject(claim(at: self.day, quantity: 3), after: [first])
+    self.reject(claim(at: self.day, price: 81), after: [first])
+  }
+
+  func testSuppliedPurchaseCannotBeInflatedByBothDisposals() throws {
+    let id = UUID()
+    func purchase(_ units: Decimal) -> Transaction {
+      Transaction(id: id, type: .buy, date: self.day, asset: "A", quantity: units, price: 80, expenses: 0)
+    }
+    let claims = [
+      self.disposal(matches: [self.match(buy: purchase(2))]),
+      self.disposal(matches: [self.match(buy: purchase(2))])
+    ]
+    XCTAssertNoThrow(try self.assemble(claims, transactions: [purchase(2)]))
+    XCTAssertThrowsError(try self.assemble(claims, transactions: [purchase(1)])) {
+      XCTAssertEqual($0 as? CalculationResult.AssemblyError, .inconsistentDisposal(claims[0].id))
+    }
+  }
+
+  func testTransactionCannotBeBothASaleAndAPurchase() {
+    let first = self.disposal()
+    let buy = Transaction(id: first.sellTransaction.id, type: .buy, date: self.day,
+                          asset: "A", quantity: 1, price: 80, expenses: 0)
+    let second = self.disposal(matches: [self.match(buy: buy)])
+    self.reject(second, after: [first])
+    self.reject(first, after: [second])
+    XCTAssertThrowsError(try self.assemble([first], transactions: [buy]))
+    XCTAssertThrowsError(try self.assemble([second], transactions: [first.sellTransaction]))
+  }
+
+  func testConvertedClaimsUseTheOriginalPurchaseProportions() throws {
+    // The sales total 4,774,000,000 old units, exactly 434,000,000 new units.
+    // Adding the four allocated rows as Decimals can exceed that total.
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 4874000000 10 0
+    SELL 01/04/2024 A 896000000 13.53 0
+    SELL 10/04/2024 A 3878000000 14.84 0.03
+    RESTRUCT 20/04/2024 A 11:1
+    BUY 21/04/2024 A 43000000 5.16 0
+    BUY 21/04/2024 A 391000000 14.75 0.02
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let years = result.taxYearSummaries
+      XCTAssertEqual(years.flatMap(\.disposals).map(\.bedAndBreakfastMatches.count), [2, 2])
+      let checked = try CalculationResult(validating: years, roundingMode: mode, transactions: [], assetEvents: [])
+      XCTAssertEqual(checked.taxYearSummaries.map(\.netGain), years.map(\.netGain))
+    }
+  }
+
   func testOneRepurchaseCanServeDisposalsAcrossTaxYears() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/03/2024 A 2 40 0
@@ -144,6 +278,13 @@ final class PublicAPIResultValidationTests: XCTestCase {
                           section104Matches: [], bedAndBreakfastMatches: [])
     XCTAssertNoThrow(try self.assemble([merged]))
     self.reject(replay, after: [merged])
+
+    let purchase = Transaction(id: original.id, type: .buy, date: self.day,
+                               asset: "A", quantity: 1, price: 80, expenses: 0)
+    let conflicting = self.disposal(matches: [self.match(buy: purchase)])
+    XCTAssertThrowsError(try self.assemble([conflicting], transactions: [merged.sellTransaction]))
+    XCTAssertThrowsError(try self.assemble([merged], transactions: [purchase]))
+    XCTAssertNoThrow(try self.assemble([merged], transactions: result.transactions))
   }
 
   func testAuxiliaryReportRowsRejectUnsafeValues() throws {
