@@ -19,50 +19,52 @@ enum CalculationTimeline {
     DayKey(asset: asset, day: self.day(for: date))
   }
 
+  /// Retain each input type until validation so diagnostics include duplicate rows.
+  private struct DayRows {
+    var transactions: [TransactionType] = []
+    var distributions: [AssetEventType] = []
+    var restructures: [AssetEventType] = []
+
+    var isAmbiguous: Bool {
+      if !self.distributions.isEmpty {
+        return !self.transactions.isEmpty || !self.restructures.isEmpty
+      }
+      guard !self.restructures.isEmpty else { return false }
+      return self.restructures.count > 1 || self.transactions.contains(where: \.isAcquisition)
+    }
+
+    var labels: [String] {
+      let events = self.distributions + self.restructures
+      return (self.transactions.map(\.rawValue) + events.map(\.rawValue)).sorted()
+    }
+  }
+
+  /// Report the earliest ambiguous asset day, breaking ties by asset.
   static func validateSameDateCombinations(
     transactions: [Transaction],
     assetEvents: [AssetEvent]) throws
   {
-    var rowTypesByKey: [DayKey: [String]] = [:]
-    var acquisitionCountByKey: [DayKey: Int] = [:]
-    var outboundCountByKey: [DayKey: Int] = [:]
-    var distributionCountByKey: [DayKey: Int] = [:]
-    var restructureCountByKey: [DayKey: Int] = [:]
-
+    var days: [DayKey: DayRows] = [:]
     for transaction in transactions {
       let key = self.dayKey(asset: transaction.asset, date: transaction.date)
-      rowTypesByKey[key, default: []].append(transaction.type.rawValue)
-      if transaction.type.isAcquisition {
-        acquisitionCountByKey[key, default: 0] += 1
-      } else {
-        outboundCountByKey[key, default: 0] += 1
-      }
+      days[key, default: DayRows()].transactions.append(transaction.type)
     }
     for event in assetEvents {
-      // ERI snapshots the close, after all transactions and other events for this day.
-      if case .eri = event.kind { continue }
       let key = self.dayKey(asset: event.asset, date: event.date)
-      rowTypesByKey[key, default: []].append(event.type.rawValue)
-      if event.distribution == nil {
-        restructureCountByKey[key, default: 0] += 1
-      } else {
-        distributionCountByKey[key, default: 0] += 1
+      switch event.type {
+      case .eri:
+        // ERI snapshots the close, after all transactions and other events for this day.
+        continue
+      case .dividend, .capitalReturn:
+        days[key, default: DayRows()].distributions.append(event.type)
+      case .split, .unsplit, .restruct:
+        days[key, default: DayRows()].restructures.append(event.type)
       }
     }
 
-    for key in rowTypesByKey.keys.sorted(by: self.dayKeySortsBefore) {
-      let hasTransactions = acquisitionCountByKey[key, default: 0] + outboundCountByKey[key, default: 0] > 0
-      let hasAcquisitions = acquisitionCountByKey[key, default: 0] > 0
-      let hasDistributions = distributionCountByKey[key, default: 0] > 0
-      let restructureCount = restructureCountByKey[key, default: 0]
-      let ambiguousDistributionEntitlement = hasDistributions && (hasTransactions || restructureCount > 0)
-      let ambiguousRestructureBasis = restructureCount > 1 || (restructureCount == 1 && hasAcquisitions)
-      guard !ambiguousDistributionEntitlement, !ambiguousRestructureBasis else {
-        throw CalculationError.unsupportedSameDateCombination(
-          asset: key.asset,
-          date: key.day,
-          rowTypes: rowTypesByKey[key, default: []].sorted())
-      }
+    let conflicts = days.lazy.filter(\.value.isAmbiguous)
+    if let (key, rows) = conflicts.min(by: { self.dayKeySortsBefore($0.key, $1.key) }) {
+      throw CalculationError.unsupportedSameDateCombination(asset: key.asset, date: key.day, rowTypes: rows.labels)
     }
   }
 

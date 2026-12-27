@@ -21,17 +21,22 @@ final class CalculationTimelineValidationTests: XCTestCase {
     }
   }
 
-  func testRejectsRestructureCombinedWithAnyOtherSameDateRow() throws {
+  func testRejectsRestructuresWithAcquisitionsDistributionsOrOtherRestructures() throws {
     let restructures = try [
       AssetEvent(type: .split, date: TestSupport.date("01/01/2020"), asset: "TEST", multiplier: 2),
       AssetEvent(type: .unsplit, date: TestSupport.date("01/01/2020"), asset: "TEST", multiplier: 2),
       AssetEvent(date: TestSupport.date("01/01/2020"), asset: "TEST", oldUnits: 3, newUnits: 7)
     ]
-    let transaction = TestSupport.buy("01/01/2020", "TEST", 100, 1, 0)
+    let purchases = [
+      TestSupport.buy("01/01/2020", "TEST", 100, 1, 0),
+      TestSupport.spouseIn("01/01/2020", "TEST", 100, 1)
+    ]
     let distribution = TestSupport.dividend("01/01/2020", "TEST", 100, 10)
 
     for restructure in restructures {
-      self.assertUnsupported(transactions: [transaction], events: [restructure])
+      for purchase in purchases {
+        self.assertUnsupported(transactions: [purchase], events: [restructure])
+      }
       self.assertUnsupported(transactions: [], events: [restructure, distribution])
     }
     for firstIndex in restructures.indices {
@@ -39,6 +44,42 @@ final class CalculationTimelineValidationTests: XCTestCase {
         self.assertUnsupported(
           transactions: [],
           events: [restructures[firstIndex], restructures[secondIndex]])
+      }
+    }
+  }
+
+  func testDuplicateRestructuresAreAmbiguousEvenWithTheSameType() {
+    let date = TestSupport.date("01/01/2020")
+    let splits = [2, 3].map { AssetEvent(date: date, asset: "TEST", kind: .split(multiplier: Decimal($0))) }
+    self.assertUnsupported(transactions: [], events: splits)
+  }
+
+  func testFirstConflictUsesUTCDayThenAssetAndListsAllConflictingRowsExceptERI() {
+    let day = TestSupport.date("01/01/2020")
+    let transactions = [
+      TestSupport.buy("02/01/2020", "A", 1, 1, 0),
+      TestSupport.sell("01/01/2020", "C", 1, 1, 0),
+      TestSupport.spouseOut("01/01/2020", "B", 1),
+      TestSupport.sell("01/01/2020", "B", 2, 1, 0),
+      TestSupport.sell("01/01/2020", "B", 3, 1, 0)
+    ]
+    let events = [
+      TestSupport.dividend("02/01/2020", "A", 1, 1),
+      TestSupport.capReturn("01/01/2020", "C", 1, 1),
+      AssetEvent(date: day, asset: "B", kind: .eri(perUnit: 1)),
+      AssetEvent(date: day.addingTimeInterval(86399), asset: "B", kind: .dividend(amount: 2, value: 1)),
+      AssetEvent(date: day.addingTimeInterval(43200), asset: "B", kind: .dividend(amount: 1, value: 1))
+    ]
+    for trades in [transactions, Array(transactions.reversed())] {
+      for rows in [events, Array(events.reversed())] {
+        XCTAssertThrowsError(try CGTEngine.calculate(transactions: trades, assetEvents: rows)) { error in
+          guard case CalculationError.unsupportedSameDateCombination(let asset, let date, let labels) = error else {
+            return XCTFail("Unexpected error: \(error)")
+          }
+          XCTAssertEqual(asset, "B")
+          XCTAssertEqual(date, day)
+          XCTAssertEqual(labels, ["DIVIDEND", "DIVIDEND", "SELL", "SELL", "SPOUSEOUT"])
+        }
       }
     }
   }
@@ -84,7 +125,8 @@ final class CalculationTimelineValidationTests: XCTestCase {
           }
           XCTAssertEqual(asset, "TEST")
           XCTAssertEqual(date, TestSupport.date("01/01/2020"))
-          XCTAssertEqual(rowTypes, rowTypes.sorted())
+          let labels = transactions.map(\.type.rawValue) + events.map(\.type.rawValue)
+          XCTAssertEqual(rowTypes, labels.sorted())
         }
       }
     }
