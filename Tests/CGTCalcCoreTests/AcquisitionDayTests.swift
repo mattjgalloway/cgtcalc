@@ -2,13 +2,128 @@
 import XCTest
 
 final class AcquisitionDayTests: XCTestCase {
+  func testSmallSameDayBalanceKeepsItsOriginalUnitPrice() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/05/2024 A 1 1 0
+    SELL 01/05/2024 A 0.9999999999999999999999999 1 0
+    """)
+    let residual = Decimal(sign: .plus, exponent: -25, significand: 1)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 0)
+      XCTAssertEqual(result.holdings["A"]?.quantity, residual)
+      XCTAssertEqual(result.holdings["A"]?.costBasis, residual)
+      XCTAssertEqual(result.lossCarryForward, 0)
+    }
+  }
+
+  func testSmallResidualAfterSettlementRetainsPositivePoolCost() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 3 10 1
+    SELL 01/05/2024 A 3 11 2
+    BUY 02/05/2024 A 3 10 1
+    SPOUSEOUT 02/05/2024 A 2
+    BUY 03/05/2024 A 3 10 1
+    SPOUSEOUT 03/05/2024 A 2
+    SELL 01/07/2024 A 1.999999999999999999999999999 11 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let holding = try XCTUnwrap(result.holdings["A"])
+      let residual = Decimal(sign: .plus, exponent: -27, significand: 1)
+      XCTAssertEqual(holding.quantity, residual)
+      XCTAssertGreaterThan(holding.costBasis, residual * 10)
+      XCTAssertLessThan(holding.costBasis, residual * 11)
+      let sales = try XCTUnwrap(result.taxYearSummaries.first).disposals
+      let drawn = sales.flatMap(\.section104Matches).reduce(Decimal.zero) { $0 + $1.cost }
+      XCTAssertEqual(drawn + holding.costBasis, 31)
+      _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                transactions: result.transactions, assetEvents: [], holdings: result.holdings,
+                                spouseTransfersOut: result.spouseTransfersOut)
+    }
+  }
+
+  func testRecurringPurchasesCanSettleWithAPartialPoolDraw() throws {
+    let fee = Decimal(sign: .plus, exponent: -24, significand: 1)
+    for expense in [Decimal.zero, 1, 1 + fee] {
+      let input = """
+      BUY 01/01/2024 A 3 10 2
+      SELL 01/05/2024 A 3 11 \(expense)
+      BUY 02/05/2024 A 3 10 2
+      SPOUSEOUT 02/05/2024 A 2
+      BUY 03/05/2024 A 3 10 2
+      SPOUSEOUT 03/05/2024 A 2
+      """
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input), roundingMode: mode)
+        let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+        let holding = try XCTUnwrap(result.holdings["A"])
+        XCTAssertEqual(sale.rawGain, 1 - expense)
+        XCTAssertEqual(result.lossCarryForward, expense > 1 ? 1 : 0)
+        XCTAssertEqual(holding.quantity, 2)
+        let poolMatch = try XCTUnwrap(sale.section104Matches.first)
+        XCTAssertEqual(poolMatch.cost + holding.costBasis, 32)
+        XCTAssertEqual(sale.bedAndBreakfastMatches.reduce(poolMatch.cost) { $0 + $1.cost }, 32)
+        XCTAssertEqual(result.spouseTransfersOut.reduce(holding.costBasis) { $0 + $1.costBasis }, 64)
+      }
+    }
+  }
+
+  func testTinyAcquisitionFeesSurviveThreePartialMatches() throws {
+    let fee = Decimal(sign: .plus, exponent: -24, significand: 1)
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 3 1 0
+    SELL 01/05/2024 A 3 4 2
+    BUY 02/05/2024 A 3 0 \(fee)
+    SPOUSEOUT 02/05/2024 A 2
+    BUY 03/05/2024 A 3 0 \(fee)
+    SPOUSEOUT 03/05/2024 A 2
+    BUY 04/05/2024 A 3 10 \(fee)
+    SPOUSEOUT 04/05/2024 A 2
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      XCTAssertEqual(sale.rawGain, -fee)
+      XCTAssertEqual(result.lossCarryForward, 1)
+      XCTAssertEqual(result.spouseTransfersOut.reduce(0) { $0 + $1.costBasis }, 20 + 2 * fee)
+    }
+  }
+
+  func testPartialReuseAfterSettlingThirdsLeavesAnExactDepositForTheLastSale() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 3 1 0
+    SELL 01/05/2024 A 3 11 1
+    BUY 02/05/2024 A 3 10 2
+    SPOUSEOUT 02/05/2024 A 2
+    BUY 03/05/2024 A 3 10 2
+    SPOUSEOUT 03/05/2024 A 2
+    BUY 04/05/2024 A 6 10 4
+    SELL 04/05/2024 A 2 11 0
+    SELL 01/07/2024 A 6 6 1
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let sales = try XCTUnwrap(result.taxYearSummaries.first).disposals
+      XCTAssertEqual(sales.count, 3)
+      XCTAssertEqual(sales.first?.rawGain, 0)
+      // The third purchase contributes three of six units to the pool, plus the old £3.
+      XCTAssertEqual(sales.last?.section104Matches.first?.poolCost, 35)
+      XCTAssertEqual(sales.last?.rawGain, 0)
+      XCTAssertEqual(result.lossCarryForward, 0)
+      XCTAssertEqual(result.holdings["A"]?.quantity, 0)
+      let saleCosts = sales.reduce(Decimal.zero) { $0 + $1.rawAllowableCosts }
+      XCTAssertEqual(result.spouseTransfersOut.reduce(saleCosts) { $0 + $1.costBasis }, 133)
+    }
+  }
+
   func testSmallSourceRetainsItsShareOfExpenseAndCostAcrossDraws() throws {
     let tiny = try XCTUnwrap(Decimal.parse("0.000000000001"))
     let first = TestSupport.buy("01/01/2020", "A", tiny, 1, 1)
     let second = TestSupport.buy("01/01/2020", "A", 10, 1, 0)
     for rows in [[first, second], [second, first]] {
       let day = AcquisitionDay(rows)
-      let slices = try day.slices(taking: UnitBalance(tiny))
+      let slices = try day.slices(for: day.debit(taking: UnitBalance(tiny)))
       XCTAssertEqual(slices.count, 2)
       XCTAssertEqual(slices.reduce(0) { $0 + $1.quantity }, tiny)
       XCTAssertEqual(slices.reduce(0) { $0 + $1.cost }, day.pricing.through(tiny))

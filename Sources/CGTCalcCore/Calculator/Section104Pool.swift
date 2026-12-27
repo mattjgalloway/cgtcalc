@@ -64,11 +64,12 @@ struct Section104Pool {
   mutating func deposit(_ day: AcquisitionDay) throws {
     let remaining = day.remaining
     guard remaining.value > 0 else { return }
-    let slices = try day.slices(taking: remaining)
+    let deposit = day.debit(taking: remaining)
+    let slices = try day.slices(for: deposit)
     let previous = self.proportionalCost ?? AllocationRatio(self.costBasis)
     self.units = self.units.adding(remaining)
-    self.adjustCost(by: day.cost(taking: remaining))
-    if day.used.value > 0 {
+    self.adjustCost(by: deposit.cost)
+    if day.used.units.value > 0 {
       self.proportionalCost = day.pricing.proportion(remaining).flatMap { previous?.adding($0) }
     }
 
@@ -102,15 +103,14 @@ extension Section104Pool {
   /// Snapshot of one debit. Source rows explain its price and never define the balance.
   struct Draw {
     let quantity: Decimal
-    let cost: Decimal
+    let cost: MatchedCost
     let matches: [Section104Match]
-    let proportionalCost: AllocationRatio?
 
-    static var empty: Draw { Draw(quantity: 0, cost: 0, matches: [], proportionalCost: AllocationRatio(0)) }
+    static var empty: Draw { Draw(quantity: 0, cost: .zero, matches: []) }
   }
 
   /// Price and debit together so a draw cannot be applied twice or to a different pool.
-  mutating func draw(_ requested: UnitBalance) -> Draw {
+  mutating func draw(_ requested: UnitBalance, after purchases: MatchedCost = .zero) -> Draw {
     let quantityNeeded = requested.value
     let poolQuantity = self.quantity
     guard quantityNeeded > 0, poolQuantity > 0 else { return .empty }
@@ -127,16 +127,22 @@ extension Section104Pool {
       .flatMap { target.share(of: $0, outOf: self.units) }
     let remainder = proportionalCost.flatMap { original?.adding($0.negated) }
     let hasFraction = self.proportionalCost != nil || self.units.fraction != nil || target.fraction != nil
-    let targetCost: Decimal = if consumesEntirePool {
+    let debit: Decimal = if consumesEntirePool {
       poolCostBasis
     } else if hasFraction, let exact = proportionalCost?.exactValue, exact >= 0, exact <= poolCostBasis {
       exact
     } else if hasFraction, let balance = remainder?.exactValue, balance >= 0, balance <= poolCostBasis {
       // Settle division residue on this recurring draw when the remaining cost is exact.
       poolCostBasis - balance
+    } else if let settled = purchases.settlement(for: proportionalCost, within: poolCostBasis),
+              remainder?.exactValue == nil
+    {
+      settled
     } else {
       basis.draw(targetQuantity, remainingQuantity: poolQuantity, remainingCost: poolCostBasis)
     }
+    let available = CostAllocation(cost: poolCostBasis, quantity: poolQuantity)
+    let targetCost = consumesEntirePool ? debit : available.preservingRemainder(of: debit, taking: targetQuantity)
     let matches = self.takeSources(
       pricing: CostAllocation(cost: targetCost, quantity: targetQuantity),
       full: consumesEntirePool)
@@ -149,7 +155,10 @@ extension Section104Pool {
       self.costBasis -= targetCost
       self.proportionalCost = remainder?.exactValue == self.costBasis ? nil : remainder
     }
-    return Draw(quantity: targetQuantity, cost: targetCost, matches: matches, proportionalCost: proportionalCost)
+    return Draw(
+      quantity: targetQuantity,
+      cost: MatchedCost(amount: targetCost, proportion: proportionalCost),
+      matches: matches)
   }
 
   /// Visit only the sources touched by this draw. Snapshot their pre-draw pool price

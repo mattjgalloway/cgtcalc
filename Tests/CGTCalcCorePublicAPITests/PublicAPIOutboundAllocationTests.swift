@@ -3,6 +3,52 @@ import Foundation
 import XCTest
 
 final class PublicAPIOutboundAllocationTests: XCTestCase {
+  func testOneSaleCombinesThreeRecurringPurchaseSharesWithoutCreatingALoss() throws {
+    let tiny = Decimal(sign: .plus, exponent: -24, significand: 1)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      for closing in [true, false] {
+        for expense in [Decimal.zero, 1, 1 + tiny, 1 - tiny] {
+          // Each acquisition day costs £32. Two units are reserved or deposited.
+          let input = """
+          BUY 01/01/2024 A 3 2 0
+          SELL 01/05/2024 A 3 11 \(expense)
+          BUY 02/05/2024 A 3 10 2
+          SPOUSEOUT 02/05/2024 A 2
+          BUY 03/05/2024 A 3 10 2
+          SPOUSEOUT 03/05/2024 A 2
+          BUY 04/05/2024 A 1 10 0
+          BUY 04/05/2024 A 2 10 2
+          \(closing ? "SPOUSEOUT 04/05/2024 A 2" : "")
+          """
+          let rows = try InputParser.parse(content: input)
+          let zeroReturn = try InputParser.parse(content: "CAPRETURN 05/05/2024 A \(closing ? 3 : 5) 0")
+          for order in [rows, Array(rows.reversed()), rows + zeroReturn] {
+            let result = try CGTEngine.calculate(inputData: order, roundingMode: mode)
+            let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+            XCTAssertEqual(sale.rawGain, 1 - expense)
+            XCTAssertEqual(sale.gain, expense == 0 ? 1 : expense > 1 ? -1 : 0)
+            XCTAssertEqual(sale.rawAllowableCosts, 32 + expense)
+            XCTAssertEqual(result.lossCarryForward, expense > 1 ? 1 : 0)
+            let matches = sale.bedAndBreakfastMatches
+            XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, 32)
+            for transfer in result.spouseTransfersOut {
+              let sameDate = matches.filter { $0.buyTransaction.date == transfer.transaction.date }
+              XCTAssertEqual(sameDate.reduce(transfer.costBasis) { $0 + $1.cost }, 32)
+            }
+            let holding = try XCTUnwrap(result.holdings["A"])
+            XCTAssertEqual(holding.quantity, closing ? 3 : 5)
+            let transfers = result.spouseTransfersOut.reduce(Decimal.zero) { $0 + $1.costBasis }
+            XCTAssertEqual(transfers + holding.costBasis, 70)
+            _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                      transactions: result.transactions, assetEvents: result.assetEvents,
+                                      holdings: result.holdings,
+                                      spouseTransfersOut: result.spouseTransfersOut)
+          }
+        }
+      }
+    }
+  }
+
   func testMixedOutboundsPreserveRealSmallMatchesWithoutInventingARestructure() throws {
     for (first, second, last) in [
       ("1", "1", "1"),

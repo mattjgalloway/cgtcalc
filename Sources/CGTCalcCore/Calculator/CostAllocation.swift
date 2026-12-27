@@ -36,6 +36,14 @@ struct CostAllocation {
     return self.through(units)
   }
 
+  /// A rounded endpoint must not exhaust or overdraw an open balance. Price
+  /// the small remainder directly when the usual debit would consume it.
+  func preservingRemainder(of debit: Decimal, taking units: Decimal) -> Decimal {
+    guard debit.isFinite, self.cost > 0, debit >= self.cost, units < self.quantity else { return debit }
+    let remainder = self.cost.prorated(self.quantity - units, outOf: self.quantity)
+    return self.cost - remainder
+  }
+
   func share(from start: Decimal, to end: Decimal) -> Decimal {
     self.through(end) - self.through(start)
   }

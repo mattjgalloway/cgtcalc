@@ -6,14 +6,24 @@ enum BedAndBreakfastMatcher {
   struct Identification {
     var matches: [BedAndBreakfastMatch] = []
     var remaining: UnitBalance
-    var proportionalCost = AllocationRatio(0)
+    var cost = MatchedCost.zero
+  }
+
+  /// Retain both the gross debit from this purchase and its net contribution
+  /// to the sale. Source rows explain the match but do not price the next one.
+  private struct PurchaseMatch {
+    let matches: [BedAndBreakfastMatch]
+    let saleUnits: UnitBalance
+    let debit: AcquisitionDay.Debit
+    let cost: MatchedCost
+    let allocatedCapitalReturns: [UUID: CapitalReturnAllocation]
   }
 
   /// Match purchase days in order. Only later purchases reserve their own outflows.
   static func findMatches(
     on date: Date, quantity: Decimal,
     schedule: AssetSchedule,
-    usedByDay: inout [Date: UnitBalance],
+    usedByDay: inout [Date: AcquisitionDay.Debit],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
     distributions: DistributionPlan) throws
     -> Identification
@@ -22,7 +32,7 @@ enum BedAndBreakfastMatcher {
     guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: date) else { throw ArithmeticRangeError() }
     for purchase in schedule.candidates(from: date, through: end) {
       guard identification.remaining.value > 0 else { break }
-      let day = purchase.day.using(usedByDay[purchase.date, default: UnitBalance()])
+      let day = purchase.day.using(usedByDay[purchase.date, default: .zero])
       let reserved = purchase.date == date ? 0 : purchase.reserved
       var available = day.remaining
       available.add(-reserved)
@@ -30,13 +40,14 @@ enum BedAndBreakfastMatcher {
 
       let matched = try self.matchGroup(
         day, available: available, reserved: reserved,
-        remaining: identification.remaining, sellDate: date, sortedEvents: schedule.events,
+        identification: identification, sellDate: date, sortedEvents: schedule.events,
         nextOutbound: purchase.nextOutbound,
         previouslyAllocated: allocatedCapitalReturns, distributions: distributions)
-      usedByDay[purchase.date] = day.used.adding(matched.buyUnits)
+      usedByDay[purchase.date] = day.used.adding(matched.debit)
       identification.remaining = identification.remaining.subtracting(matched.saleUnits)
       identification.matches.append(contentsOf: matched.matches)
-      identification.proportionalCost = matched.proportionalCost.flatMap { identification.proportionalCost?.adding($0) }
+      identification.cost = identification.cost.adding(matched.cost)
+      try ArithmeticRangeError.check(identification.cost.amount)
       allocatedCapitalReturns.merge(matched.allocatedCapitalReturns, uniquingKeysWith: CapitalReturnAllocation.adding)
     }
     return identification
@@ -92,7 +103,9 @@ enum BedAndBreakfastMatcher {
         matchedBuyQuantity, from: buy.date, to: event.date,
         sortedEvents: sortedEvents)
       switch event.kind {
-      case .capitalReturn:
+      case .capitalReturn(_, let value):
+        // A zero voucher still closes the period but has no cost to allocate.
+        guard value > 0 else { continue }
         let previous = previouslyAllocated[event.id, default: CapitalReturnAllocation()]
         let share = try previous.allocate(event, eventUnits: matchedQuantityOnEventDateBasis,
                                           eligibleUnits: groupIIUnits[event.id], acquisitionShare: acquisitionShare,
@@ -119,18 +132,14 @@ enum BedAndBreakfastMatcher {
     _ day: AcquisitionDay,
     available: UnitBalance,
     reserved: Decimal,
-    remaining: UnitBalance,
+    identification: Identification,
     sellDate: Date,
     sortedEvents: [AssetEvent],
     nextOutbound: Date?,
     previouslyAllocated: [UUID: CapitalReturnAllocation],
-    distributions: DistributionPlan) throws -> (
-    matches: [BedAndBreakfastMatch],
-    saleUnits: UnitBalance,
-    buyUnits: UnitBalance,
-    proportionalCost: AllocationRatio?,
-    allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
+    distributions: DistributionPlan) throws -> PurchaseMatch
   {
+    let remaining = identification.remaining
     let buy = day.buys[0]
     let adjusted = self.converted(available, from: buy.date, to: sellDate, sortedEvents: sortedEvents)
     guard adjusted.value.isFinite, adjusted.value > 0 else { throw ArithmeticRangeError() }
@@ -140,17 +149,17 @@ enum BedAndBreakfastMatcher {
       remaining, from: sellDate, to: buy.date, sortedEvents: sortedEvents)
     guard buyUnits.value.isFinite, buyUnits.value > 0 else { throw ArithmeticRangeError() }
     let sellUnits = CostAllocation(cost: saleUnits.value, quantity: buyUnits.value)
-    let acquisitionCost = day.cost(taking: buyUnits)
+    var debit = day.debit(taking: buyUnits)
     // Reserve physical depletion for the same-day match first, then earlier
     // disposals in chronological order. Only the surviving slice can earn a return.
     let key = CalculationTimeline.dayKey(asset: buy.asset, date: buy.date)
     var excluded = UnitBalance(distributions.unavailableAtClose[key, default: 0])
     if buy.date != sellDate {
       excluded.add(-reserved)
-      excluded = excluded.subtracting(day.used)
+      excluded = excluded.subtracting(day.used.units)
     }
     let eligible = excluded.value > 0 ? buyUnits.subtracting(excluded) : buyUnits
-    let eligibleCost = CostAllocation(cost: acquisitionCost, quantity: buyUnits.value).through(eligible.value)
+    let eligibleCost = CostAllocation(cost: debit.cost, quantity: buyUnits.value).through(eligible.value)
     let grossShare = day.pricing.proportion(buyUnits)
     let allocation = try self.eventAdjustmentAllocation(
       for: buy,
@@ -161,10 +170,17 @@ enum BedAndBreakfastMatcher {
       acquisitionShare: excluded.value > 0 ? nil : grossShare,
       groupIIUnits: distributions.groupIIUnits,
       previouslyAllocated: previouslyAllocated)
-    let adjustments = CostAllocation(cost: allocation.adjustment, quantity: acquisitionCost)
+    // A return has already consumed its share of this debit. Otherwise we can
+    // recover an exact sum of recurring fractions from different purchase days.
+    if allocation.allocatedCapitalReturns.isEmpty, buyUnits.value < day.remaining.value,
+       let settled = identification.cost.settlement(for: grossShare, within: day.remainingCost)
+    {
+      debit = AcquisitionDay.Debit(units: buyUnits, cost: settled)
+    }
+    let adjustments = CostAllocation(cost: allocation.adjustment, quantity: debit.cost)
     var unitsThrough: Decimal = 0
     var costThrough: Decimal = 0
-    let matches = try day.slices(taking: buyUnits).map { slice in
+    let matches = try day.slices(for: debit).map { slice in
       let matchQuantity = saleUnits.value == buyUnits.value ? slice.quantity : sellUnits.share(
         from: unitsThrough,
         to: unitsThrough + slice.quantity)
@@ -181,9 +197,10 @@ enum BedAndBreakfastMatcher {
 
     // An adjusted purchase has already settled against the return, possibly to zero.
     // Do not mix that Decimal reduction with an unresolved gross share.
-    let proportionalCost = allocation.adjustment == 0
-      ? grossShare
-      : AllocationRatio(acquisitionCost + allocation.adjustment)
-    return (matches, saleUnits, buyUnits, proportionalCost, allocation.allocatedCapitalReturns)
+    let net = debit.cost + allocation.adjustment
+    let cost = MatchedCost(amount: net, proportion: allocation.adjustment == 0 ? grossShare : AllocationRatio(net))
+    return PurchaseMatch(
+      matches: matches, saleUnits: saleUnits, debit: debit, cost: cost,
+      allocatedCapitalReturns: allocation.allocatedCapitalReturns)
   }
 }

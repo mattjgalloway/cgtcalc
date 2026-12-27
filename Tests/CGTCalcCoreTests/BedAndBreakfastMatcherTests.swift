@@ -170,7 +170,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (secondMatches, secondQuantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: secondSell,
       from: [rebuy],
-      usedByDay: [rebuy.date: UnitBalance(firstMatches[0].buyDateQuantity)],
+      usedByDay: [rebuy.date: .init(units: UnitBalance(firstMatches[0].buyDateQuantity), cost: firstMatches[0].cost)],
       sortedEvents: [],
       allOutbounds: [firstSell, secondSell])
 
@@ -325,7 +325,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 }
 
 private extension BedAndBreakfastMatcher {
-  static func findMatches(for sell: Transaction, from buys: [Transaction], usedByDay: [Date: UnitBalance],
+  static func findMatches(for sell: Transaction, from buys: [Transaction], usedByDay: [Date: AcquisitionDay.Debit],
                           sortedEvents: [AssetEvent],
                           allOutbounds: [Transaction]) throws -> ([BedAndBreakfastMatch], Decimal)
   {
@@ -337,7 +337,7 @@ private extension BedAndBreakfastMatcher {
   static func findMatches(
     for sell: Transaction,
     from buys: [Transaction],
-    usedByDay: [Date: UnitBalance],
+    usedByDay: [Date: AcquisitionDay.Debit],
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation]) throws -> ([BedAndBreakfastMatch], Decimal)

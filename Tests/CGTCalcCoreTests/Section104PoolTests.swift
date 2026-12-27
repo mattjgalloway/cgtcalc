@@ -144,19 +144,19 @@ final class Section104PoolTests: XCTestCase {
     let next = pool.draw(UnitBalance(9))
     XCTAssertEqual(next.matches.map(\.transactionId), [b.id, c.id])
     XCTAssertEqual(next.matches.map(\.quantity), [8, 1])
-    XCTAssertEqual(next.cost, 45)
+    XCTAssertEqual(next.cost.amount, 45)
     XCTAssertEqual(pool.closingHolding().pool.map(\.quantity), [0, 0, 2])
     XCTAssertEqual(pool.closingHolding().pool.map(\.cost), [0, 0, 10])
 
     let exit = pool.draw(UnitBalance(2))
     XCTAssertEqual(exit.matches.map(\.transactionId), [c.id])
-    XCTAssertEqual(exit.cost, 10)
+    XCTAssertEqual(exit.cost.amount, 10)
     XCTAssertTrue(pool.pool.isEmpty)
     let reopened = TestSupport.buy("05/01/2024", "A", 1, 9, 0)
     try pool.deposit(AcquisitionDay([reopened]))
     let final = pool.draw(UnitBalance(1))
     XCTAssertEqual(final.matches.map(\.transactionId), [reopened.id])
-    XCTAssertEqual(final.cost, 9)
+    XCTAssertEqual(final.cost.amount, 9)
     XCTAssertEqual(initial.matches.map(\.poolCost), [80, 80])
   }
 
@@ -172,7 +172,7 @@ final class Section104PoolTests: XCTestCase {
     let second = pool.draw(UnitBalance(1 + dust))
     XCTAssertEqual(second.matches.map(\.transactionId), ids)
     XCTAssertEqual(second.matches.map(\.quantity), [dust, 1])
-    XCTAssertEqual(first.cost + second.cost, 20)
+    XCTAssertEqual(first.cost.amount + second.cost.amount, 20)
   }
 
   private func makeHolding(quantity: Decimal, price: Decimal) throws -> Section104Pool {

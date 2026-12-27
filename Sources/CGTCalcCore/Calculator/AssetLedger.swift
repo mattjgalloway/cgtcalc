@@ -6,7 +6,7 @@ struct AssetLedger {
   private let distributions: DistributionPlan
   private var holding = Section104Pool()
   private var income = ERILedger()
-  private var usedByDay: [Date: UnitBalance] = [:]
+  private var usedByDay: [Date: AcquisitionDay.Debit] = [:]
   private var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
   private var nextAction = 0
 
@@ -33,7 +33,7 @@ struct AssetLedger {
     try self.replay(through: date, exitCorrection: self.distributions.exitCorrections[key])
     let needed = identification.remaining
     try self.income.settle(through: date, beforeDraw: needed.value > 0, into: &self.holding)
-    let draw = self.holding.draw(needed)
+    let draw = self.holding.draw(needed, after: identification.cost)
     let matched = quantity - needed.value + draw.quantity
     guard QuantityMaths.isReconciledMatch(requested: quantity, matched: matched) else {
       if let day30 = UTC.calendar.date(byAdding: .day, value: 30, to: date),
@@ -71,7 +71,7 @@ struct AssetLedger {
           self.holding.settleLegacyExit(correction: amount)
           correction = nil
         }
-        let used = self.usedByDay.removeValue(forKey: purchase.date) ?? UnitBalance()
+        let used = self.usedByDay.removeValue(forKey: purchase.date) ?? .zero
         try ArithmeticRangeError.check(purchase.day.pricing.cost, purchase.day.pricing.quantity)
         try self.holding.deposit(purchase.day.using(used))
       case .event(let event):

@@ -23,10 +23,10 @@ struct OutboundDay {
       if lhs.type != rhs.type { return lhs.type == .sell }
       return lhs.quantity < rhs.quantity
     }
-    let total = identification.matches.reduce(Decimal.zero) { $0 + $1.cost } + draw.cost
-    try ArithmeticRangeError.check(total)
-    let pricing = CostAllocation(cost: total, quantity: self.quantity)
-    let original = draw.proportionalCost.flatMap { identification.proportionalCost?.adding($0) }
+    let total = identification.cost.adding(draw.cost)
+    try ArithmeticRangeError.check(total.amount)
+    let pricing = CostAllocation(cost: total.amount, quantity: self.quantity)
+    let original = total.proportion
     let costs = try pricing.portions(for: ordered.map(\.quantity), original: original)
     var sale: Disposal?
     var transfers: [SpouseTransferOut] = []
