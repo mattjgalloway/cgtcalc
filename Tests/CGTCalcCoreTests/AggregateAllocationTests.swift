@@ -2,9 +2,11 @@
 import XCTest
 
 final class AggregateAllocationTests: XCTestCase {
-  private func year(_ prices: [Int], fee: String = "0", pool: Bool = false) throws -> TaxYearSummary {
+  private func year(_ prices: [Int], fee: String = "0", pool: Bool = false,
+                    month: String = "07") throws -> TaxYearSummary
+  {
     let text = prices.enumerated().map { index, price in
-      let day = "0\(index + 1)/07/2024"
+      let day = "0\(index + 1)/\(month)/2024"
       let purchase = pool ? "01/06/2024" : day
       return """
       BUY \(purchase) F\(index) 3 100 2
@@ -20,13 +22,17 @@ final class AggregateAllocationTests: XCTestCase {
 
   func testIndependentThirdsRecoverAnExactAnnualCostAndGain() throws {
     for pool in [false, true] {
-      let year = try self.year([1101, 1101, 1101], pool: pool)
-      // Three independent sales each cost £302/3. The gain is £3303 less £302.
-      XCTAssertEqual(year.taxReturnMath.exact.allowableCosts, 302)
-      XCTAssertEqual(year.reportedAllowableCosts, 302)
-      XCTAssertEqual(year.totalGain, 3001)
-      XCTAssertEqual(year.taxableGain, 1)
-      XCTAssertEqual(year.taxReturnMath.specialRateSplit?.gainsToAndIncludingLabelDate, 3001)
+      for month in ["07", "11"] {
+        let year = try self.year([1101, 1101, 1101], pool: pool, month: month)
+        // Three independent sales each cost £302/3. The gain is £3303 less £302.
+        XCTAssertEqual(year.taxReturnMath.exact.allowableCosts, 302)
+        XCTAssertEqual(year.reportedAllowableCosts, 302)
+        XCTAssertEqual(year.totalGain, 3001)
+        XCTAssertEqual(year.taxableGain, 1)
+        let split = try XCTUnwrap(year.taxReturnMath.specialRateSplit)
+        XCTAssertEqual(split.gainsToAndIncludingLabelDate, month == "07" ? 3001 : 0)
+        XCTAssertEqual(split.gainsAfterLabelDate, month == "11" ? 3001 : 0)
+      }
     }
   }
 

@@ -31,34 +31,14 @@ final class PublicAPIInputValidationTests: XCTestCase {
     XCTAssertEqual(result.holdings["A"]?.costBasis, huge)
   }
 
-  func testRejectsInvalidTransactionValues() {
-    let invalidTransactions = [
-      Transaction(type: .buy, date: self.date, asset: "TEST", quantity: 0, price: 1, expenses: 0),
-      Transaction(type: .buy, date: self.date, asset: "TEST", quantity: -1, price: 1, expenses: 0),
-      Transaction(type: .buy, date: self.date, asset: "TEST", quantity: 1, price: -1, expenses: 0),
-      Transaction(type: .buy, date: self.date, asset: "TEST", quantity: 1, price: 1, expenses: -1),
-      Transaction(
-        type: .spouseIn,
-        date: self.date,
-        asset: "TEST",
-        quantity: 1,
-        price: 0,
-        expenses: 0,
-        explicitTotalCost: -1),
-      Transaction(
-        type: .sell,
-        date: self.date,
-        asset: "TEST",
-        quantity: 1,
-        price: 0,
-        expenses: 0,
-        explicitTotalValue: -1),
-      Transaction(type: .buy, date: self.date, asset: "   ", quantity: 1, price: 1, expenses: 0)
-    ]
-
-    for transaction in invalidTransactions {
-      self.assertInvalid(transactions: [transaction], assetEvents: [])
-    }
+  func testDirectInputRejectsInvalidExplicitValuesAndBlankAssets() {
+    let sale = Transaction(type: .sell, date: self.date, asset: "TEST", quantity: 1, price: 0,
+                           expenses: 0, explicitTotalValue: -1)
+    let buy = Transaction(type: .buy, date: self.date, asset: "   ", quantity: 1, price: 1, expenses: 0)
+    let event = AssetEvent(date: self.date, asset: "", kind: .dividend(amount: 1, value: 0))
+    self.assertInvalid(transactions: [sale], assetEvents: [])
+    self.assertInvalid(transactions: [buy], assetEvents: [])
+    self.assertInvalid(transactions: [], assetEvents: [event])
   }
 
   func testEmptyAssetDiagnosticIdentifiesTheTrade() {
@@ -122,32 +102,6 @@ final class PublicAPIInputValidationTests: XCTestCase {
     let result = try CGTEngine.calculate(transactions: [buy, sale, received], assetEvents: [])
     XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 7)
     XCTAssertEqual(result.holdings["B"]?.costBasis, 21)
-  }
-
-  func testRejectsInvalidDistributionValues() {
-    let invalidEvents = [
-      AssetEvent(date: self.date, asset: "TEST", kind: .dividend(amount: 0, value: 1)),
-      AssetEvent(date: self.date, asset: "TEST", kind: .capitalReturn(amount: -1, value: 1)),
-      AssetEvent(date: self.date, asset: "TEST", kind: .dividend(amount: 1, value: -1)),
-      AssetEvent(date: self.date, asset: "", kind: .dividend(amount: 1, value: 0))
-    ]
-
-    for event in invalidEvents {
-      self.assertInvalid(transactions: [], assetEvents: [event])
-    }
-  }
-
-  func testRejectsInvalidRestructureValues() {
-    let invalidEvents = [
-      AssetEvent(date: self.date, asset: "TEST", kind: .split(multiplier: 0)),
-      AssetEvent(date: self.date, asset: "TEST", kind: .unsplit(multiplier: -1)),
-      AssetEvent(date: self.date, asset: "TEST", kind: .restruct(oldUnits: 0, newUnits: 1)),
-      AssetEvent(date: self.date, asset: "TEST", kind: .restruct(oldUnits: 1, newUnits: -1))
-    ]
-
-    for event in invalidEvents {
-      self.assertInvalid(transactions: [], assetEvents: [event])
-    }
   }
 
   func testValidDirectInputStillCalculates() throws {
@@ -214,6 +168,28 @@ final class PublicAPIInputValidationTests: XCTestCase {
     XCTAssertEqual(replay.holdings["A"]?.costBasis, 24)
     self.assertInvalid(transactions: [buy], assetEvents: [group, second])
     self.assertInvalid(transactions: [buy], assetEvents: [second, group])
+  }
+
+  func testMissingOrdersFollowExplicitOnesWithoutReorderingTheInput() throws {
+    let today = self.date.addingTimeInterval(43200)
+    let later = today.addingTimeInterval(86400)
+    let trades = [
+      Transaction(type: .buy, date: later, asset: "A", quantity: 1, price: 2, expenses: 0),
+      Transaction(sourceOrder: 7, type: .buy, date: today, asset: "A", quantity: 1, price: 3, expenses: 0),
+      Transaction(type: .buy, date: today, asset: "B", quantity: 2, price: 4, expenses: 0)
+    ]
+    let events = [
+      AssetEvent(date: later, asset: "B", kind: .split(multiplier: 2)),
+      AssetEvent(date: today, asset: "C", kind: .split(multiplier: 3))
+    ]
+    let result = try CGTEngine.calculate(transactions: trades, assetEvents: events)
+    XCTAssertEqual(result.transactions.map(\.id), trades.map(\.id))
+    XCTAssertEqual(result.transactions.map(\.sourceOrder), [8, 7, 9])
+    XCTAssertEqual(result.assetEvents.map(\.id), events.map(\.id))
+    XCTAssertEqual(result.assetEvents.map(\.sourceOrder), [0, 1])
+    XCTAssertEqual(result.transactions.map(\.date), [self.date.addingTimeInterval(86400), self.date, self.date])
+    XCTAssertEqual(result.assetEvents.map(\.date), [self.date.addingTimeInterval(86400), self.date])
+    XCTAssertEqual(result.holdings["B"]?.quantity, 4)
   }
 
   func testSourceOrderRangeMustFitBeforeFillingMissingRows() {
@@ -350,27 +326,33 @@ final class PublicAPIInputValidationTests: XCTestCase {
 
     let cases: [(String, InputData, String)] = [
       ("BUY 01/01/2020 A 0 1 0", trade(.buy, quantity: 0), "quantity"),
+      ("BUY 01/01/2020 A -1 1 0", trade(.buy, quantity: -1), "quantity"),
+      ("BUY 01/01/2020 A 1 -1 0", trade(.buy, price: -1), "price"),
       ("SELL 01/01/2020 A 1 -1 0", trade(.sell, price: -1), "price"),
       ("BUY 01/01/2020 A 1 1 -1", trade(.buy, expenses: -1), "expenses"),
       ("SPOUSEIN 01/01/2020 A 1 TOTALCOST -1", trade(.spouseIn, totalCost: -1), "total cost"),
       ("SPOUSEOUT 01/01/2020 A -1", trade(.spouseOut, quantity: -1), "quantity"),
       ("DIVIDEND 01/01/2020 A 0 1", event(.dividend(amount: 0, value: 1)), "amount"),
+      ("DIVIDEND 01/01/2020 A 1 -1", event(.dividend(amount: 1, value: -1)), "value"),
+      ("CAPRETURN 01/01/2020 A -1 1", event(.capitalReturn(amount: -1, value: 1)), "amount"),
+      ("ERI 01/01/2020 A -1", event(.eri(perUnit: -1)), "ERI per unit"),
       ("CAPRETURN 01/01/2020 A 1 -1", event(.capitalReturn(amount: 1, value: -1)), "value"),
       ("SPLIT 01/01/2020 A 0", event(.split(multiplier: 0)), "multiplier"),
       ("UNSPLIT 01/01/2020 A -1", event(.unsplit(multiplier: -1)), "multiplier"),
       ("RESTRUCT 01/01/2020 A 0:1", event(.restruct(oldUnits: 0, newUnits: 1)), "ratio old units"),
+      ("RESTRUCT 01/01/2020 A 1:-1", event(.restruct(oldUnits: 1, newUnits: -1)), "ratio new units"),
       ("RESTRUCT 01/01/2020 A 1:0", event(.restruct(oldUnits: 1, newUnits: 0)), "ratio new units")
     ]
 
     for (line, row, field) in cases {
       var parserReason: String?
-      XCTAssertThrowsError(try InputParser.parse(content: "# heading\r\n\r\n" + line)) { error in
+      XCTAssertThrowsError(try InputParser.parse(content: "# heading\r\n\r\n" + line), line) { error in
         guard case ParserError.invalidField(3, field, let reason) = error else {
           return XCTFail("Wrong parser error for \(line): \(error)")
         }
         parserReason = reason
       }
-      XCTAssertThrowsError(try CGTEngine.calculate(inputData: [row])) { error in
+      XCTAssertThrowsError(try CGTEngine.calculate(inputData: [row]), line) { error in
         guard case CalculationInputError.invalidValue(_, _, _, let name, let message) = error else {
           return XCTFail("Wrong validation error for \(line): \(error)")
         }

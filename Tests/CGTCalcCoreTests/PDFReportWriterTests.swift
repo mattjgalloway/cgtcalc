@@ -50,13 +50,7 @@ import XCTest
     }
 
     func testSourceDistributionsRetainSubpennyAmounts() throws {
-      let rows = try InputParser.parse(content: """
-      BUY 01/01/2024 A 1 10 0
-      BUY 01/01/2024 B 1 10 0
-      DIVIDEND 01/02/2024 A 1 0.000001
-      CAPRETURN 01/02/2024 B 1 0.123456
-      SELL 01/03/2024 A 1 11 0
-      """)
+      let rows = try ReportFormatterFixtureFactory.subpennyDistributions()
       for mode in [RoundingMode.perDisposal, .aggregate] {
         let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
         let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
@@ -66,31 +60,21 @@ import XCTest
     }
 
     func testOnlyExactZerosAreBreakEvenInBothModes() throws {
-      let rows = try InputParser.parse(content: """
-      BUY 01/01/2024 EVEN 1 10 0
-      SELL 02/01/2024 EVEN 1 11 1
-      BUY 01/01/2024 SMALL 1 10 0
-      SELL 02/01/2024 SMALL 1 10.75 0
-      """)
+      let rows = try ReportFormatterFixtureFactory.breakEvenAndSmallGain()
       for mode in [RoundingMode.perDisposal, .aggregate] {
         let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
         let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
         XCTAssertTrue(report.contains("1 break-even disposal."))
         XCTAssertTrue(report.contains("EVEN on 02/01/2024 - BREAK-EVEN"))
-        XCTAssertTrue(report.contains(mode == .perDisposal ? "- GAIN £0" : "- GAIN £0.75"))
+        let gain = mode == .perDisposal ? "£0" : "£0.75"
+        XCTAssertTrue(report.contains("SMALL on 02/01/2024 - GAIN \(gain)\n"))
         XCTAssertTrue(report.contains("1 gains with total"))
         XCTAssertTrue(report.contains("Disposals 2"))
       }
     }
 
     func testAllocatedFeeAndRoundedRateAtWholePoundBoundaries() throws {
-      let rows = try InputParser.parse(content: """
-      BUY 01/01/2024 A 1 10 0
-      SELL 01/02/2024 A 1 10 0
-      BUY 02/02/2024 A 10 10 0.01
-      BUY 01/01/2024 B 1 10.000001 0
-      SELL 01/02/2024 B 1 11 0
-      """)
+      let rows = try ReportFormatterFixtureFactory.wholePoundBoundaries()
       let result = try CGTEngine.calculate(inputData: rows)
       let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
         .split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -99,11 +83,7 @@ import XCTest
     }
 
     func testAllocatedExpensesRemainVisibleWhenUsingTotals() throws {
-      let rows = try InputParser.parse(content: """
-      BUY 01/01/2024 X 1 10 0
-      SELL 01/02/2024 X 1 11.001 0
-      BUY 02/02/2024 X 10 10.000001 0.01
-      """)
+      let rows = try ReportFormatterFixtureFactory.allocatedExpenses()
       for mode in [RoundingMode.perDisposal, .aggregate] {
         let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
         let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
@@ -118,7 +98,7 @@ import XCTest
       let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
         .split(whereSeparator: \.isWhitespace).joined(separator: " ")
       XCTAssertTrue(report.contains("SOLD 0.81234568 TEST"))
-      XCTAssertTrue(report.contains("0.41234568 at £8.76543 on 02/02/2024"))
+      XCTAssertTrue(report.contains("Bed & breakfast: 0.41234568 at £8.76543 on 02/02/2024"))
       XCTAssertTrue(report.contains("Section 104: 0.1 of 1 units at average cost £19"))
       XCTAssertTrue(report.contains(
         "Calculation: (0.81234568 * 12.34568 - 0.12346) - ( (0.41234568 * 8.76543 + 0.01235) + (0.3 * 6 + 0.00765) + (0.1 * 19) ) = 2.57111 (rounded down to 2)"))
@@ -126,14 +106,7 @@ import XCTest
     }
 
     func testHoldingsRoundClosingCostIndependentlyOfRoundedRate() throws {
-      let rows = try InputParser.parse(content: """
-      SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.123456789
-      BUY 02/01/2024 B 1000000 0.000001 0
-      BUY 02/01/2024 C 0.1234567891 2 0
-      BUY 02/01/2024 D 1 0.000001 0
-      BUY 03/01/2024 SOLD 5 10 0
-      SELL 04/01/2024 SOLD 5 11 0
-      """)
+      let rows = try ReportFormatterFixtureFactory.fractionalHoldings()
       let result = try CGTEngine.calculate(inputData: rows)
       let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
       XCTAssertTrue(report.contains("Asset Quantity Average cost per unit Total allowable cost"))
@@ -225,10 +198,19 @@ import XCTest
       XCTAssertEqual(entry.rows.map(\.value), ["2", "2", "2", "0", "0", "0", "0"])
     }
 
+    func testAggregateRateChangeLabelsBothGainsBeforeReliefs() throws {
+      let result = try ReportFormatterFixtureFactory.rateChange()
+      let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertTrue(report.contains("Same day: 1 at £10 on 29/10/2024"))
+      XCTAssertTrue(report.contains(
+        "Rate-adjustment workings (before losses and exemption): gains to 29th October = 1.2; gains after 29th October = 0.7."))
+    }
+
     func testAggregatePDFShowsExactWorkingAndWholePoundFilingFigures() throws {
       let input = try InputParser.parse(content: """
       BUY 20/05/2024 A 1 10 0
-      SELL 29/10/2024 A 1 8.90 0
+      SELL 29/10/2024 A 1 5.90 0
       BUY 20/05/2025 A 1 1000 0
       SELL 10/07/2025 A 1 4001.40 0
       """)
@@ -237,11 +219,12 @@ import XCTest
 
       XCTAssertTrue(snapshot.contains("Rounding: aggregate"))
       XCTAssertTrue(snapshot.contains("Allowable costs"))
-      XCTAssertTrue(snapshot.contains("LOSS £1.1"))
-      XCTAssertTrue(snapshot.contains("Unrounded totals: proceeds 8.9, allowable costs 10, gains 0, losses 1.1."))
+      XCTAssertTrue(snapshot.contains("LOSS £4.1"))
+      XCTAssertTrue(snapshot.contains("Unrounded totals: proceeds 5.9, allowable costs 10, gains 0, losses 4.1."))
+      XCTAssertTrue(snapshot.contains("Brought-forward losses used 1\nLosses to carry forward 4\n"))
       let lastYear = try XCTUnwrap(result.taxYearSummaries.last)
       let filingRows = PDFReportFormatter().taxReturnEntry(for: lastYear).rows
-      XCTAssertEqual(filingRows.map(\.value), ["1", "4001", "1000", "3001", "0", "1", "1"])
+      XCTAssertEqual(filingRows.map(\.value), ["1", "4001", "1000", "3001", "0", "1", "4"])
     }
 
     func testPDFDetailedCalculationLineIncludesCostComponents() throws {
@@ -470,31 +453,26 @@ import XCTest
         for index in headings.indices {
           let rect = CGRect(x: boundaries[index], y: bottom, width: boundaries[index + 1] - boundaries[index],
                             height: headings[index].minY - bottom - 1)
-          columns[index] += try XCTUnwrap(page.selection(for: rect)?.string).filter { !$0.isWhitespace }
+          let contents = try XCTUnwrap(page.selection(for: rect)?.string).filter { !$0.isWhitespace }
+          XCTAssertFalse(contents.isEmpty, "Each table heading should be followed by at least one row")
+          columns[index] += contents
         }
       }
       return columns
     }
 
-    func testPDFSnapshotWithLargeHoldingsRepeatsTableHeaderAndTruncatesText() throws {
-      let veryLongAsset = String(repeating: "LONG-ASSET-NAME-", count: 15)
-      var holdings: [String: Section104Holding] = [:]
-      for i in 0 ..< 90 {
-        holdings["\(veryLongAsset)\(i)"] = Section104Holding(quantity: 10, costBasis: 100, pool: [])
-      }
-
-      let result = CalculationResult(
-        taxYearSummaries: [],
-        transactions: [],
-        assetEvents: [],
-        lossCarryForward: 0,
-        holdings: holdings)
-      let pdfData = try self.renderPDF(result)
-      let snapshot = try self.extractPDFSnapshotText(from: pdfData)
-      let document = try XCTUnwrap(PDFDocument(data: pdfData))
-
-      XCTAssertGreaterThan(document.pageCount, 1)
-      XCTAssertFalse(snapshot.contains("\(veryLongAsset)0"))
+    func testLargeHoldingsTableRepeatsHeadersAndPreservesEveryAssetSuffix() throws {
+      let prefix = String(repeating: "LONG-ASSET-NAME-", count: 15)
+      let suffixes = (0 ..< 40).map { String(format: "%02d", $0) }
+      // Put the holdings section near a page break so its first row must stay with its header.
+      let sales = (1 ... 5).map { "SELL 0\($0)/02/2020 A 1 11 0" }
+      let buys = suffixes.map { "BUY 01/01/2020 \(prefix)\($0) 10 10 0" }
+      let input = (["BUY 01/01/2020 A 5 10 0"] + sales + buys).joined(separator: "\n")
+      let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input))
+      let columns = try self.holdingColumns(result, minimumPages: 2)
+      XCTAssertEqual(columns[0].filter(\.isNumber), suffixes.joined())
+      XCTAssertEqual(columns[0].filter { $0 == "…" }.count, suffixes.count)
+      XCTAssertEqual(columns[3], String(repeating: "£100", count: suffixes.count))
     }
 
     func testRecipientRowsRoundTripDirectlyFromPDFKit() throws {

@@ -8,8 +8,8 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
       TestSupport.sell("01/06/2019", "TEST", 25, 15.0, 0)
     ], assetEvents: [])
 
-    let summary = result.taxYearSummaries[0]
-    let disposal = summary.disposals[0]
+    let summary = try XCTUnwrap(result.taxYearSummaries.first)
+    let disposal = try XCTUnwrap(summary.disposals.first)
     XCTAssertEqual(disposal.gain, 125)
   }
 
@@ -41,8 +41,9 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     ], assetEvents: [])
 
     XCTAssertEqual(result.taxYearSummaries.count, 1)
-    let summary = result.taxYearSummaries[0]
-    XCTAssertFalse(summary.disposals[0].bedAndBreakfastMatches.isEmpty)
+    let summary = try XCTUnwrap(result.taxYearSummaries.first)
+    let disposal = try XCTUnwrap(summary.disposals.first)
+    XCTAssertFalse(disposal.bedAndBreakfastMatches.isEmpty)
   }
 
   func testCapitalReturnReducesSection104CostBasis() throws {
@@ -197,10 +198,11 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     ], assetEvents: [])
 
     XCTAssertEqual(result.taxYearSummaries.count, 1)
-    let summary = result.taxYearSummaries[0]
+    let summary = try XCTUnwrap(result.taxYearSummaries.first)
     XCTAssertEqual(summary.totalGain, 1140)
     XCTAssertEqual(summary.taxableGain, 0)
-    XCTAssertFalse(summary.disposals[0].bedAndBreakfastMatches.isEmpty)
+    let disposal = try XCTUnwrap(summary.disposals.first)
+    XCTAssertFalse(disposal.bedAndBreakfastMatches.isEmpty)
   }
 
   func testPartialRebuyCanBeSharedAcrossEarlierDisposals() throws {
@@ -212,9 +214,7 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     ], assetEvents: [])
 
     let summary = try XCTUnwrap(result.taxYearSummaries.first)
-    XCTAssertEqual(summary.disposals.count, 2)
-    XCTAssertEqual(summary.disposals[0].gain, -174)
-    XCTAssertEqual(summary.disposals[1].gain, 1240)
+    XCTAssertEqual(summary.disposals.map(\.gain), [-174, 1240])
   }
 
   func testSameDayAcquisitionUsesAggregatedCostForPartialDisposal() throws {
@@ -265,9 +265,10 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
 
     XCTAssertTrue(result.taxYearSummaries.isEmpty)
     XCTAssertEqual(result.spouseTransfersOut.count, 1)
-    XCTAssertEqual(result.spouseTransfersOut[0].transaction.quantity, 40, accuracy: 0.00001)
-    XCTAssertEqual(result.spouseTransfersOut[0].costBasis, 400, accuracy: 0.00001)
-    XCTAssertEqual(result.spouseTransfersOut[0].averageCost, 10, accuracy: 0.00001)
+    let transfer = try XCTUnwrap(result.spouseTransfersOut.first)
+    XCTAssertEqual(transfer.transaction.quantity, 40, accuracy: 0.00001)
+    XCTAssertEqual(transfer.costBasis, 400, accuracy: 0.00001)
+    XCTAssertEqual(transfer.averageCost, 10, accuracy: 0.00001)
 
     let holding = try XCTUnwrap(result.holdings["TEST"])
     XCTAssertEqual(holding.quantity, 60, accuracy: 0.00001)
@@ -299,8 +300,9 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     ], assetEvents: [])
 
     XCTAssertEqual(result.spouseTransfersOut.count, 1)
-    XCTAssertEqual(result.spouseTransfersOut[0].costBasis, 1000, accuracy: 0.00001)
-    XCTAssertEqual(result.spouseTransfersOut[0].averageCost, 100, accuracy: 0.00001)
+    let transfer = try XCTUnwrap(result.spouseTransfersOut.first)
+    XCTAssertEqual(transfer.costBasis, 1000, accuracy: 0.00001)
+    XCTAssertEqual(transfer.averageCost, 100, accuracy: 0.00001)
 
     let holding = try XCTUnwrap(result.holdings["TEST"])
     XCTAssertEqual(holding.quantity, 100, accuracy: 0.00001)
@@ -315,8 +317,9 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     ], assetEvents: [])
 
     XCTAssertEqual(result.spouseTransfersOut.count, 1)
-    XCTAssertEqual(result.spouseTransfersOut[0].costBasis, 4000, accuracy: 0.00001)
-    XCTAssertEqual(result.spouseTransfersOut[0].averageCost, 100, accuracy: 0.00001)
+    let transfer = try XCTUnwrap(result.spouseTransfersOut.first)
+    XCTAssertEqual(transfer.costBasis, 4000, accuracy: 0.00001)
+    XCTAssertEqual(transfer.averageCost, 100, accuracy: 0.00001)
 
     let holding = try XCTUnwrap(result.holdings["TEST"])
     XCTAssertEqual(holding.quantity, 100, accuracy: 0.00001)
@@ -332,14 +335,14 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     ], assetEvents: [])
 
     XCTAssertEqual(result.spouseTransfersOut.count, 1)
-    XCTAssertEqual(result.spouseTransfersOut[0].costBasis, 75, accuracy: 0.00001)
-    XCTAssertEqual(result.spouseTransfersOut[0].averageCost, 75.0 / 70.0, accuracy: 0.00001)
+    let transfer = try XCTUnwrap(result.spouseTransfersOut.first)
+    XCTAssertEqual(transfer.costBasis, 75, accuracy: 0.00001)
+    XCTAssertEqual(transfer.averageCost, 75.0 / 70.0, accuracy: 0.00001)
 
     let summary = try XCTUnwrap(result.taxYearSummaries.first)
     let disposal = try XCTUnwrap(summary.disposals.first)
     XCTAssertEqual(disposal.gain, 75)
-    XCTAssertEqual(disposal.bedAndBreakfastMatches.count, 1)
-    XCTAssertEqual(disposal.bedAndBreakfastMatches[0].buyDateQuantity, 50, accuracy: 0.00001)
+    XCTAssertEqual(disposal.bedAndBreakfastMatches.map(\.buyDateQuantity), [50])
 
     let holding = try XCTUnwrap(result.holdings["TEST"])
     XCTAssertEqual(holding.quantity, 40, accuracy: 0.00001)
@@ -394,9 +397,7 @@ final class CGTEngineRuleIntegrationTests: XCTestCase {
     ])
 
     let summary = try XCTUnwrap(result.taxYearSummaries.first)
-    XCTAssertEqual(summary.disposals.count, 2)
-    XCTAssertEqual(summary.disposals[0].gain, 400)
-    XCTAssertEqual(summary.disposals[1].gain, 750)
+    XCTAssertEqual(summary.disposals.map(\.gain), [400, 750])
 
     let holding = try XCTUnwrap(result.holdings["TEST"])
     XCTAssertEqual(holding.quantity, 50, accuracy: 0.00001)

@@ -61,10 +61,11 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       allOutbounds: [sell])
 
     XCTAssertEqual(matches.count, 1)
+    let match = try XCTUnwrap(matches.first)
     XCTAssertEqual(quantityUsed, 50)
-    XCTAssertEqual(matches[0].buyTransaction.id, sameDayBuy.id)
-    XCTAssertEqual(matches[0].quantity, 50)
-    XCTAssertEqual(matches[0].cost, 500)
+    XCTAssertEqual(match.buyTransaction.id, sameDayBuy.id)
+    XCTAssertEqual(match.quantity, 50)
+    XCTAssertEqual(match.cost, 500)
   }
 
   func testMatchesBuyWithin30DayWindow() throws {
@@ -79,9 +80,10 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       allOutbounds: [sell])
 
     XCTAssertEqual(matches.count, 1)
+    let match = try XCTUnwrap(matches.first)
     XCTAssertEqual(quantityUsed, 50)
-    XCTAssertEqual(matches[0].buyTransaction.id, rebuy.id)
-    XCTAssertEqual(matches[0].cost, 550)
+    XCTAssertEqual(match.buyTransaction.id, rebuy.id)
+    XCTAssertEqual(match.cost, 550)
   }
 
   func testDoesNotMatchBuyOutside30DayWindow() throws {
@@ -127,9 +129,10 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       allOutbounds: [sell])
 
     XCTAssertEqual(matches.count, 1)
+    let match = try XCTUnwrap(matches.first)
     XCTAssertEqual(quantityUsed, 20)
-    XCTAssertEqual(matches[0].eventAdjustment, -95.12, accuracy: 0.00001)
-    XCTAssertEqual(matches[0].cost, 286.88, accuracy: 0.00001)
+    XCTAssertEqual(match.eventAdjustment, -95.12, accuracy: 0.00001)
+    XCTAssertEqual(match.cost, 286.88, accuracy: 0.00001)
   }
 
   func testUsesEventAmountWhenAllocatingPostBuyEventOffset() throws {
@@ -148,8 +151,9 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 
     XCTAssertEqual(quantityUsed, 20)
     XCTAssertEqual(matches.count, 1)
-    XCTAssertEqual(matches[0].eventAdjustment, -50, accuracy: 0.00001)
-    XCTAssertEqual(matches[0].cost, 332, accuracy: 0.00001)
+    let match = try XCTUnwrap(matches.first)
+    XCTAssertEqual(match.eventAdjustment, -50, accuracy: 0.00001)
+    XCTAssertEqual(match.cost, 332, accuracy: 0.00001)
   }
 
   func testEventAdjustmentScalesMatchedQuantityAcrossSplitBeforeCapitalReturn() throws {
@@ -192,18 +196,18 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 
     XCTAssertEqual(firstQuantityUsed, 106)
     XCTAssertEqual(firstMatches.count, 1)
-    XCTAssertEqual(firstMatches[0].buyDateQuantity, 106)
+    let first = try XCTUnwrap(firstMatches.first)
+    XCTAssertEqual(first.buyDateQuantity, 106)
 
     let (secondMatches, secondQuantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: secondSell,
       from: [rebuy],
-      usedByDay: [rebuy.date: .init(units: UnitBalance(firstMatches[0].buyDateQuantity), cost: firstMatches[0].cost)],
+      usedByDay: [rebuy.date: .init(units: UnitBalance(first.buyDateQuantity), cost: first.cost)],
       sortedEvents: [],
       allOutbounds: [firstSell, secondSell])
 
     XCTAssertEqual(secondQuantityUsed, 1)
-    XCTAssertEqual(secondMatches.count, 1)
-    XCTAssertEqual(secondMatches[0].buyDateQuantity, 1)
+    XCTAssertEqual(secondMatches.map(\.buyDateQuantity), [1])
   }
 
   func testAggregatesSameDayBuysForPartialMatchCosting() throws {
@@ -219,11 +223,9 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       allOutbounds: [sell])
 
     XCTAssertEqual(quantityUsed, 10, accuracy: 0.00001)
-    XCTAssertEqual(matches.count, 2)
-    XCTAssertEqual(matches.reduce(Decimal(0)) { $0 + $1.quantity }, 10, accuracy: 0.00001)
-    XCTAssertEqual(matches.reduce(Decimal(0)) { $0 + $1.cost }, 555, accuracy: 0.00001)
-    XCTAssertEqual(matches[0].quantity, 5, accuracy: 0.00001)
-    XCTAssertEqual(matches[1].quantity, 5, accuracy: 0.00001)
+    XCTAssertEqual(matches.map(\.buyTransaction.id), [cheapBuy.id, expensiveBuy.id])
+    XCTAssertEqual(matches.map(\.quantity), [5, 5])
+    XCTAssertEqual(matches.map(\.cost), [55, 500])
   }
 
   func testReservesFutureBuyDayForItsOwnSameDayDisposalBeforeEarlier30DayMatching() throws {
@@ -240,11 +242,8 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       allOutbounds: [earlySell, futureSell])
 
     XCTAssertEqual(quantityUsed, 15, accuracy: 0.00001)
-    XCTAssertEqual(matches.count, 2)
-    XCTAssertEqual(matches[0].buyTransaction.id, sameDayBuyForEarlySell.id)
-    XCTAssertEqual(matches[0].buyDateQuantity, 10, accuracy: 0.00001)
-    XCTAssertEqual(matches[1].buyTransaction.id, buyOnFutureSellDay.id)
-    XCTAssertEqual(matches[1].buyDateQuantity, 5, accuracy: 0.00001)
+    XCTAssertEqual(matches.map(\.buyTransaction.id), [sameDayBuyForEarlySell.id, buyOnFutureSellDay.id])
+    XCTAssertEqual(matches.map(\.buyDateQuantity), [10, 5])
   }
 
   func testReservesFutureDayBuysProRataAcrossMultipleLots() throws {
@@ -261,13 +260,9 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       allOutbounds: [earlySell, futureSell])
 
     XCTAssertEqual(quantityUsed, 40, accuracy: 0.00001)
-    XCTAssertEqual(matches.count, 2)
-    XCTAssertEqual(matches[0].buyTransaction.id, futureDayBuyA.id)
-    XCTAssertEqual(matches[0].buyDateQuantity, 12, accuracy: 0.00001)
-    XCTAssertEqual(matches[0].cost, 24, accuracy: 0.00001)
-    XCTAssertEqual(matches[1].buyTransaction.id, futureDayBuyB.id)
-    XCTAssertEqual(matches[1].buyDateQuantity, 28, accuracy: 0.00001)
-    XCTAssertEqual(matches[1].cost, 112, accuracy: 0.00001)
+    XCTAssertEqual(matches.map(\.buyTransaction.id), [futureDayBuyA.id, futureDayBuyB.id])
+    XCTAssertEqual(matches.map(\.buyDateQuantity), [12, 28])
+    XCTAssertEqual(matches.map(\.cost), [24, 112])
   }
 
   func testAdjustedQuantityIgnoresNonRestructureEvents() {
@@ -345,9 +340,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       allOutbounds: [sell])
 
     XCTAssertEqual(quantityUsed, 100, accuracy: 0.00001)
-    XCTAssertEqual(matches.count, 2)
-    XCTAssertEqual(matches[0].buyTransaction.id, buyEarlier.id)
-    XCTAssertEqual(matches[1].buyTransaction.id, buyLater.id)
+    XCTAssertEqual(matches.map(\.buyTransaction.id), [buyEarlier.id, buyLater.id])
   }
 }
 

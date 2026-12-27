@@ -18,61 +18,25 @@ final class ParserTests: XCTestCase {
     }
   }
 
-  func testParseTransactions() throws {
-    let input = """
-    BUY 01/01/2020 TEST 100 10.0 5
-    SELL 01/02/2020 TEST 50 12.0 3
-    """
+  func testTradesAndTransfersRetainTheirOwnQuantitiesAndFees() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2020 TEST 100 £10.50 £5.00
+    SELL 01/02/2020 TEST 50 12 3
+    SPOUSEIN 01/03/2020 FUND 20 9.75
+    SPOUSEOUT 01/04/2020 FUND 5
+    """)
 
-    let data = try InputParser.parse(content: input)
-    XCTAssertEqual(data.count, 2)
-
-    if case .transaction(let t) = data[0] {
-      XCTAssertEqual(t.type, .buy)
-      XCTAssertEqual(t.asset, "TEST")
-      XCTAssertEqual(t.quantity, 100)
-      XCTAssertEqual(t.sourceOrder, 0)
-    } else {
-      XCTFail("Expected transaction")
+    let trades = rows.compactMap { row -> Transaction? in
+      guard case .transaction(let trade) = row else { return nil }
+      return trade
     }
-
-    if case .transaction(let t) = data[1] {
-      XCTAssertEqual(t.type, .sell)
-      XCTAssertEqual(t.quantity, 50)
-      XCTAssertEqual(t.sourceOrder, 1)
-    } else {
-      XCTFail("Expected transaction")
-    }
-  }
-
-  func testParseSpouseTransferTransactions() throws {
-    let input = """
-    SPOUSEIN 01/01/2020 TEST 100 10.0
-    SPOUSEOUT 01/02/2020 TEST 50
-    """
-
-    let data = try InputParser.parse(content: input)
-    XCTAssertEqual(data.count, 2)
-
-    if case .transaction(let t) = data[0] {
-      XCTAssertEqual(t.type, .spouseIn)
-      XCTAssertEqual(t.asset, "TEST")
-      XCTAssertEqual(t.quantity, 100)
-      XCTAssertEqual(t.price, 10)
-      XCTAssertEqual(t.sourceOrder, 0)
-    } else {
-      XCTFail("Expected transaction")
-    }
-
-    if case .transaction(let t) = data[1] {
-      XCTAssertEqual(t.type, .spouseOut)
-      XCTAssertEqual(t.quantity, 50)
-      XCTAssertEqual(t.price, 0)
-      XCTAssertEqual(t.expenses, 0)
-      XCTAssertEqual(t.sourceOrder, 1)
-    } else {
-      XCTFail("Expected transaction")
-    }
+    XCTAssertEqual(rows.count, 4)
+    XCTAssertEqual(trades.map(\.type), [.buy, .sell, .spouseIn, .spouseOut])
+    XCTAssertEqual(trades.map(\.sourceOrder), [0, 1, 2, 3])
+    XCTAssertEqual(trades.map(\.asset), ["TEST", "TEST", "FUND", "FUND"])
+    XCTAssertEqual(trades.map(\.quantity), [100, 50, 20, 5])
+    XCTAssertEqual(trades.map(\.price), [10.50, 12, 9.75, 0])
+    XCTAssertEqual(trades.map(\.expenses), [5, 3, 0, 0])
   }
 
   func testParseSpouseInWithExactTotalCost() throws {
@@ -105,103 +69,41 @@ final class ParserTests: XCTestCase {
   }
 
   func testParseAssetEvents() throws {
-    let input = """
-    CAPRETURN 01/01/2020 TEST 100 50.0
-    DIVIDEND 01/02/2020 TEST 50 25.0
+    let rows = try InputParser.parse(content: """
+    CAPRETURN 01/01/2020 TEST 100 50
+    DIVIDEND 01/02/2020 TEST 50 25
     SPLIT 01/03/2020 TEST 2
     UNSPLIT 01/04/2020 TEST 0.5
     RESTRUCT 01/05/2020 TEST 3:7
-    """
-
-    let data = try InputParser.parse(content: input)
-    XCTAssertEqual(data.count, 5)
-
-    if case .assetEvent(let e) = data[0] {
-      if case .capitalReturn(let amount, let value) = e.kind {
-        XCTAssertEqual(amount, 100)
-        XCTAssertEqual(value, 50)
-      } else {
-        XCTFail("Expected capital return")
-      }
-      XCTAssertEqual(e.sourceOrder, 0)
-    } else {
-      XCTFail("Expected asset event")
+    ERI 30/06/2020 TEST 0.125
+    """)
+    let events = rows.compactMap { row -> AssetEvent? in
+      guard case .assetEvent(let event) = row else { return nil }
+      return event
     }
-
-    if case .assetEvent(let e) = data[1] {
-      if case .dividend(let amount, let value) = e.kind {
-        XCTAssertEqual(amount, 50)
-        XCTAssertEqual(value, 25)
-      } else {
-        XCTFail("Expected dividend")
-      }
-      XCTAssertEqual(e.sourceOrder, 1)
-    } else {
-      XCTFail("Expected asset event")
-    }
-
-    if case .assetEvent(let e) = data[2] {
-      if case .split(let multiplier) = e.kind {
-        XCTAssertEqual(multiplier, 2)
-      } else {
-        XCTFail("Expected split")
-      }
-    } else {
-      XCTFail("Expected asset event")
-    }
-
-    if case .assetEvent(let e) = data[3] {
-      if case .unsplit(let multiplier) = e.kind {
-        XCTAssertEqual(multiplier, Decimal(string: "0.5"))
-      } else {
-        XCTFail("Expected unsplit")
-      }
-    } else {
-      XCTFail("Expected asset event")
-    }
-
-    if case .assetEvent(let e) = data[4] {
-      if case .restruct(let oldUnits, let newUnits) = e.kind {
-        XCTAssertEqual(oldUnits, 3)
-        XCTAssertEqual(newUnits, 7)
-      } else {
-        XCTFail("Expected restruct")
-      }
-    } else {
-      XCTFail("Expected asset event")
+    XCTAssertEqual(rows.count, 6)
+    XCTAssertEqual(events.map(\.sourceOrder), [0, 1, 2, 3, 4, 5])
+    XCTAssertEqual(events.map(\.type), [.capitalReturn, .dividend, .split, .unsplit, .restruct, .eri])
+    guard events.count == 6,
+          case .capitalReturn(100, 50) = events[0].kind,
+          case .dividend(50, 25) = events[1].kind,
+          case .split(2) = events[2].kind,
+          case .unsplit(0.5) = events[3].kind,
+          case .restruct(3, 7) = events[4].kind,
+          case .eri(0.125) = events[5].kind
+    else {
+      return XCTFail("Unexpected event values: \(events.map(\.kind))")
     }
   }
 
-  func testParseCommentsAndEmptyLines() throws {
-    let input = """
-    # This is a comment
-    BUY 01/01/2020 TEST 100 10.0 5
-
-    SELL 01/02/2020 TEST 50 12.0 3
-    """
-
-    let data = try InputParser.parse(content: input)
-    XCTAssertEqual(data.count, 2)
-  }
-
-  func testParseInvalidDate() {
-    let input = """
-    BUY invalid_date TEST 100 10.0 5
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input))
-  }
-
-  func testParseRejectsNonPaddedDate() {
-    let input = """
-    BUY 1/1/2020 TEST 100 10.0 5
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.invalidDate(let invalidDate) = error else {
-        return XCTFail("Unexpected error: \(error)")
+  func testInvalidTradeDatesPreserveTheOriginalToken() {
+    for token in ["invalid_date", "1/1/2020"] {
+      XCTAssertThrowsError(try InputParser.parse(content: "BUY \(token) TEST 100 10 5"), token) { error in
+        guard case ParserError.invalidDate(let invalidDate) = error else {
+          return XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(invalidDate, token)
       }
-      XCTAssertEqual(invalidDate, "1/1/2020")
     }
   }
 
@@ -239,25 +141,19 @@ final class ParserTests: XCTestCase {
     }
   }
 
-  func testParseInvalidNumber() {
-    let input = """
-    BUY 01/01/2020 TEST not_a_number 10.0 5
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input))
-  }
-
-  func testParseRejectsMalformedCommaNumbers() {
-    let malformedTokens = ["1,0", "12,34", "1,,000", ",1000", "1000,", "1,23,456"]
-
-    for token in malformedTokens {
-      let input = "BUY 01/01/2020 TEST \(token) 10 0"
-      XCTAssertThrowsError(try InputParser.parse(content: input), "Expected invalid number for token \(token)") {
-        error in
-        guard case ParserError.invalidNumber(let value) = error else {
-          return XCTFail("Unexpected error for token \(token): \(error)")
+  func testInvalidNumbersPreserveTheWholeToken() {
+    let tokens = [
+      "not_a_number", "1.047e-7", "1０", "1,0", "12,34", "1,,000", ",1000", "1000,", "1,23,456", "1000,000",
+      "££10", "£-10", "1£0", "1.2.3", "1.", ".25", "10p"
+    ]
+    for token in tokens {
+      for input in ["BUY 01/01/2020 TEST \(token) 10 0", "BUY 01/01/2020 TEST 1 \(token) 0"] {
+        XCTAssertThrowsError(try InputParser.parse(content: input), input) { error in
+          guard case ParserError.invalidNumber(let value) = error else {
+            return XCTFail("Unexpected error for \(input): \(error)")
+          }
+          XCTAssertEqual(value, token)
         }
-        XCTAssertEqual(value, token)
       }
     }
   }
@@ -276,120 +172,21 @@ final class ParserTests: XCTestCase {
     XCTAssertEqual(tx.price, Decimal(string: "2500.75"))
   }
 
-  func testParseRejectsScientificNotationNumber() {
-    let token = "1.047e-7"
-    let input = "BUY 01/01/2020 TEST \(token) 10 0"
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.invalidNumber(let value) = error else {
-        return XCTFail("Unexpected error: \(error)")
+  func testInvalidFieldsIdentifyTheLineFieldAndReason() {
+    let cases = [
+      ("BUY 01/01/2020 TEST 0 10 5", "quantity", "must be greater than zero"),
+      ("BUY 01/01/2020 TEST 100 10 -5", "expenses", "must not be negative"),
+      ("SPLIT 01/03/2020 TEST 0", "multiplier", "must be greater than zero"),
+      ("RESTRUCT 01/03/2020 TEST 3-7", "ratio", "must be in OLD:NEW format"),
+      ("RESTRUCT 01/03/2020 TEST 3::7", "ratio", "must be in OLD:NEW format"),
+      ("DIVIDEND 01/02/2020 TEST 50 -25", "value", "must not be negative")
+    ]
+    for (row, field, reason) in cases {
+      XCTAssertThrowsError(try InputParser.parse(content: "# trades\n\n" + row), row) { error in
+        guard case ParserError.invalidField(3, field, reason) = error else {
+          return XCTFail("Unexpected error for \(row): \(error)")
+        }
       }
-      XCTAssertEqual(value, token)
-    }
-  }
-
-  func testParseRejectsZeroTransactionQuantity() {
-    let input = """
-    BUY 01/01/2020 TEST 0 10.0 5
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.invalidField(let line, let field, let reason) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(field, "quantity")
-      XCTAssertEqual(reason, "must be greater than zero")
-    }
-  }
-
-  func testParseRejectsNegativeExpenses() {
-    let input = """
-    BUY 01/01/2020 TEST 100 10.0 -5
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.invalidField(let line, let field, let reason) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(field, "expenses")
-      XCTAssertEqual(reason, "must not be negative")
-    }
-  }
-
-  func testParseRejectsInsufficientFieldsForSpouseIn() {
-    let input = """
-    SPOUSEIN 01/01/2020 TEST 100
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.insufficientFields(let line, let expected, let got) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(expected, 5)
-      XCTAssertEqual(got, 4)
-    }
-  }
-
-  func testParseRejectsInsufficientFieldsForSpouseOut() {
-    let input = """
-    SPOUSEOUT 01/01/2020 TEST
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.insufficientFields(let line, let expected, let got) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(expected, 4)
-      XCTAssertEqual(got, 3)
-    }
-  }
-
-  func testParseRejectsZeroSplitMultiplier() {
-    let input = """
-    SPLIT 01/03/2020 TEST 0
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.invalidField(let line, let field, let reason) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(field, "multiplier")
-      XCTAssertEqual(reason, "must be greater than zero")
-    }
-  }
-
-  func testParseRejectsInvalidRestructureRatio() {
-    let input = """
-    RESTRUCT 01/03/2020 TEST 3-7
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.invalidField(let line, let field, let reason) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(field, "ratio")
-      XCTAssertEqual(reason, "must be in OLD:NEW format")
-    }
-  }
-
-  func testParseRejectsNegativeAssetEventValue() {
-    let input = """
-    DIVIDEND 01/02/2020 TEST 50 -25.0
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.invalidField(let line, let field, let reason) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(field, "value")
-      XCTAssertEqual(reason, "must not be negative")
     }
   }
 
@@ -406,70 +203,24 @@ final class ParserTests: XCTestCase {
     }
   }
 
-  func testParseInsufficientFields() {
-    let input = """
-    BUY 01/01/2020 TEST
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input))
-  }
-
-  func testParseRejectsExtraFieldsForBuySell() {
-    let input = """
-    BUY 01/01/2020 TEST 100 10.0 5 EXTRA
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.insufficientFields(let line, let expected, let got) = error else {
-        return XCTFail("Unexpected error: \(error)")
+  func testMissingAndExtraFieldsReportTheExpectedRowShape() {
+    let cases = [
+      ("BUY 01/01/2020 TEST", 6, 3),
+      ("BUY 01/01/2020 TEST 100 10 5 EXTRA", 6, 7),
+      ("SELL 01/01/2020 TEST 100 10", 6, 5),
+      ("SPOUSEIN 01/01/2020 TEST 100", 5, 4),
+      ("SPOUSEOUT 01/01/2020 TEST", 4, 3),
+      ("SPOUSEOUT 01/02/2020 TEST 50 EXTRA", 4, 5),
+      ("DIVIDEND 01/02/2020 TEST 50 25 EXTRA", 5, 6),
+      ("CAPRETURN 01/02/2020 TEST 50", 5, 4),
+      ("RESTRUCT 01/02/2020 TEST 2:3 EXTRA", 4, 5)
+    ]
+    for (row, expected, actual) in cases {
+      XCTAssertThrowsError(try InputParser.parse(content: row), row) { error in
+        guard case ParserError.insufficientFields(1, expected, actual) = error else {
+          return XCTFail("Unexpected error for \(row): \(error)")
+        }
       }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(expected, 6)
-      XCTAssertEqual(got, 7)
-    }
-  }
-
-  func testParseRejectsExtraFieldsForSpouseOut() {
-    let input = """
-    SPOUSEOUT 01/02/2020 TEST 50 EXTRA
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.insufficientFields(let line, let expected, let got) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(expected, 4)
-      XCTAssertEqual(got, 5)
-    }
-  }
-
-  func testParseRejectsExtraFieldsForAssetEvent() {
-    let input = """
-    DIVIDEND 01/02/2020 TEST 50 25.0 EXTRA
-    """
-
-    XCTAssertThrowsError(try InputParser.parse(content: input)) { error in
-      guard case ParserError.insufficientFields(let line, let expected, let got) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(line, 1)
-      XCTAssertEqual(expected, 5)
-      XCTAssertEqual(got, 6)
-    }
-  }
-
-  func testParseWithPoundSymbol() throws {
-    let input = """
-    BUY 01/01/2020 TEST 100 10.50 5.00
-    """
-
-    let data = try InputParser.parse(content: input)
-    XCTAssertEqual(data.count, 1)
-
-    if case .transaction(let t) = data[0] {
-      XCTAssertEqual(t.price, 10.50)
-      XCTAssertEqual(t.expenses, 5.00)
     }
   }
 
@@ -484,17 +235,11 @@ final class ParserTests: XCTestCase {
     let data = try InputParser.parse(content: input)
     XCTAssertEqual(data.count, 2)
 
-    if case .transaction(let transaction) = data[0] {
-      XCTAssertEqual(transaction.sourceOrder, 0)
-    } else {
-      XCTFail("Expected transaction")
+    guard case .transaction(let trade) = data.first, case .assetEvent(let event) = data.last else {
+      return XCTFail("Expected a trade followed by a dividend")
     }
-
-    if case .assetEvent(let event) = data[1] {
-      XCTAssertEqual(event.sourceOrder, 1)
-    } else {
-      XCTFail("Expected asset event")
-    }
+    XCTAssertEqual(trade.sourceOrder, 0)
+    XCTAssertEqual(event.sourceOrder, 1)
   }
 
   func testParseFileURL() throws {
@@ -506,7 +251,7 @@ final class ParserTests: XCTestCase {
 
     let data = try InputParser.parse(fileURL: fileURL)
     XCTAssertEqual(data.count, 1)
-    guard case .transaction(let transaction) = data[0] else {
+    guard case .transaction(let transaction) = data.first else {
       return XCTFail("Expected transaction")
     }
     XCTAssertEqual(transaction.type, .buy)
@@ -553,10 +298,6 @@ final class ParserTests: XCTestCase {
     group.wait()
     let allFailures = failures.snapshot()
     XCTAssertTrue(allFailures.isEmpty, allFailures.prefix(10).joined(separator: "\n"))
-  }
-
-  func testMixedUnicodeDigitsCannotSilentlyTruncatePrice() {
-    XCTAssertThrowsError(try InputParser.parse(content: "BUY 01/01/2025 A 1 1０ 0"))
   }
 
   func testInputDecimalsMustRoundTripWithoutLosingDigits() throws {

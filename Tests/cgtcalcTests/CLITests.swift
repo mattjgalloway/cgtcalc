@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if os(macOS)
+  import PDFKit
+#endif
 
 final class CLITests: XCTestCase {
   func testMissingInputLeavesExistingOutputUntouched() throws {
@@ -174,6 +177,12 @@ final class CLITests: XCTestCase {
     XCTAssertTrue(result.stderr.contains("Insufficient shares"))
   }
 
+  #if os(macOS)
+    private let outputFormats = ["text", "pdf"]
+  #else
+    private let outputFormats = ["text"]
+  #endif
+
   func testOutputCannotReplaceInputThroughAnAlias() throws {
     let files = FileManager.default
     let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -187,11 +196,7 @@ final class CLITests: XCTestCase {
     try files.createSymbolicLink(at: link, withDestinationURL: input)
     try files.linkItem(at: input, to: hardLink)
 
-    var formats = ["text"]
-    #if os(macOS)
-      formats.append("pdf")
-    #endif
-    for format in formats {
+    for format in self.outputFormats {
       for output in [input.path, input.path + "/", directory.path + "/./trades.txt", link.path, hardLink.path] {
         let result = try self.runCLI(arguments: [input.path, "--format", format, "-o", output])
         XCTAssertNotEqual(result.status, 0)
@@ -217,54 +222,43 @@ final class CLITests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: input), original)
   }
 
-  func testCLIReportsTextOutputWriteErrors() throws {
-    let input = """
-    BUY 01/01/2020 TEST 10 1 0
-    SELL 02/01/2020 TEST 10 2 0
-    """
-    let inputURL = try self.writeTempInputFile(contents: input)
-    defer { try? FileManager.default.removeItem(at: inputURL) }
-
-    let directoryOutputPath = FileManager.default.temporaryDirectory.path
-    let result = try self.runCLI(arguments: [inputURL.path, "--output-file", directoryOutputPath])
-    XCTAssertNotEqual(result.status, 0)
-    XCTAssertTrue(result.stderr.contains("Error writing output file:"))
+  func testCLIReportsOutputWriteErrors() throws {
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: directory) }
+    for format in self.outputFormats {
+      let result = try self.runCLI(
+        arguments: ["-", "--format", format, "--output-file", directory.path],
+        stdin: "BUY 01/01/2020 TEST 10 1 0")
+      XCTAssertEqual(result.status, 1, format)
+      XCTAssertEqual(result.stdout, "", format)
+      XCTAssertTrue(result.stderr.contains("Error writing output file:"), format)
+    }
   }
 
   #if os(macOS)
-    func testPDFFormatRequiresOutputFile() throws {
-      let input = """
-      BUY 01/01/2020 TEST 10 1 0
-      SELL 02/01/2020 TEST 10 2 0
-      """
-      let inputURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("cgtcalc_cli_pdf_test_\(UUID().uuidString).txt")
-      try input.write(to: inputURL, atomically: true, encoding: .utf8)
-      defer { try? FileManager.default.removeItem(at: inputURL) }
-
-      let result = try self.runCLI(arguments: [inputURL.path, "--format", "pdf"])
+    func testPDFRequiresOutputFileBeforeParsingInput() throws {
+      let result = try self.runCLI(arguments: ["-", "--format", "pdf"], stdin: "bad input")
       XCTAssertNotEqual(result.status, 0)
       XCTAssertTrue(result.stderr.contains("requires `--output-file <path>`"))
     }
 
-    func testCLIReportsBinaryOutputWriteErrors() throws {
-      let input = """
-      BUY 01/01/2020 TEST 10 1 0
-      SELL 02/01/2020 TEST 10 2 0
-      """
-      let inputURL = try self.writeTempInputFile(contents: input)
-      defer { try? FileManager.default.removeItem(at: inputURL) }
-
-      let directoryOutputPath = FileManager.default.temporaryDirectory.path
-      let result = try self.runCLI(arguments: [
-        inputURL.path,
-        "--format",
-        "pdf",
-        "--output-file",
-        directoryOutputPath
-      ])
-      XCTAssertNotEqual(result.status, 0)
-      XCTAssertTrue(result.stderr.contains("Error writing output file:"))
+    func testPDFOutputContainsTheRequestedReport() throws {
+      let file = try self.writeTempInputFile(contents: "previous report")
+      defer { try? FileManager.default.removeItem(at: file) }
+      let result = try self.runCLI(
+        arguments: ["-", "--format", "pdf", "--rounding", "aggregate", "-o", file.path],
+        stdin: """
+        BUY 01/01/2020 TEST 10 1 0
+        SELL 02/01/2020 TEST 10 2 0.25
+        """)
+      XCTAssertEqual(result.status, 0)
+      XCTAssertEqual(result.stdout, "")
+      XCTAssertEqual(result.stderr, "")
+      let report = try XCTUnwrap(PDFDocument(url: file)?.string)
+      XCTAssertTrue(report.contains("Rounding: aggregate"))
+      XCTAssertTrue(report.contains("SOLD 10 TEST on 02/01/2020 - GAIN £9.75"))
     }
   #endif
 
@@ -278,8 +272,10 @@ final class CLITests: XCTestCase {
     try self.runCLIBytes(arguments: arguments, input: stdin.map { Data($0.utf8) })
   }
 
-  func testMalformedStdinDoesNotProduceAnEmptyTaxReport() throws {
-    let output = try self.runCLIBytes(arguments: ["-"], input: Data([0xa3]))
+  func testMalformedUTF8IsRejectedEvenInsideAComment() throws {
+    // Replacing the invalid byte with a placeholder would leave a valid trade.
+    let input = Data("# ".utf8) + Data([0xa3]) + Data("\nBUY 01/01/2020 TEST 10 1 0".utf8)
+    let output = try self.runCLIBytes(arguments: ["-"], input: input)
     XCTAssertNotEqual(output.status, 0)
     XCTAssertTrue(output.stderr.contains("Error parsing input"))
     XCTAssertTrue(output.stdout.isEmpty)
@@ -330,10 +326,10 @@ final class CLITests: XCTestCase {
     guard process.terminationReason == .exit else { throw CaptureError.abnormalExit }
     let stdoutData = try Data(contentsOf: stdout)
     let stderrData = try Data(contentsOf: stderr)
-    return CLIResult(
+    return try CLIResult(
       status: process.terminationStatus,
-      stdout: String(data: stdoutData, encoding: .utf8) ?? "",
-      stderr: String(data: stderrData, encoding: .utf8) ?? "")
+      stdout: XCTUnwrap(String(data: stdoutData, encoding: .utf8), "Expected UTF-8 on stdout"),
+      stderr: XCTUnwrap(String(data: stderrData, encoding: .utf8), "Expected UTF-8 on stderr"))
   }
 
   private func cliBinaryURL() throws -> URL {
@@ -403,13 +399,6 @@ final class CLITests: XCTestCase {
     XCTAssertEqual(written.status, 0)
     XCTAssertEqual(written.stdout, "")
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8) + "\n", stdout.stdout)
-    #if os(macOS)
-      let pdf = try self.runCLI(arguments: ["-", "--format", "pdf", "-o", file.path], stdin: input)
-      XCTAssertEqual(pdf.status, 0)
-      XCTAssertTrue(try Data(contentsOf: file).starts(with: Data("%PDF".utf8)))
-      let invalid = try self.runCLI(arguments: ["-", "--format", "pdf"], stdin: "bad input")
-      XCTAssertTrue(invalid.stderr.contains("requires"))
-    #endif
   }
 
   func testDiagnosticLineNumbersWithCRLFAndBlankLines() throws {

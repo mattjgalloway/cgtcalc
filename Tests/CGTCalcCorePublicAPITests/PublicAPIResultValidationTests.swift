@@ -34,12 +34,72 @@ final class PublicAPIResultValidationTests: XCTestCase {
                                  transactions: transactions, assetEvents: [])
   }
 
+  private func assertAssemblyError(_ expected: CalculationResult.AssemblyError,
+                                   _ result: @autoclosure () throws -> CalculationResult,
+                                   file: StaticString = #filePath, line: UInt = #line)
+  {
+    XCTAssertThrowsError(try result(), file: file, line: line) { error in
+      XCTAssertEqual(error as? CalculationResult.AssemblyError, expected, "\(error)", file: file, line: line)
+    }
+  }
+
   private func reject(_ disposal: Disposal, after previous: [Disposal] = [],
                       file: StaticString = #filePath, line: UInt = #line)
   {
-    XCTAssertThrowsError(try self.assemble(previous + [disposal]), file: file, line: line) {
-      XCTAssertEqual($0 as? CalculationResult.AssemblyError, .inconsistentDisposal(disposal.id), file: file, line: line)
+    self.assertAssemblyError(.inconsistentDisposal(disposal.id), try self.assemble(previous + [disposal]),
+                             file: file, line: line)
+  }
+
+  func testCheckedYearsMustBeDistinctAndChronological() throws {
+    func year(_ start: Int) throws -> TaxYearSummary {
+      let rows = try InputParser.parse(content: """
+      BUY 01/05/\(start) A 1 10 0
+      SELL 01/06/\(start) A 1 11 0
+      """)
+      return try XCTUnwrap(CGTEngine.calculate(inputData: rows).taxYearSummaries.first)
     }
+    let earlier = try year(2023)
+    let later = try year(2024)
+    XCTAssertNoThrow(try CalculationResult(validating: [earlier, later], roundingMode: .perDisposal,
+                                           transactions: [], assetEvents: []))
+    // Separate trades in the repeated year rule out a duplicate transaction error.
+    for second in try [earlier, year(2024)] {
+      XCTAssertThrowsError(try CalculationResult(validating: [later, second], roundingMode: .perDisposal,
+                                                 transactions: [], assetEvents: []))
+      {
+        XCTAssertEqual($0 as? CalculationResult.AssemblyError, .inconsistentYear(second.taxYear.startYear))
+      }
+    }
+  }
+
+  func testEachAnnualFigureMustReconcileIndependently() throws {
+    // £15 gain less £4 loss and a supplied £6 exemption leaves £5 taxable.
+    let trades = [self.disposal(costs: 85), self.disposal(costs: 104)]
+    func checked(gain: Decimal = 15, loss: Decimal = 4, net: Decimal = 11,
+                 taxable: Decimal = 5, carry: Decimal = 0) throws -> CalculationResult
+    {
+      let year = TaxYearSummary(taxYear: self.year, disposals: trades, totalGain: gain, totalLoss: loss,
+                                netGain: net, exemption: 6, taxableGain: taxable, lossCarryForward: carry)
+      return try CalculationResult(validating: [year], roundingMode: .perDisposal, transactions: [], assetEvents: [])
+    }
+    let valid = try checked()
+    XCTAssertEqual(valid.taxYearSummaries.first?.taxableGain, 5)
+    XCTAssertEqual(valid.lossCarryForward, 0)
+
+    let mismatch = CalculationResult.AssemblyError.inconsistentYear(2024)
+    self.assertAssemblyError(mismatch, try checked(gain: 16))
+    self.assertAssemblyError(mismatch, try checked(loss: 5))
+    self.assertAssemblyError(mismatch, try checked(net: 12))
+    self.assertAssemblyError(mismatch, try checked(taxable: 6))
+    self.assertAssemblyError(mismatch, try checked(carry: 1))
+  }
+
+  func testBalancedDisposalMustUseTheActualSaleDateAndProceeds() throws {
+    let priorYear = try self.sale(date: DateParser.parse("05/04/2024"))
+    self.reject(self.disposal(sale: priorYear))
+    // Internally consistent £99 - £84 = £15, but the source trade paid £100.
+    self.reject(Disposal(sellTransaction: self.sale(), taxYear: self.year, gain: 15, rawProceeds: 99,
+                         rawAllowableCosts: 84, section104Matches: [], bedAndBreakfastMatches: []))
   }
 
   func testCostsMustIncludeFeesAndAllSuppliedMatches() throws {
@@ -153,6 +213,23 @@ final class PublicAPIResultValidationTests: XCTestCase {
     self.reject(self.disposal(matches: [first, slice(on: self.day.addingTimeInterval(86400))]))
   }
 
+  func testTwoFillsShareOneQuantityToleranceForThePurchaseDay() throws {
+    let tolerance = Decimal(sign: .plus, exponent: -28, significand: 1)
+    func disposal(extraPerFill: Decimal) -> Disposal {
+      let purchases = (1 ... 2).map { _ in
+        Transaction(type: .buy, date: self.day.addingTimeInterval(86400), asset: "A",
+                    quantity: 1, price: 40, expenses: 0)
+      }
+      return self.disposal(matches: purchases.map {
+        self.match(buy: $0, units: 0.5, buyUnits: 1 + extraPerFill, cost: 40)
+      })
+    }
+
+    // Each fill is individually within tolerance. Only the combined claim is excessive.
+    XCTAssertNoThrow(try self.assemble([disposal(extraPerFill: tolerance / 2)]))
+    self.reject(disposal(extraPerFill: tolerance))
+  }
+
   func testEachPurchaseHasOneBalanceAcrossSales() throws {
     let tomorrow = self.day.addingTimeInterval(86400)
     let buy = Transaction(type: .buy, date: tomorrow, asset: "A", quantity: 1, price: 80, expenses: 0)
@@ -229,8 +306,11 @@ final class PublicAPIResultValidationTests: XCTestCase {
 
   func testOnePurchaseIDMustKeepTheSameTermsAcrossSales() throws {
     let id = UUID()
-    func claim(at date: Date, asset: String = "A", quantity: Decimal = 2, price: Decimal = 80) -> Disposal {
-      let buy = Transaction(id: id, type: .buy, date: date, asset: asset, quantity: quantity, price: price, expenses: 0)
+    func claim(at date: Date, asset: String = "A", quantity: Decimal = 2, price: Decimal = 80,
+               expenses: Decimal = 0, cost: Decimal? = nil, value: Decimal? = nil) -> Disposal
+    {
+      let buy = Transaction(id: id, type: .buy, date: date, asset: asset, quantity: quantity, price: price,
+                            expenses: expenses, explicitTotalCost: cost, explicitTotalValue: value)
       let sale = Transaction(type: .sell, date: self.day, asset: asset, quantity: 1, price: 100, expenses: 5)
       return self.disposal(sale: sale, matches: [self.match(buy: buy)])
     }
@@ -240,6 +320,9 @@ final class PublicAPIResultValidationTests: XCTestCase {
     self.reject(claim(at: self.day, asset: "B"), after: [first])
     self.reject(claim(at: self.day, quantity: 3), after: [first])
     self.reject(claim(at: self.day, price: 81), after: [first])
+    self.reject(claim(at: self.day, expenses: 1), after: [first])
+    self.reject(claim(at: self.day, cost: 161), after: [first])
+    self.reject(claim(at: self.day, value: 161), after: [first])
   }
 
   func testSuppliedPurchaseCannotBeInflatedByBothDisposals() throws {
@@ -337,25 +420,52 @@ final class PublicAPIResultValidationTests: XCTestCase {
     XCTAssertNoThrow(try self.assemble([merged], transactions: result.transactions))
   }
 
-  func testAuxiliaryReportRowsRejectUnsafeValues() throws {
-    for amount in [Decimal.nan, -1] {
-      XCTAssertThrowsError(try CalculationResult(validating: [], roundingMode: .perDisposal, transactions: [],
-                                                 assetEvents: [], holdings: ["A": Section104Holding(
-                                                   quantity: 1,
-                                                   costBasis: amount)]))
+  func testClosingHoldingsRequireValidAmountsAndConsistentPoolSnapshots() throws {
+    func source(units: Decimal = 2, cost: Decimal = 80) -> Section104Match {
+      Section104Match(transactionId: UUID(), quantity: 1, cost: 40, date: self.day,
+                      poolQuantity: units, poolCost: cost)
+    }
+    func checked(asset: String = "A", units: Decimal = 2, cost: Decimal = 80,
+                 pool: [Section104Match] = []) throws -> CalculationResult
+    {
+      let holding = Section104Holding(quantity: units, costBasis: cost, pool: pool)
+      return try CalculationResult(validating: [], roundingMode: .perDisposal, transactions: [],
+                                   assetEvents: [], holdings: [asset: holding])
+    }
+    let sources = [source(), source()]
+    let valid = try checked(pool: sources)
+    XCTAssertEqual(valid.holdings["A"]?.pool.map(\.transactionId), sources.map(\.transactionId))
+    self.assertAssemblyError(.inconsistentHolding("A B"), try checked(asset: "A B"))
+    for invalid in [Decimal.nan, -1] {
+      self.assertAssemblyError(.inconsistentHolding("A"), try checked(units: invalid))
+      self.assertAssemblyError(.inconsistentHolding("A"), try checked(cost: invalid))
+    }
+    for other in [source(units: 3), source(cost: 90)] {
+      self.assertAssemblyError(.inconsistentHolding("A"), try checked(pool: [source(), other]))
+    }
+  }
+
+  func testTransfersRequireSafeValuesAndUniqueTransferAndSourceIDs() throws {
+    func checked(_ transfers: [SpouseTransferOut]) throws -> CalculationResult {
+      try CalculationResult(validating: [], roundingMode: .perDisposal, transactions: [],
+                            assetEvents: [], spouseTransfersOut: transfers)
     }
     let invalid = Transaction(type: .spouseOut, date: Date(timeIntervalSince1970: .nan), asset: "A",
                               quantity: 1, price: 0, expenses: 0)
-    let valid = Transaction(type: .spouseOut, date: self.day, asset: "A", quantity: 1, price: 0, expenses: 0)
+    let source = Transaction(type: .spouseOut, date: self.day, asset: "A", quantity: 1, price: 0, expenses: 0)
+    let other = Transaction(type: .spouseOut, date: self.day, asset: "A", quantity: 2, price: 0, expenses: 0)
+    let first = SpouseTransferOut(transaction: source, costBasis: 10)
+    let second = SpouseTransferOut(transaction: other, costBasis: 20)
+    XCTAssertEqual(try checked([first, second]).spouseTransfersOut.map(\.id), [first.id, second.id])
     for transfer in [
       SpouseTransferOut(transaction: invalid, costBasis: 1),
-      SpouseTransferOut(transaction: valid, costBasis: -1)
+      SpouseTransferOut(transaction: self.sale(), costBasis: 1),
+      SpouseTransferOut(transaction: other, costBasis: -1),
+      SpouseTransferOut(transaction: other, costBasis: .nan),
+      SpouseTransferOut(id: first.id, transaction: other, costBasis: 20),
+      SpouseTransferOut(transaction: source, costBasis: 10)
     ] {
-      XCTAssertThrowsError(try CalculationResult(validating: [], roundingMode: .perDisposal,
-                                                 transactions: [], assetEvents: [], spouseTransfersOut: [transfer]))
-      {
-        XCTAssertEqual($0 as? CalculationResult.AssemblyError, .inconsistentTransfer(transfer.id))
-      }
+      self.assertAssemblyError(.inconsistentTransfer(transfer.id), try checked([first, transfer]))
     }
   }
 

@@ -242,35 +242,29 @@ final class GroupIIEntitlementTests: XCTestCase {
     }
   }
 
-  func testAllowsCapitalReturnEqualToRemainingAllowableCost() throws {
-    let input = try InputParser.parse(content: """
-    BUY 01/01/2020 TEST 100 1 0
-    CAPRETURN 01/02/2020 TEST 100 100
-    """)
+  func testCapitalReturnToleranceAtTheRemainingAllowableCost() throws {
+    func calculate(_ amount: String, mode: RoundingMode) throws -> CalculationResult {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2020 TEST 100 1 0
+      CAPRETURN 01/02/2020 TEST 100 \(amount)
+      """)
+      return try CGTEngine.calculate(inputData: input, roundingMode: mode)
+    }
 
-    let result = try CGTEngine.calculate(inputData: input)
-
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 0)
-  }
-
-  func testAllowsCapitalReturnWithinMonetaryDustTolerance() throws {
-    let input = try InputParser.parse(content: """
-    BUY 01/01/2020 TEST 100 1 0
-    CAPRETURN 01/02/2020 TEST 100 100.00005
-    """)
-
-    let result = try CGTEngine.calculate(inputData: input)
-
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 0)
-  }
-
-  func testRejectsCapitalReturnOnePennyAboveRemainingAllowableCost() throws {
-    let input = try InputParser.parse(content: """
-    BUY 01/01/2020 TEST 100 1 0
-    CAPRETURN 01/02/2020 TEST 100 100.01
-    """)
-
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input))
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      for amount in ["100", "100.00005", "100.0001"] {
+        let result = try calculate(amount, mode: mode)
+        XCTAssertEqual(result.holdings["TEST"]?.costBasis, 0, "\(mode) \(amount)")
+      }
+      for amount in ["100.000101", "100.01"] {
+        XCTAssertThrowsError(try calculate(amount, mode: mode), "\(mode) \(amount)") { error in
+          guard case CalculationError.unsupportedCapitalReturn("TEST", _, let value, 100) = error else {
+            return XCTFail("Unexpected error: \(error)")
+          }
+          XCTAssertEqual(value, Decimal.parse(amount))
+        }
+      }
+    }
   }
 
   func testGroupIICostUsesTheWholePurchaseDayRegardlessOfRowOrder() throws {

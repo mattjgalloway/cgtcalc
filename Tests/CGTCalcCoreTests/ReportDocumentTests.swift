@@ -2,6 +2,13 @@
 import XCTest
 
 final class ReportDocumentTests: XCTestCase {
+  func testDisplayedRateKeepsExtraDigitsAtHalfAPennyOfTotalError() throws {
+    let rate = try XCTUnwrap(Decimal.parse("1.000001"))
+    let precision = ReportPrecision(unitPrice: rate)
+    XCTAssertEqual(precision.amount(rate, units: 4999), 1)
+    XCTAssertEqual(precision.amount(rate, units: 5000), rate)
+  }
+
   func testProjectsSharedDisposalEconomicsOnce() throws {
     let sell = TestSupport.sell("15/11/2024", "FOO", 10, 20, 1)
     let buy = try TestSupport.buy("15/11/2024", "FOO", 20, XCTUnwrap(Decimal.parse("12.34567")), 2)

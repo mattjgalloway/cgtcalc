@@ -3,6 +3,18 @@ import Foundation
 import XCTest
 
 final class PublicAPIOutboundAllocationTests: XCTestCase {
+  private func checkReassembly(_ result: CalculationResult, mode: RoundingMode,
+                               file: StaticString = #filePath, line: UInt = #line) throws
+  {
+    XCTAssertEqual(result.roundingMode, mode, file: file, line: line)
+    let checked = try CalculationResult(
+      validating: result.taxYearSummaries, roundingMode: mode,
+      transactions: result.transactions, assetEvents: result.assetEvents,
+      holdings: result.holdings, spouseTransfersOut: result.spouseTransfersOut)
+    XCTAssertEqual(checked.lossCarryForward, result.lossCarryForward, file: file, line: line)
+    XCTAssertEqual(checked.spouseTransfersOut.map(\.id), result.spouseTransfersOut.map(\.id), file: file, line: line)
+  }
+
   func testMixedDayRetainsAnExactCumulativeTransferEndpoint() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/01/2024 A 6 0 1
@@ -107,9 +119,7 @@ final class PublicAPIOutboundAllocationTests: XCTestCase {
             XCTAssertEqual(result.holdings["A"]?.costBasis, 2)
             XCTAssertEqual(sale.rawGain, 0)
             XCTAssertEqual(result.lossCarryForward, 0)
-            _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
-                                      transactions: result.transactions, assetEvents: result.assetEvents,
-                                      holdings: result.holdings, spouseTransfersOut: result.spouseTransfersOut)
+            try self.checkReassembly(result, mode: mode)
           }
         }
       }
@@ -152,10 +162,7 @@ final class PublicAPIOutboundAllocationTests: XCTestCase {
             XCTAssertEqual(holding.quantity, closing ? 3 : 5)
             let transfers = result.spouseTransfersOut.reduce(Decimal.zero) { $0 + $1.costBasis }
             XCTAssertEqual(transfers + holding.costBasis, 70)
-            _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
-                                      transactions: result.transactions, assetEvents: result.assetEvents,
-                                      holdings: result.holdings,
-                                      spouseTransfersOut: result.spouseTransfersOut)
+            try self.checkReassembly(result, mode: mode)
           }
         }
       }
@@ -180,6 +187,10 @@ final class PublicAPIOutboundAllocationTests: XCTestCase {
             let result = try CGTEngine.calculate(inputData: InputParser.parse(content: order), roundingMode: mode)
             let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
             let matches = sale.bedAndBreakfastMatches
+            let expectedDates = date == "01/05/2024"
+              ? ["01/05/2024", "02/05/2024", "03/05/2024"]
+              : ["02/05/2024", "03/05/2024"]
+            XCTAssertEqual(matches.map { DateParser.format($0.buyTransaction.date) }, expectedDates)
             XCTAssertTrue(matches.allSatisfy { $0.quantity == $0.buyDateQuantity && $0.quantity > 0 })
             XCTAssertTrue(matches.allSatisfy { $0.cost > 0 })
             XCTAssertFalse(TextReportFormatter().format(result).contains("restructure multiplier"))
@@ -187,9 +198,7 @@ final class PublicAPIOutboundAllocationTests: XCTestCase {
             XCTAssertEqual(result.lossCarryForward, 0)
             XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 2)
             XCTAssertEqual(result.holdings["A"]?.quantity, 0)
-            _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
-                                      transactions: result.transactions, assetEvents: result.assetEvents,
-                                      holdings: result.holdings, spouseTransfersOut: result.spouseTransfersOut)
+            try self.checkReassembly(result, mode: mode)
           }
         }
       }
@@ -210,8 +219,7 @@ final class PublicAPIOutboundAllocationTests: XCTestCase {
       XCTAssertEqual(sale.bedAndBreakfastMatches.first?.buyDateQuantity, tiny)
       XCTAssertEqual(sale.bedAndBreakfastMatches.first?.cost, tiny)
       XCTAssertEqual(sale.rawGain, 0)
-      _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
-                                transactions: result.transactions, assetEvents: result.assetEvents)
+      try self.checkReassembly(result, mode: mode)
     }
   }
 

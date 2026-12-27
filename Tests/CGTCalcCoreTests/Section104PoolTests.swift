@@ -237,6 +237,18 @@ final class Section104PoolTests: XCTestCase {
     XCTAssertEqual(year.reportedAllowableCosts, 61)
   }
 
+  func testEqualPartialDrawsKeepTheOriginalPriceUntilTheFinalRemainder() throws {
+    var pool = try self.makeHolding(buys: [TestSupport.buy("01/01/2025", "A", 7, 10, 1)])
+    // Both draws cost £213/7. Repricing the second from the rounded four-unit balance
+    // changes its last digit and moves that difference out of the final unit.
+    let first = pool.draw(UnitBalance(3))
+    let second = pool.draw(UnitBalance(3))
+    XCTAssertEqual(first.cost.amount, Decimal.parse("30.428571428571428571428571"))
+    XCTAssertEqual(second.cost.amount, first.cost.amount)
+    XCTAssertEqual(pool.quantity, 1)
+    XCTAssertEqual(first.cost.amount + second.cost.amount + pool.costBasis, 71)
+  }
+
   func testRepeatedSalesKeepTheOriginalAverageUntilTheBasisChanges() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2025 A 6 1 2

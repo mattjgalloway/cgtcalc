@@ -274,13 +274,15 @@ final class ExcessReportableIncomeTests: XCTestCase {
     BUY 01/01/2024 F 100 10 0
     SELL 30/06/2024 F 40 15 0
     ERI 30/06/2024 F 1
+    BUY 01/07/2024 F 15 14 0
     ERI 10/07/2024 F 2
-    BUY 11/07/2024 F 40 14 0
+    BUY 11/07/2024 F 25 14 0
     """
     XCTAssertThrowsError(try CGTEngine.calculate(inputData: InputParser.parse(content: rows))) {
       XCTAssertTrue($0.localizedDescription.contains("multiple reporting period ends"))
     }
-    // The last day of the next period still belongs to that period.
+    // The first 15 units qualify either way. The final 25 must also be
+    // repurchased by the last day of the immediately following period.
     let within = rows.replacingOccurrences(of: "11/07", with: "10/07")
     let result = try CGTEngine.calculate(inputData: InputParser.parse(content: within))
     XCTAssertEqual(result.eriAdjustments.values.map(\.amount).sorted(), [100, 200])

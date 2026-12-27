@@ -30,51 +30,27 @@ final class TaxReturnMathTests: XCTestCase {
     }
   }
 
-  func testTaxReturnUsesPerDisposalRoundedValuesForTwoPenceGains() throws {
-    let summary = try self.summary(
-      for: """
-      BUY 01/01/2020 A 2 1 0
-      SELL 01/06/2020 A 1 1.99 0
-      SELL 02/06/2020 A 1 1.99 0
-      """,
-      taxYearStart: 2020)
-
-    XCTAssertEqual(summary.taxReturnMath.proceeds, 2)
-    XCTAssertEqual(summary.taxReturnMath.allowableCosts, 2)
-    XCTAssertEqual(summary.taxReturnMath.totalGains, 0)
-    XCTAssertEqual(summary.taxReturnMath.totalLosses, 0)
-  }
-
-  func testTaxReturnUsesPerDisposalRoundedValuesForTwoPenceLosses() throws {
-    let summary = try self.summary(
-      for: """
-      BUY 01/01/2020 A 2 1.99 0
-      SELL 01/06/2020 A 1 1 0
-      SELL 02/06/2020 A 1 1 0
-      """,
-      taxYearStart: 2020)
-
-    XCTAssertEqual(summary.taxReturnMath.proceeds, 2)
-    XCTAssertEqual(summary.taxReturnMath.allowableCosts, 2)
-    XCTAssertEqual(summary.taxReturnMath.totalGains, 0)
-    // Two 99p losses each floor to -£1 per disposal, so losses total £2.
-    XCTAssertEqual(summary.taxReturnMath.totalLosses, 2)
-  }
-
-  func testTaxReturnUsesPerDisposalRoundedValuesForMixedPenceGainAndLoss() throws {
-    let summary = try self.summary(
-      for: """
-      BUY 01/01/2020 A 2 1 0
-      SELL 01/06/2020 A 1 1.99 0
-      SELL 02/06/2020 A 1 0.01 0
-      """,
-      taxYearStart: 2020)
-
-    XCTAssertEqual(summary.taxReturnMath.proceeds, 1)
-    XCTAssertEqual(summary.taxReturnMath.allowableCosts, 2)
-    XCTAssertEqual(summary.taxReturnMath.totalGains, 0)
-    // The 99p loss floors to -£1 per disposal (the 99p gain floors to £0), so losses total £1.
-    XCTAssertEqual(summary.taxReturnMath.totalLosses, 1)
+  func testPerDisposalRoundingKeepsSubPoundGainsAndLossesSeparate() throws {
+    // A 99p gain rounds to zero. A 99p loss contributes a whole pound of losses.
+    let cases: [(cost: Decimal, first: Decimal, second: Decimal, proceeds: Decimal, losses: Decimal)] = [
+      (1, 1.99, 1.99, 2, 0),
+      (1.99, 1, 1, 2, 2),
+      (1, 1.99, 0.01, 1, 1)
+    ]
+    for trade in cases {
+      let input = """
+      BUY 01/01/2020 A 2 \(trade.cost) 0
+      SELL 01/06/2020 A 1 \(trade.first) 0
+      SELL 02/06/2020 A 1 \(trade.second) 0
+      """
+      let summary = try self.summary(for: input, taxYearStart: 2020)
+      XCTAssertEqual(summary.disposals.count, 2, input)
+      XCTAssertEqual(summary.reportedProceeds, trade.proceeds, input)
+      XCTAssertEqual(summary.reportedAllowableCosts, 2, input)
+      XCTAssertEqual(summary.totalGain, 0, input)
+      XCTAssertEqual(summary.totalLoss, trade.losses, input)
+      XCTAssertEqual(summary.lossCarryForward, trade.losses, input)
+    }
   }
 
   func testTaxReturnUsesPerDisposalRoundedValuesForMixedSection104AndThirtyDayMatch() throws {

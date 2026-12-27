@@ -26,7 +26,8 @@ final class AssetEventValidatorTests: XCTestCase {
 
   func testLegacyExitRetainsSameDayRepurchaseAfterPeriodClose() throws {
     let input = try InputParser.parse(content: """
-    BUY 01/01/2024 F 3 8 0
+    BUY 31/12/2023 F 1 8 0
+    BUY 01/01/2024 F 2 8 0
     SPLIT 02/01/2024 F 0.3333333333333334
     DIVIDEND 03/01/2024 F 1 0
     SELL 04/01/2024 F 1 25 0
@@ -38,7 +39,12 @@ final class AssetEventValidatorTests: XCTestCase {
     let plan = try AssetEventValidator.plan(transactions: result.transactions, assetEvents: result.assetEvents)
     XCTAssertEqual(plan.events.suffix(2).compactMap { $0.distribution?.amount }, [2, 2])
     XCTAssertTrue(plan.unavailableAtClose.isEmpty)
-    XCTAssertEqual(result.holdings["F"]?.costBasis, 40)
+    let holding = try XCTUnwrap(result.holdings["F"])
+    // The larger original lot absorbs the split discrepancy. The new purchase keeps its own unit.
+    let smaller = try XCTUnwrap(Decimal.parse("0.3333333333333334"))
+    XCTAssertEqual(holding.pool.map(\.quantity), [smaller, 1 - smaller, 1])
+    XCTAssertEqual(holding.quantity, 2)
+    XCTAssertEqual(holding.costBasis, 40)
   }
 
   func testMatchedRepurchaseDoesNotInheritLegacyTolerance() throws {
@@ -124,30 +130,6 @@ final class AssetEventValidatorTests: XCTestCase {
     XCTAssertEqual(result.holdings["F"]?.costBasis, 7 + 10 * tiny)
   }
 
-  func testNormalizesToleratedDividendAmountToEligibleHoldingQuantity() throws {
-    let buy = TestSupport.buy("01/01/2020", "TEST", 100000, 1, 0)
-    let event = TestSupport.dividend("01/02/2020", "TEST", 100001, 100)
-
-    let normalized = try AssetEventValidator.plan(
-      transactions: [buy],
-      assetEvents: [event])
-
-    XCTAssertEqual(normalized.events[0].distribution?.amount, 100000)
-    XCTAssertEqual(normalized.events[0].distribution?.value, 100)
-  }
-
-  func testNormalizesToleratedCapitalReturnAmountToEligibleGroupTwoQuantity() throws {
-    let buy = TestSupport.buy("01/01/2020", "TEST", 100000, 1, 0)
-    let event = TestSupport.capReturn("01/02/2020", "TEST", 99999, 100)
-
-    let normalized = try AssetEventValidator.plan(
-      transactions: [buy],
-      assetEvents: [event])
-
-    XCTAssertEqual(normalized.events[0].distribution?.amount, 100000)
-    XCTAssertEqual(normalized.events[0].distribution?.value, 100)
-  }
-
   func testRejectsDividendWithWrongAmount() {
     XCTAssertThrowsError(try AssetEventValidator.validate(
       transactions: [
@@ -221,19 +203,23 @@ final class AssetEventValidatorTests: XCTestCase {
       ]))
   }
 
-  func testAllowsSameDayCapitalReturnRowsToSplitTheGroupTwoTranche() {
-    XCTAssertNoThrow(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("04/12/2020", "TEST", 54.1692, 184.57, 2),
-        TestSupport.buy("15/12/2020", "TEST", 6.501, 185.51, 0),
-        TestSupport.buy("30/12/2020", "TEST", 6.4686, 186.44, 0),
-        TestSupport.buy("10/02/2021", "TEST", 6.4081, 188.2, 0),
-        TestSupport.buy("11/03/2021", "TEST", 6.4526, 186.9, 0)
-      ],
-      assetEvents: [
-        TestSupport.capReturn("01/04/2021", "TEST", 54.1692, 63.24),
-        TestSupport.capReturn("01/04/2021", "TEST", 25.8303, 30.15)
-      ]))
+  func testSplitCapitalReturnRowsNormalizeToTheOriginalHolding() throws {
+    let trades = try [
+      TestSupport.buy("04/12/2020", "TEST", XCTUnwrap(Decimal.parse("54.1692")), 184.57, 2),
+      TestSupport.buy("15/12/2020", "TEST", XCTUnwrap(Decimal.parse("6.501")), 185.51, 0),
+      TestSupport.buy("30/12/2020", "TEST", XCTUnwrap(Decimal.parse("6.4686")), 186.44, 0),
+      TestSupport.buy("10/02/2021", "TEST", XCTUnwrap(Decimal.parse("6.4081")), 188.2, 0),
+      TestSupport.buy("11/03/2021", "TEST", XCTUnwrap(Decimal.parse("6.4526")), 186.9, 0)
+    ]
+    for remainder in ["25.8303", "25.830300001"] {
+      let plan = try AssetEventValidator.plan(transactions: trades, assetEvents: [
+        TestSupport.capReturn("01/04/2021", "TEST", trades[0].quantity, 63.24),
+        TestSupport.capReturn("01/04/2021", "TEST", XCTUnwrap(Decimal.parse(remainder)), 30.15)
+      ])
+      XCTAssertEqual(plan.events.count, 1)
+      XCTAssertEqual(plan.events.first?.distribution?.amount, Decimal.parse("79.9995"))
+      XCTAssertEqual(plan.events.first?.distribution?.value, 93.39)
+    }
   }
 
   func testAllowsSameDayDividendRowsToSplitTheHeldQuantity() {
@@ -247,137 +233,33 @@ final class AssetEventValidatorTests: XCTestCase {
       ]))
   }
 
-  func testAllowsTinySameDayCapitalReturnRoundingNoise() throws {
-    XCTAssertNoThrow(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("04/12/2020", "TEST", 54.1692, 184.57, 2),
-        TestSupport.buy("15/12/2020", "TEST", 6.501, 185.51, 0),
-        TestSupport.buy("30/12/2020", "TEST", 6.4686, 186.44, 0),
-        TestSupport.buy("10/02/2021", "TEST", 6.4081, 188.2, 0),
-        TestSupport.buy("11/03/2021", "TEST", 6.4526, 186.9, 0)
-      ],
-      assetEvents: [
-        TestSupport.capReturn("01/04/2021", "TEST", 54.1692, 63.24),
-        TestSupport.capReturn("01/04/2021", "TEST", XCTUnwrap(Decimal(string: "25.830300001")), 30.15)
-      ]))
-  }
-
-  func testAllowsDividendAmountAboveExpectedWithinCombinedTolerance() throws {
-    XCTAssertNoThrow(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 250, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.dividend("01/03/2019", "TEST", XCTUnwrap(Decimal(string: "250.00001")), 50)
-      ]))
-  }
-
-  func testAllowsDividendAmountBelowExpectedWithinCombinedTolerance() throws {
-    XCTAssertNoThrow(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 250, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.dividend("01/03/2019", "TEST", XCTUnwrap(Decimal(string: "249.99999")), 50)
-      ]))
-  }
-
-  func testAllowsCapitalReturnAmountAboveExpectedWithinCombinedTolerance() throws {
-    XCTAssertNoThrow(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 250, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.capReturn("01/03/2019", "TEST", XCTUnwrap(Decimal(string: "250.00001")), 50)
-      ]))
-  }
-
-  func testAllowsCapitalReturnAmountBelowExpectedWithinCombinedTolerance() throws {
-    XCTAssertNoThrow(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 250, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.capReturn("01/03/2019", "TEST", XCTUnwrap(Decimal(string: "249.99999")), 50)
-      ]))
-  }
-
-  func testRejectsDividendAmountWithMeaningfulMismatch() throws {
-    XCTAssertThrowsError(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 250, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.dividend("01/03/2019", "TEST", 249, 50)
-      ])) { error in
-        guard case CalculationError
-          .invalidAssetEventAmount(_, _, let type, let expected, let actual) = error
-        else {
-          return XCTFail("Unexpected error: \(error)")
+  func testVoucherQuantityToleranceIncludesBothBoundariesButDoesNotAlterEntitlement() throws {
+    // Small holdings use the absolute limit. Larger holdings allow 0.001% of the actual units.
+    let cases: [(units: Decimal, limit: Decimal)] = [(0.02, 0.0001), (100, 0.001), (250, 0.0025), (100000, 1)]
+    let date = TestSupport.date("01/03/2019")
+    for (units, limit) in cases {
+      let buy = TestSupport.buy("01/01/2019", "TEST", units, 10, 0)
+      for type in [AssetEventType.dividend, .capitalReturn] {
+        func plan(_ amount: Decimal) throws -> DistributionPlan {
+          let event = try AssetEvent(type: type, date: date, asset: "TEST",
+                                     distributionAmount: amount, distributionValue: 0.1)
+          return try AssetEventValidator.plan(transactions: [buy], assetEvents: [event])
         }
-        XCTAssertEqual(type, .dividend)
-        XCTAssertEqual(expected, 250)
-        XCTAssertEqual(actual, 249)
-      }
-  }
 
-  func testRejectsCapitalReturnAmountWithMeaningfulMismatch() throws {
-    XCTAssertThrowsError(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 250, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.capReturn("01/03/2019", "TEST", 249, 50)
-      ])) { error in
-        guard case CalculationError
-          .invalidAssetEventAmount(_, _, let type, let expected, let actual) = error
-        else {
-          return XCTFail("Unexpected error: \(error)")
+        for delta in [-limit, limit] {
+          let context = "\(type) on \(units) units, difference \(delta)"
+          let distribution = try XCTUnwrap(plan(units + delta).events.first?.distribution, context)
+          XCTAssertEqual(distribution.amount, units, context)
+          XCTAssertEqual(distribution.value, 0.1, context)
+          let outside = units + delta + (delta > 0 ? 0.000001 : -0.000001)
+          XCTAssertThrowsError(try plan(outside), context) { error in
+            guard case CalculationError.invalidAssetEventAmount("TEST", date, type, units, outside) = error else {
+              return XCTFail("Unexpected error for \(context): \(error)")
+            }
+          }
         }
-        XCTAssertEqual(type, .capitalReturn)
-        XCTAssertEqual(expected, 250)
-        XCTAssertEqual(actual, 249)
       }
-  }
-
-  func testRejectsTinyHoldingMismatchOutsideAbsoluteTolerance() throws {
-    XCTAssertThrowsError(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 0.02, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.dividend("01/03/2019", "TEST", 0.03, 50)
-      ])) { error in
-        guard case CalculationError
-          .invalidAssetEventAmount(_, _, let type, let expected, let actual) = error
-        else {
-          return XCTFail("Unexpected error: \(error)")
-        }
-        XCTAssertEqual(type, .dividend)
-        XCTAssertEqual(expected, Decimal(string: "0.02"))
-        XCTAssertEqual(actual, Decimal(string: "0.03"))
-      }
-  }
-
-  func testRejectsCapitalReturnOutsideTolerance() throws {
-    XCTAssertThrowsError(try AssetEventValidator.validate(
-      transactions: [
-        TestSupport.buy("01/01/2019", "TEST", 100, 10, 0)
-      ],
-      assetEvents: [
-        TestSupport.capReturn("01/03/2019", "TEST", XCTUnwrap(Decimal(string: "100.002")), 10)
-      ])) { error in
-        guard case CalculationError
-          .invalidAssetEventAmount(let asset, let date, let type, let expected, let actual) = error
-        else {
-          return XCTFail("Unexpected error: \(error)")
-        }
-        XCTAssertEqual(asset, "TEST")
-        XCTAssertEqual(DateParser.format(date), "01/03/2019")
-        XCTAssertEqual(type, .capitalReturn)
-        XCTAssertEqual(expected, 100)
-        XCTAssertEqual(actual, Decimal(string: "100.002"))
-      }
+    }
   }
 
   func testSameDayRestructurePrecedesPhysicalDisposalAndDistributionChecks() throws {

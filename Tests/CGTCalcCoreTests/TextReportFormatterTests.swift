@@ -22,13 +22,7 @@ final class TextReportFormatterTests: XCTestCase {
   }
 
   func testSourceDistributionsRetainSubpennyAmounts() throws {
-    let rows = try InputParser.parse(content: """
-    BUY 01/01/2024 A 1 10 0
-    BUY 01/01/2024 B 1 10 0
-    DIVIDEND 01/02/2024 A 1 0.000001
-    CAPRETURN 01/02/2024 B 1 0.123456
-    SELL 01/03/2024 A 1 11 0
-    """)
+    let rows = try ReportFormatterFixtureFactory.subpennyDistributions()
     for mode in [RoundingMode.perDisposal, .aggregate] {
       let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
       let report = TextReportFormatter().format(result)
@@ -39,31 +33,21 @@ final class TextReportFormatterTests: XCTestCase {
   }
 
   func testOnlyExactZerosAreBreakEvenInBothModes() throws {
-    let rows = try InputParser.parse(content: """
-    BUY 01/01/2024 EVEN 1 10 0
-    SELL 02/01/2024 EVEN 1 11 1
-    BUY 01/01/2024 SMALL 1 10 0
-    SELL 02/01/2024 SMALL 1 10.75 0
-    """)
+    let rows = try ReportFormatterFixtureFactory.breakEvenAndSmallGain()
     for mode in [RoundingMode.perDisposal, .aggregate] {
       let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
       let report = TextReportFormatter().format(result)
       XCTAssertTrue(report.contains("1 break-even disposal."))
       XCTAssertTrue(report.contains("EVEN on 02/01/2024 at BREAK-EVEN"))
-      XCTAssertTrue(report.contains(mode == .perDisposal ? "for GAIN of £0" : "for GAIN of £0.75"))
+      let gain = mode == .perDisposal ? "£0" : "£0.75"
+      XCTAssertTrue(report.contains("SMALL on 02/01/2024 for GAIN of \(gain)\n"))
       XCTAssertTrue(report.contains("1 gains with total"))
       XCTAssertTrue(report.contains("Disposals = 2"))
     }
   }
 
   func testAllocatedFeeAndRoundedRateAtWholePoundBoundaries() throws {
-    let rows = try InputParser.parse(content: """
-    BUY 01/01/2024 A 1 10 0
-    SELL 01/02/2024 A 1 10 0
-    BUY 02/02/2024 A 10 10 0.01
-    BUY 01/01/2024 B 1 10.000001 0
-    SELL 01/02/2024 B 1 11 0
-    """)
+    let rows = try ReportFormatterFixtureFactory.wholePoundBoundaries()
     let result = try CGTEngine.calculate(inputData: rows)
     let report = TextReportFormatter().format(result)
     XCTAssertTrue(report.contains("(1 * 10 + 0.001) ) = -0.001 (rounded down to -1)"))
@@ -71,11 +55,7 @@ final class TextReportFormatterTests: XCTestCase {
   }
 
   func testAllocatedExpensesRemainVisibleWhenUsingTotals() throws {
-    let rows = try InputParser.parse(content: """
-    BUY 01/01/2024 X 1 10 0
-    SELL 01/02/2024 X 1 11.001 0
-    BUY 02/02/2024 X 10 10.000001 0.01
-    """)
+    let rows = try ReportFormatterFixtureFactory.allocatedExpenses()
     for mode in [RoundingMode.perDisposal, .aggregate] {
       let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
       let report = TextReportFormatter().format(result)
@@ -163,14 +143,7 @@ final class TextReportFormatterTests: XCTestCase {
   }
 
   func testHoldingsRoundClosingCostIndependentlyOfRoundedRate() throws {
-    let rows = try InputParser.parse(content: """
-    SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.123456789
-    BUY 02/01/2024 B 1000000 0.000001 0
-    BUY 02/01/2024 C 0.1234567891 2 0
-    BUY 02/01/2024 D 1 0.000001 0
-    BUY 03/01/2024 SOLD 5 10 0
-    SELL 04/01/2024 SOLD 5 11 0
-    """)
+    let rows = try ReportFormatterFixtureFactory.fractionalHoldings()
     let result = try CGTEngine.calculate(inputData: rows)
     let report = TextReportFormatter().format(result)
     XCTAssertTrue(report.contains("A: 3 units, average cost £3.37449 per unit, total allowable cost £10.12346\n"))
@@ -180,6 +153,12 @@ final class TextReportFormatterTests: XCTestCase {
     XCTAssertTrue(report.contains("SPOUSEIN 3 of A with exact total cost £10.123456789"))
     XCTAssertEqual(result.holdings["C"]?.costBasis, Decimal.parse("0.2469135782"))
     XCTAssertFalse(report.contains("SOLD: 5 units"))
+  }
+
+  func testAggregateRateChangeLabelsBothGainsBeforeReliefs() throws {
+    let report = try TextReportFormatter().format(ReportFormatterFixtureFactory.rateChange())
+    XCTAssertTrue(report.contains(
+      "Rate-adjustment workings (before losses and exemption): gains to (and inc.) 29th October = 1.2, gains after 29th October = 0.7"))
   }
 
   func testFormats2024_2025SpecialRateChangeLine() {
@@ -250,18 +229,19 @@ final class TextReportFormatterTests: XCTestCase {
 
     let output = TextReportFormatter().format(result)
 
-    let transactionsSection = output.components(separatedBy: "# TRANSACTIONS\n\n")[1]
-      .components(separatedBy: "\n\n# ASSET EVENTS")[0]
-    XCTAssertTrue(transactionsSection.hasPrefix(
+    XCTAssertTrue(output.contains(
       """
+      # TRANSACTIONS
+
       03/01/2024 SOLD 2 of BBB at £12 with £1 expenses
       01/01/2024 BOUGHT 1 of AAA at £10 with £0 expenses
       02/01/2024 BOUGHT 3 of CCC at £11 with £0 expenses
       """))
 
-    let eventsSection = output.components(separatedBy: "# ASSET EVENTS\n\n")[1]
-    XCTAssertTrue(eventsSection.hasPrefix(
+    XCTAssertTrue(output.contains(
       """
+      # ASSET EVENTS
+
       03/03/2024 BBB DIVIDEND on 2 for £5
       31/03/2024 CCC ERI at £0.125 per unit
       01/03/2024 AAA SPLIT by 2

@@ -38,7 +38,12 @@ final class GeneratedMatchingTests: XCTestCase {
         for trades in [rows, Array(rows.reversed())] {
           let context = "seed \(start), \(mode), reversed \(trades[0].id != rows[0].id)"
           let result = try CGTEngine.calculate(transactions: trades, assetEvents: [], roundingMode: mode)
-          let sales = result.taxYearSummaries.flatMap(\.disposals)
+          XCTAssertEqual(result.taxYearSummaries.count, 1, context)
+          let year = try XCTUnwrap(result.taxYearSummaries.first, context)
+          self.assertAnnualFigures(year, mode: mode, salesInPence: [
+            (sold * salePrice, firstCost), (reserved * salePrice, secondCost)
+          ], context: context)
+          let sales = year.disposals
           guard sales.count == 2 else { return XCTFail(context) }
           XCTAssertEqual(sales[0].rawAllowableCosts, pounds(firstCost), context)
           XCTAssertEqual(sales[1].rawAllowableCosts, pounds(secondCost), context)
@@ -56,6 +61,37 @@ final class GeneratedMatchingTests: XCTestCase {
           XCTAssertEqual(result.holdings["A"]?.costBasis, pounds(closingCost), context)
         }
       }
+    }
+  }
+
+  /// Check the annual boxes independently of Decimal arithmetic and the engine's rounding helpers.
+  private func assertAnnualFigures(_ year: TaxYearSummary, mode: RoundingMode,
+                                   salesInPence sales: [(proceeds: Int, cost: Int)], context: String)
+  {
+    let proceeds = sales.map(\.proceeds)
+    let costs = sales.map(\.cost)
+    let gains = sales.map { max(0, $0.proceeds - $0.cost) }
+    let losses = sales.map { max(0, $0.cost - $0.proceeds) }
+    func down(_ pence: Int) -> Int { pence / 100 }
+    func up(_ pence: Int) -> Int { (pence + 99) / 100 }
+
+    switch mode {
+    case .perDisposal:
+      let gain = gains.map(down).reduce(0, +)
+      let loss = losses.map(up).reduce(0, +)
+      XCTAssertEqual(year.reportedProceeds, Decimal(proceeds.map(down).reduce(0, +)), context)
+      XCTAssertEqual(year.reportedAllowableCosts, Decimal(costs.map(down).reduce(0, +)), context)
+      XCTAssertEqual(year.totalGain, Decimal(gain), context)
+      XCTAssertEqual(year.totalLoss, Decimal(loss), context)
+      XCTAssertEqual(year.lossCarryForward, Decimal(max(0, loss - gain)), context)
+    case .aggregate:
+      let gain = gains.reduce(0, +)
+      let loss = losses.reduce(0, +)
+      XCTAssertEqual(year.reportedProceeds, Decimal(down(proceeds.reduce(0, +))), context)
+      XCTAssertEqual(year.reportedAllowableCosts, Decimal(up(costs.reduce(0, +))), context)
+      XCTAssertEqual(year.totalGain, Decimal(down(gain)), context)
+      XCTAssertEqual(year.totalLoss, Decimal(up(loss)), context)
+      XCTAssertEqual(year.lossCarryForward, Decimal(up(max(0, loss - gain))), context)
     }
   }
 }

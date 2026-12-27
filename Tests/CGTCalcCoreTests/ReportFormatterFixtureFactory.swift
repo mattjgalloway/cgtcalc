@@ -2,6 +2,66 @@
 import Foundation
 
 enum ReportFormatterFixtureFactory {
+  static func subpennyDistributions() throws -> [InputData] {
+    try InputParser.parse(content: """
+    BUY 01/01/2024 A 1 10 0
+    BUY 01/01/2024 B 1 10 0
+    DIVIDEND 01/02/2024 A 1 0.000001
+    CAPRETURN 01/02/2024 B 1 0.123456
+    SELL 01/03/2024 A 1 11 0
+    """)
+  }
+
+  static func breakEvenAndSmallGain() throws -> [InputData] {
+    try InputParser.parse(content: """
+    BUY 01/01/2024 EVEN 1 10 0
+    SELL 02/01/2024 EVEN 1 11 1
+    BUY 01/01/2024 SMALL 1 10 0
+    SELL 02/01/2024 SMALL 1 10.75 0
+    """)
+  }
+
+  static func wholePoundBoundaries() throws -> [InputData] {
+    try InputParser.parse(content: """
+    BUY 01/01/2024 A 1 10 0
+    SELL 01/02/2024 A 1 10 0
+    BUY 02/02/2024 A 10 10 0.01
+    BUY 01/01/2024 B 1 10.000001 0
+    SELL 01/02/2024 B 1 11 0
+    """)
+  }
+
+  static func allocatedExpenses() throws -> [InputData] {
+    try InputParser.parse(content: """
+    BUY 01/01/2024 X 1 10 0
+    SELL 01/02/2024 X 1 11.001 0
+    BUY 02/02/2024 X 10 10.000001 0.01
+    """)
+  }
+
+  static func fractionalHoldings() throws -> [InputData] {
+    try InputParser.parse(content: """
+    SPOUSEIN 01/01/2024 A 3 TOTALCOST 10.123456789
+    BUY 02/01/2024 B 1000000 0.000001 0
+    BUY 02/01/2024 C 0.1234567891 2 0
+    BUY 02/01/2024 D 1 0.000001 0
+    BUY 03/01/2024 SOLD 5 10 0
+    SELL 04/01/2024 SOLD 5 11 0
+    """)
+  }
+
+  static func rateChange() throws -> CalculationResult {
+    let rows = try InputParser.parse(content: """
+    BUY 29/10/2024 A 1 10 0
+    SELL 29/10/2024 A 1 11.20 0
+    BUY 29/10/2024 C 1 10 0
+    SELL 29/10/2024 C 1 9.75 0
+    BUY 30/10/2024 B 1 10 0
+    SELL 30/10/2024 B 1 10.70 0
+    """)
+    return try CGTEngine.calculate(inputData: rows, roundingMode: .aggregate)
+  }
+
   static func fractionalDisposal() throws -> CalculationResult {
     let rows = try InputParser.parse(content: """
     BUY 01/01/2024 TEST 1 19 0

@@ -7,67 +7,22 @@ final class TaxYearTests: XCTestCase {
     try DateParser.parse(value)
   }
 
-  func testTaxYearFromDate_BeforeApril6() throws {
-    // April 5, 2020 should be tax year 2019/2020
-    let parsedDate = try self.date("05/04/2020")
-    let taxYear = TaxYear.from(date: parsedDate)
-    XCTAssertEqual(taxYear.startYear, 2019)
-    XCTAssertEqual(taxYear.label, "2019/2020")
-  }
+  func testTaxYearBoundariesAreInclusiveUTCDays() throws {
+    let year = TaxYear(startYear: 2019)
+    XCTAssertEqual(year.label, "2019/2020")
+    XCTAssertEqual(year.startDate, try self.date("06/04/2019"))
+    XCTAssertEqual(year.endDate, try self.date("05/04/2020"))
 
-  func testTaxYearFromDate_AfterApril6() throws {
-    // April 6, 2020 should be tax year 2020/2021
-    let parsedDate = try self.date("06/04/2020")
-    let taxYear = TaxYear.from(date: parsedDate)
-    XCTAssertEqual(taxYear.startYear, 2020)
-    XCTAssertEqual(taxYear.label, "2020/2021")
-  }
-
-  func testTaxYearFromDate_MidYear() throws {
-    // Mid-year should be in the correct tax year
-    // January 2020 is in tax year 2019/2020
-    let parsedDate = try self.date("15/01/2020")
-    let taxYear = TaxYear.from(date: parsedDate)
-    XCTAssertEqual(taxYear.startYear, 2019)
-    XCTAssertEqual(taxYear.label, "2019/2020")
-  }
-
-  func testTaxYearFromDate_April5Boundary() throws {
-    // Test exact boundary: April 5
-    let parsedDate = try self.date("05/04/2021")
-    let taxYear = TaxYear.from(date: parsedDate)
-    XCTAssertEqual(taxYear.startYear, 2020)
-  }
-
-  func testTaxYearFromDate_April6Boundary() throws {
-    // Test exact boundary: April 6
-    let parsedDate = try self.date("06/04/2021")
-    let taxYear = TaxYear.from(date: parsedDate)
-    XCTAssertEqual(taxYear.startYear, 2021)
-  }
-
-  func testTaxYearContains() throws {
-    let taxYear = TaxYear(startYear: 2019)
-
-    // Start date (April 6) should be included
-    let startDate = try self.date("06/04/2019")
-    XCTAssertTrue(taxYear.contains(startDate))
-
-    // End date (April 5) should be included
-    let endDate = try self.date("05/04/2020")
-    XCTAssertTrue(taxYear.contains(endDate))
-
-    // Mid-year should be included
-    let midDate = try self.date("01/01/2020")
-    XCTAssertTrue(taxYear.contains(midDate))
-
-    // Before tax year should not be included
-    let beforeDate = try self.date("05/04/2019")
-    XCTAssertFalse(taxYear.contains(beforeDate))
-
-    // After tax year should not be included
-    let afterDate = try self.date("06/04/2020")
-    XCTAssertFalse(taxYear.contains(afterDate))
+    for (day, expectedStart) in [
+      ("05/04/2019", 2018), ("06/04/2019", 2019), ("01/01/2020", 2019),
+      ("05/04/2020", 2019), ("06/04/2020", 2020)
+    ] {
+      let midnight = try self.date(day)
+      for instant in [midnight, midnight.addingTimeInterval(86399)] {
+        XCTAssertEqual(TaxYear.from(date: instant).startYear, expectedStart, day)
+        XCTAssertEqual(year.contains(instant), expectedStart == 2019, day)
+      }
+    }
   }
 
   func testTaxYearComparison() {
@@ -78,42 +33,24 @@ final class TaxYearTests: XCTestCase {
     XCTAssertFalse(taxYear2020 < taxYear2019)
   }
 
-  func testTaxYearLabel() {
-    let taxYear = TaxYear(startYear: 2019)
-    XCTAssertEqual(taxYear.label, "2019/2020")
-  }
-
-  func testTaxYearStartDate() throws {
-    let taxYear = TaxYear(startYear: 2019)
-    let expected = try self.date("06/04/2019")
-    XCTAssertEqual(taxYear.startDate, expected)
-  }
-
-  func testTaxYearEndDate() throws {
-    let taxYear = TaxYear(startYear: 2019)
-    let expected = try self.date("05/04/2020")
-    XCTAssertEqual(taxYear.endDate, expected)
-  }
-
-  func testBuiltInCoverageMatchesDocumentedDisposalYears() throws {
+  func testBuiltInExemptionsForEachSupportedYear() throws {
+    // Annual exempt amounts for individuals.
+    // https://www.gov.uk/guidance/capital-gains-tax-rates-and-allowances
+    // https://www.legislation.gov.uk/ukpga/2014/26/part/1/chapter/1/crossheading/capital-gains-tax
+    let amounts: [(Int, Decimal)] = [
+      (2013, 10900), (2014, 11000), (2015, 11100), (2016, 11100), (2017, 11300),
+      (2018, 11700), (2019, 12000), (2020, 12300), (2021, 12300), (2022, 12300),
+      (2023, 6000), (2024, 3000), (2025, 3000), (2026, 3000)
+    ]
     let provider = BuiltInTaxRateProvider()
-    for year in 2013 ... 2026 {
-      XCTAssertNotNil(provider.rates(for: TaxYear(startYear: year)))
+    for (start, exemption) in amounts {
+      let year = TaxYear(startYear: start)
+      XCTAssertEqual(provider.rates(for: year)?.exemption, exemption, year.label)
+      XCTAssertEqual(try TaxRateLookup.rates(for: year).exemption, exemption, year.label)
     }
     for day in ["05/04/2013", "06/04/2027"] {
       XCTAssertNil(try provider.rates(for: TaxYear.from(date: self.date(day))))
     }
-  }
-
-  func testTaxRatesInclude2026_2027() throws {
-    let rates = try TaxRateLookup.rates(for: TaxYear(startYear: 2026))
-    XCTAssertEqual(rates.exemption, 3000)
-  }
-
-  func testLastDayIncludesTimesAfterMidnight() throws {
-    let instant = try self.date("05/04/2024").addingTimeInterval(86399)
-    XCTAssertTrue(TaxYear.from(date: instant).contains(instant))
-    XCTAssertFalse(TaxYear.from(date: instant).contains(instant.addingTimeInterval(1)))
   }
 
   func testMissingLegacyRatesIdentifyTheBuiltInTable() {
