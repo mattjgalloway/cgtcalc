@@ -287,7 +287,11 @@ Regression standard:
 
 ### Precision guarantees and limits
 
-These are the accounting invariants we aim to maintain for supported inputs. They apply to both reporting modes unless a row names one mode. The numeric limits below qualify what the engine can guarantee.
+**Priority for future work.** Check each tax year's SA108 figures under the selected rounding mode using realistic trade histories. Compare each box separately, since errors can cancel in the net gain. Follow any affected pool balance, transfer basis or carried loss into later years.
+
+Before extending the arithmetic, demonstrate a realistic case where an error changes a reported figure, corrupts a balance or prevents a valid calculation. Use extreme inputs such as 39-digit quantities to check that the calculator fails safely. They do not set a minimum precision requirement. Keep full practical `Decimal` precision in calculations and shorten displayed workings where helpful.
+
+The following accounting invariants apply to both reporting modes unless a row names one mode. The numeric limits below qualify what the engine can guarantee.
 
 | Where | Expected result | Regression example |
 | --- | --- | --- |
