@@ -39,4 +39,51 @@ struct CostAllocation {
   func share(from start: Decimal, to end: Decimal) -> Decimal {
     self.through(end) - self.through(start)
   }
+
+  /// Prefer exact cumulative endpoints from the original price. Multiplying a
+  /// rounded draw by another fraction can change a break-even disposal.
+  func portions(for weights: [Decimal], original: AllocationRatio?, limitedBySource: Bool = false) throws -> [Decimal] {
+    guard self.cost.isFinite, self.cost >= 0 else { throw ArithmeticRangeError() }
+    if weights.count == 1 { return [self.cost] }
+    guard self.cost > 0 else { return weights.map { _ in 0 } }
+    var through: Decimal = 0
+    var previous: Decimal = 0
+    let amounts = weights.map { weight in
+      through += weight
+      let endpoint = through >= self.quantity ? self.cost
+        : original?.share(through, of: self.quantity)?.exactValue ?? self.through(through)
+      let amount = endpoint - previous
+      previous = endpoint
+      return amount
+    }
+
+    func valid(_ parts: [Decimal]) -> Bool {
+      zip(parts, weights).allSatisfy { part, weight in
+        part.isFinite && (weight == 0 ? part == 0 : part > 0)
+          && (!limitedBySource || part <= weight)
+      }
+    }
+    if valid(amounts), amounts.reduce(0,+) == self.cost { return amounts }
+
+    // Coincident endpoints can hide a real source. Price small amounts directly.
+    // The largest transfer comes last, so it can absorb residue without changing
+    // an exact sale. For explanatory rows use the largest source instead.
+    guard let largest = weights.indices.max(by: { weights[$0] < weights[$1] }) else {
+      throw ArithmeticRangeError()
+    }
+    let residual = limitedBySource ? largest : weights.count - 1
+    var precise = amounts
+    var balance = self.cost
+    for index in weights.indices where index != residual {
+      let exact = original?.share(weights[index], of: self.quantity)?.exactValue
+      let part = exact ?? self.cost.prorated(weights[index], outOf: self.quantity)
+      let next = balance - part
+      // For a recurring share, record the debit that actually reduced the balance.
+      precise[index] = exact ?? (next < balance ? balance - next : part)
+      balance = next
+    }
+    precise[residual] = balance
+    guard valid(precise), precise.reduce(0,+) == self.cost else { throw ArithmeticRangeError() }
+    return precise
+  }
 }

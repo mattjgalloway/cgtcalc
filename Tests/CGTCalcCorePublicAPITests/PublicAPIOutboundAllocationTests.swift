@@ -1,0 +1,156 @@
+import CGTCalcCore
+import Foundation
+import XCTest
+
+final class PublicAPIOutboundAllocationTests: XCTestCase {
+  func testMixedOutboundsPreserveRealSmallMatchesWithoutInventingARestructure() throws {
+    for (first, second, last) in [
+      ("1", "1", "1"),
+      ("0.9999999999999999999999999", "0.0000000000000000000000001", "2")
+    ] {
+      for date in ["01/05/2024", "01/01/2024"] {
+        let text = """
+        BUY \(date) A \(first) 1 0
+        BUY 02/05/2024 A \(second) 1 0
+        BUY 03/05/2024 A \(last) 1 0
+        SELL 01/05/2024 A 1 1 0
+        SPOUSEOUT 01/05/2024 A 2
+        """
+        for order in [text, text.split(separator: "\n").reversed().joined(separator: "\n")] {
+          for mode in [RoundingMode.perDisposal, .aggregate] {
+            let result = try CGTEngine.calculate(inputData: InputParser.parse(content: order), roundingMode: mode)
+            let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+            let matches = sale.bedAndBreakfastMatches
+            XCTAssertTrue(matches.allSatisfy { $0.quantity == $0.buyDateQuantity && $0.quantity > 0 })
+            XCTAssertTrue(matches.allSatisfy { $0.cost > 0 })
+            XCTAssertFalse(TextReportFormatter().format(result).contains("restructure multiplier"))
+            XCTAssertEqual(sale.rawGain, 0)
+            XCTAssertEqual(result.lossCarryForward, 0)
+            XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 2)
+            XCTAssertEqual(result.holdings["A"]?.quantity, 0)
+            _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                      transactions: result.transactions, assetEvents: result.assetEvents,
+                                      holdings: result.holdings, spouseTransfersOut: result.spouseTransfersOut)
+          }
+        }
+      }
+    }
+  }
+
+  func testSaleDoesNotExceedCapacityOfASmallPurchase() throws {
+    let rows = try InputParser.parse(content: """
+    SELL 01/05/2024 A 1.7 1 0
+    SPOUSEOUT 01/05/2024 A 0.3
+    BUY 02/05/2024 A 0.0000000000000000000000006 1 0
+    BUY 03/05/2024 A 1.9999999999999999999999994 1 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      let tiny = Decimal(sign: .plus, exponent: -26, significand: 51)
+      XCTAssertEqual(sale.bedAndBreakfastMatches.first?.buyDateQuantity, tiny)
+      XCTAssertEqual(sale.bedAndBreakfastMatches.first?.cost, tiny)
+      XCTAssertEqual(sale.rawGain, 0)
+      _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                transactions: result.transactions, assetEvents: result.assetEvents)
+    }
+  }
+
+  func testSmallTransferRetainsItsCostAndRoundTripsThroughTheRecipientInput() throws {
+    for coefficient in [1, 14, 16] {
+      let tiny = Decimal(sign: .plus, exponent: -25, significand: Decimal(coefficient))
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 A 1 1 0
+      SELL 01/05/2024 A \(1 - tiny) 1 0
+      SPOUSEOUT 01/05/2024 A \(tiny)
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+        XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 0)
+        XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, tiny)
+        let report = TextReportFormatter().format(result)
+        let marker = "Recipient input: "
+        let line = try XCTUnwrap(report.split(separator: "\n").first { $0.contains(marker) })
+        let input = try XCTUnwrap(line.components(separatedBy: marker).last)
+        let recipientRows = try InputParser.parse(content: input + "\nSELL 03/05/2024 A \(tiny) 1 0")
+        let received = try CGTEngine.calculate(inputData: recipientRows, roundingMode: mode)
+        XCTAssertEqual(received.taxYearSummaries.first?.disposals.first?.rawGain, 0)
+      }
+    }
+  }
+
+  func testRecurringDrawIsDividedOnTheOriginalPoolRatio() throws {
+    for transfers in [
+      "SPOUSEOUT 01/05/2024 A 1",
+      "SPOUSEOUT 01/05/2024 A 0.00000000000000000000000001\nSPOUSEOUT 01/05/2024 A 0.99999999999999999999999999"
+    ] {
+      let rows = try InputParser.parse(content: """
+      BUY 01/01/2024 A 6 1 4
+      SELL 01/05/2024 A 3 2 1
+      \(transfers)
+      """)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+        let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+        // The pool debit is £20/3. The sale receives £5 and pays £1 expenses.
+        XCTAssertEqual(sale.rawGain, 0)
+        XCTAssertEqual(sale.section104Matches.first?.cost, 5)
+        XCTAssertEqual(result.lossCarryForward, 0)
+        let remaining = try XCTUnwrap(result.holdings["A"]?.costBasis)
+        XCTAssertTrue(result.spouseTransfersOut.allSatisfy { $0.costBasis > 0 })
+        let transferred = result.spouseTransfersOut.reduce(Decimal.zero) { $0 + $1.costBasis }
+        XCTAssertEqual(remaining + transferred + 5, 10)
+      }
+    }
+  }
+
+  func testSmallRestructuredPurchaseRetainsItsConversionRatio() throws {
+    let rows = try InputParser.parse(content: """
+    SELL 01/05/2024 A 1.7 1 0
+    SPOUSEOUT 01/05/2024 A 0.3
+    SPLIT 02/05/2024 A 2
+    BUY 03/05/2024 A 0.0000000000000000000000028 1 0
+    BUY 04/05/2024 A 3.9999999999999999999999972 1 0
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+    XCTAssertEqual(sale.bedAndBreakfastMatches.map(\.restructureMultiplier), [2, 2])
+  }
+
+  func testFullyEqualisedSourceStaysFreeWhenDividingSaleAndTransfer() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 2 3 0
+    SELL 01/05/2024 A 1 0 0
+    SPOUSEOUT 01/05/2024 A 1
+    BUY 02/05/2024 A 2 10 0
+    CAPRETURN 03/05/2024 A 2 20
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    let match = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first?.bedAndBreakfastMatches.first)
+    XCTAssertEqual(match.eventAdjustment, -10)
+    XCTAssertEqual(match.cost, 0)
+    XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 0)
+    XCTAssertEqual(result.holdings["A"]?.costBasis, 6)
+  }
+
+  func testRealRestructureAndExpenseSurviveMixedAllocation() throws {
+    let rows = try InputParser.parse(content: """
+    SELL 01/05/2024 A 1 10 0.000000000000000000000001
+    SPOUSEOUT 01/05/2024 A 2
+    SPLIT 02/05/2024 A 3
+    BUY 03/05/2024 A 9 3 3
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let year = try XCTUnwrap(result.taxYearSummaries.first)
+      let sale = try XCTUnwrap(year.disposals.first)
+      XCTAssertEqual(sale.bedAndBreakfastMatches.first?.quantity, 1)
+      XCTAssertEqual(sale.bedAndBreakfastMatches.first?.buyDateQuantity, 3)
+      XCTAssertEqual(sale.rawGain, Decimal(sign: .minus, exponent: -24, significand: 1))
+      XCTAssertEqual(year.totalLoss, 1)
+      XCTAssertEqual(result.lossCarryForward, 1)
+      XCTAssertEqual(result.spouseTransfersOut.first?.costBasis, 20)
+      XCTAssertTrue(TextReportFormatter().format(result).contains("restructure multiplier 3"))
+    }
+  }
+}

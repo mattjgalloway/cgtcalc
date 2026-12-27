@@ -138,8 +138,9 @@ Regression standard:
 - Status: project interpretation based on same-day disposal treatment plus spouse transfers being disposals for identification purposes.
 - Allocation rule:
   - shared matches are allocated back to individual same-day outbounds pro rata by quantity
+  - use the original combined proportion when it gives an exact cumulative amount. Reserve any final division remainder for the last transfer. Collapsed or over-allocated source rows are recalculated at higher precision, keeping sale and purchase quantities equal unless a restructure changed the basis (PublicAPIOutboundAllocationTests).
 - Code:
-  - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
+  - `Sources/CGTCalcCore/Calculator/OutboundDay.swift`
 - Tests:
   - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSameDaySellAndSpouseOutUseCombinedIdentificationRegardlessOfSourceOrder`
   - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/SameDaySellAndSpouseOutSellFirst.txt`
