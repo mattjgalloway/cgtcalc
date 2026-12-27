@@ -79,7 +79,9 @@ extension ReportDocument {
         if let totalCost = tx.explicitTotalCost {
           return "\(date) SPOUSEIN \(units) with exact total cost £\(totalCost.string)"
         }
-        return "\(date) SPOUSEIN \(units) at £\(tx.reportPricing.price.string) per unit"
+        let pricing = tx.reportPricing
+        let fees = pricing.expenses == 0 ? "" : " with £\(pricing.expenses.string) expenses"
+        return "\(date) SPOUSEIN \(units) at £\(pricing.price.string) per unit\(fees)"
       case .spouseOut:
         return "\(date) SPOUSEOUT \(units)"
       }

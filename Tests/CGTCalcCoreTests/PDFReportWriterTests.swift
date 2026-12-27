@@ -5,6 +5,15 @@ import XCTest
   import PDFKit
 
   final class PDFReportWriterTests: XCTestCase {
+    func testIncomingTransferRetainsSeparateExpensesInPDF() throws {
+      let transfer = Transaction(type: .spouseIn, date: TestSupport.date("01/01/2024"), asset: "A",
+                                 quantity: 2, price: 3, expenses: 0.000001)
+      let result = try CGTEngine.calculate(transactions: [transfer], assetEvents: [])
+      let report = try self.extractPDFSnapshotText(from: self.renderPDF(result))
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertTrue(report.contains("SPOUSEIN 2 of A at £3 per unit with £0.000001 expenses"))
+    }
+
     func testERIRateAndEligibleUnitsAreVisibleInPDF() throws {
       let rows = try InputParser.parse(content: """
       BUY 01/01/2024 A 10 10 0

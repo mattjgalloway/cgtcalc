@@ -2,6 +2,25 @@
 import XCTest
 
 final class TextReportFormatterTests: XCTestCase {
+  func testIncomingTransferShowsOnlyExpensesAddedToBasis() throws {
+    let day = TestSupport.date("01/01/2024")
+    let fee = Decimal(sign: .plus, exponent: -6, significand: 1)
+    let rows = [
+      Transaction(type: .spouseIn, date: day, asset: "A", quantity: 2, price: 3, expenses: fee),
+      Transaction(type: .spouseIn, date: day, asset: "B", quantity: 2, price: 3, expenses: fee, explicitTotalCost: 7),
+      Transaction(type: .spouseIn, date: day, asset: "C", quantity: 2, price: 3, expenses: 0)
+    ]
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(transactions: rows, assetEvents: [], roundingMode: mode)
+      let lines = TextReportFormatter().format(result).split(separator: "\n")
+      XCTAssertEqual(result.holdings["A"]?.costBasis, 6 + fee)
+      XCTAssertTrue(lines.contains("01/01/2024 SPOUSEIN 2 of A at £3 per unit with £0.000001 expenses"))
+      XCTAssertEqual(result.holdings["B"]?.costBasis, 7)
+      XCTAssertTrue(lines.contains("01/01/2024 SPOUSEIN 2 of B with exact total cost £7"))
+      XCTAssertTrue(lines.contains("01/01/2024 SPOUSEIN 2 of C at £3 per unit"))
+    }
+  }
+
   func testSourceDistributionsRetainSubpennyAmounts() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/01/2024 A 1 10 0
