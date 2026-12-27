@@ -1,7 +1,7 @@
 @testable import CGTCalcCore
 import XCTest
 
-final class Section104ProcessorTests: XCTestCase {
+final class Section104PoolTests: XCTestCase {
   private let tolerance = QuantityMaths.arithmeticDustTolerance
 
   func testSellingEntireRepeatingAveragePoolConsumesExactCost() throws {
@@ -9,135 +9,170 @@ final class Section104ProcessorTests: XCTestCase {
       TestSupport.buy("01/01/2020", "TEST", 1, 10, 0),
       TestSupport.buy("02/01/2020", "TEST", 2, 45, 0)
     ]
-    let holding = try self.makeHolding(buys: buys)
+    var holding = try self.makeHolding(buys: buys)
 
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(3), holding: holding)
-    let remaining = Section104Processor.applying(draw, to: holding)
+    let draw = holding.draw(UnitBalance(3))
 
     XCTAssertEqual(draw.matches.reduce(Decimal(0)) { $0 + $1.cost }, 100)
-    XCTAssertEqual(remaining.costBasis, 0)
+    XCTAssertEqual(holding.costBasis, 0)
   }
 
-  func testMakeMatchesReconcilesDifferenceExactlyAtTolerance() throws {
-    let holding = try self.makeHolding(quantity: 10, price: 10)
-    let draw = Section104Processor.draw(
-      quantityNeeded: UnitBalance(10 + self.tolerance),
-      holding: holding)
+  func testDrawReconcilesDifferenceExactlyAtTolerance() throws {
+    let available: Decimal = 10
+    var holding = try self.makeHolding(quantity: available, price: 10)
+    let draw = holding.draw(UnitBalance(10 + self.tolerance))
 
     XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10 + self.tolerance)
-    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, available * 10)
   }
 
-  func testMakeMatchesDoesNotReconcileDifferenceBeyondTolerance() throws {
+  func testDrawDoesNotReconcileDifferenceBeyondTolerance() throws {
     let beyondTolerance = try XCTUnwrap(Decimal.parse("0.0000000100000001"))
-    let holding = try self.makeHolding(quantity: 10, price: 10)
-    let draw = Section104Processor.draw(
-      quantityNeeded: UnitBalance(10 + beyondTolerance),
-      holding: holding)
+    var holding = try self.makeHolding(quantity: 10, price: 10)
+    let draw = holding.draw(UnitBalance(10 + beyondTolerance))
 
     XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10)
   }
 
-  func testMakeMatchesReconcilesPoolSlightlyBelowRequestedQuantity() throws {
+  func testDrawReconcilesPoolSlightlyBelowRequestedQuantity() throws {
     let available = 10 - self.tolerance
-    let holding = try self.makeHolding(quantity: available, price: 10)
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(10), holding: holding)
-    let remaining = Section104Processor.applying(draw, to: holding)
+    var holding = try self.makeHolding(quantity: available, price: 10)
+    let draw = holding.draw(UnitBalance(10))
 
     XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10)
-    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
-    XCTAssertEqual(remaining.quantity, 0)
-    XCTAssertEqual(remaining.costBasis, 0)
-    XCTAssertTrue(remaining.pool.isEmpty)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, available * 10)
+    XCTAssertEqual(holding.quantity, 0)
+    XCTAssertEqual(holding.costBasis, 0)
+    XCTAssertTrue(holding.pool.isEmpty)
   }
 
-  func testMakeMatchesReconcilesPoolSlightlyAboveRequestedQuantity() throws {
+  func testDrawReconcilesPoolSlightlyAboveRequestedQuantity() throws {
     let available = 10 + self.tolerance
-    let holding = try self.makeHolding(quantity: available, price: 10)
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(10), holding: holding)
-    let remaining = Section104Processor.applying(draw, to: holding)
+    var holding = try self.makeHolding(quantity: available, price: 10)
+    let draw = holding.draw(UnitBalance(10))
 
     XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.quantity }, 10)
-    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, holding.costBasis)
-    XCTAssertEqual(remaining.quantity, 0)
-    XCTAssertEqual(remaining.costBasis, 0)
-    XCTAssertTrue(remaining.pool.isEmpty)
+    XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, available * 10)
+    XCTAssertEqual(holding.quantity, 0)
+    XCTAssertEqual(holding.costBasis, 0)
+    XCTAssertTrue(holding.pool.isEmpty)
   }
 
-  func testMakeMatchesDoesNotMatchToleranceSizedRequestAgainstEmptyPool() {
-    let draw = Section104Processor.draw(
-      quantityNeeded: UnitBalance(self.tolerance),
-      holding: Section104Pool())
+  func testDrawDoesNotMatchToleranceSizedRequestAgainstEmptyPool() {
+    var holding = Section104Pool()
+    let draw = holding.draw(UnitBalance(self.tolerance))
 
     XCTAssertTrue(draw.matches.isEmpty)
   }
 
   func testPartialDisposalDoesNotConsumeCompletePoolCostBasis() throws {
-    let holding = try self.makeHolding(quantity: 10, price: 10)
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(4), holding: holding)
-    let remaining = Section104Processor.applying(draw, to: holding)
+    var holding = try self.makeHolding(quantity: 10, price: 10)
+    let draw = holding.draw(UnitBalance(4))
 
     XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, 40)
-    XCTAssertEqual(remaining.quantity, 6)
-    XCTAssertEqual(remaining.costBasis, 60)
+    XCTAssertEqual(holding.quantity, 6)
+    XCTAssertEqual(holding.costBasis, 60)
   }
 
   func testFullPoolReconciliationAdjustsOnlyFinalProvenanceLot() throws {
     let firstBuy = TestSupport.buy("01/01/2020", "TEST", 4, 10, 0, sourceOrder: 0)
     let secondBuy = TestSupport.buy("02/01/2020", "TEST", 6, 10, 0, sourceOrder: 1)
-    let holding = try self.makeHolding(buys: [firstBuy, secondBuy])
-    let draw = Section104Processor.draw(
-      quantityNeeded: UnitBalance(10 + self.tolerance),
-      holding: holding)
-    let remaining = Section104Processor.applying(draw, to: holding)
+    var holding = try self.makeHolding(buys: [firstBuy, secondBuy])
+    let draw = holding.draw(UnitBalance(10 + self.tolerance))
 
     XCTAssertEqual(draw.matches.count, 2)
     XCTAssertEqual(draw.matches[0].quantity, 4)
     XCTAssertEqual(draw.matches[1].quantity, 6 + self.tolerance)
     XCTAssertEqual(draw.matches.reduce(0) { $0 + $1.cost }, 100)
-    XCTAssertEqual(remaining.quantity, 0)
-    XCTAssertEqual(remaining.costBasis, 0)
-    XCTAssertTrue(remaining.pool.isEmpty)
+    XCTAssertEqual(holding.quantity, 0)
+    XCTAssertEqual(holding.costBasis, 0)
+    XCTAssertTrue(holding.pool.isEmpty)
   }
 
-  func testMakeMatchesUsesPoolAverageCost() throws {
+  func testDrawUsesPoolAverageCost() throws {
     let buy1 = TestSupport.buy("01/01/2019", "TEST", 100, 10, 0, sourceOrder: 0)
     let buy2 = TestSupport.buy("01/02/2019", "TEST", 100, 12, 0, sourceOrder: 1)
-    let holding = try self.makeHolding(buys: [buy1, buy2])
+    var holding = try self.makeHolding(buys: [buy1, buy2])
 
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(50), holding: holding)
+    let draw = holding.draw(UnitBalance(50))
 
     XCTAssertEqual(draw.matches.count, 1)
     XCTAssertEqual(draw.matches[0].quantity, 50)
     XCTAssertEqual(draw.matches[0].cost, 550, accuracy: 0.00001)
   }
 
-  func testApplyMatchesReducesHoldingQuantityCostAndPool() throws {
+  func testDrawReducesHoldingQuantityCostAndPool() throws {
     let buy1 = TestSupport.buy("01/01/2019", "TEST", 100, 10, 0, sourceOrder: 0)
     let buy2 = TestSupport.buy("01/02/2019", "TEST", 100, 12, 0, sourceOrder: 1)
-    let holding = try self.makeHolding(buys: [buy1, buy2])
+    var holding = try self.makeHolding(buys: [buy1, buy2])
 
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(150), holding: holding)
-    let updatedHolding = Section104Processor.applying(draw, to: holding)
+    let draw = holding.draw(UnitBalance(150))
+    XCTAssertEqual(draw.quantity, 150)
 
-    XCTAssertEqual(updatedHolding.quantity, 50)
-    XCTAssertEqual(updatedHolding.costBasis, 550, accuracy: 0.00001)
-    XCTAssertEqual(updatedHolding.pool[0].quantity, 0)
-    XCTAssertEqual(updatedHolding.pool[1].quantity, 50)
+    XCTAssertEqual(holding.quantity, 50)
+    XCTAssertEqual(holding.costBasis, 550, accuracy: 0.00001)
+    XCTAssertEqual(holding.pool[0].quantity, 0)
+    XCTAssertEqual(holding.pool[1].quantity, 50)
   }
 
-  func testMakeMatchesUsesSourceOrderForSameDateBuys() throws {
+  func testDrawUsesSourceOrderForSameDateBuys() throws {
     let buy1 = TestSupport.buy("01/01/2019", "TEST", 100, 10, 0, sourceOrder: 1)
     let buy2 = TestSupport.buy("01/01/2019", "TEST", 100, 12, 0, sourceOrder: 0)
-    let holding = try self.makeHolding(buys: [buy1, buy2])
+    var holding = try self.makeHolding(buys: [buy1, buy2])
 
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(150), holding: holding)
+    let draw = holding.draw(UnitBalance(150))
 
     XCTAssertEqual(draw.matches.count, 2)
     XCTAssertEqual(draw.matches[0].sourceOrder, 0)
     XCTAssertEqual(draw.matches[0].quantity, 100)
     XCTAssertEqual(draw.matches[1].sourceOrder, 1)
     XCTAssertEqual(draw.matches[1].quantity, 50)
+  }
+
+  func testDrawResumesAtFirstLiveSourceThroughRescalingAndClosure() throws {
+    let a = TestSupport.buy("01/01/2024", "A", 3, 10, 0)
+    let b = TestSupport.buy("02/01/2024", "A", 5, 10, 0)
+    let c = TestSupport.buy("04/01/2024", "A", 3, 5, 0)
+    var pool = try self.makeHolding(buys: [b, a])
+    let initial = pool.draw(UnitBalance(4))
+    XCTAssertEqual(initial.matches.map(\.transactionId), [a.id, b.id])
+    XCTAssertEqual(initial.matches.map(\.quantity), [3, 1])
+
+    let split = AssetEvent(date: TestSupport.date("03/01/2024"), asset: "A", kind: .split(multiplier: 2))
+    try pool.rescale(by: XCTUnwrap(UnitRatio(split)))
+    try pool.deposit(AcquisitionDay([c]))
+    let next = pool.draw(UnitBalance(9))
+    XCTAssertEqual(next.matches.map(\.transactionId), [b.id, c.id])
+    XCTAssertEqual(next.matches.map(\.quantity), [8, 1])
+    XCTAssertEqual(next.cost, 45)
+    XCTAssertEqual(pool.closingHolding().pool.map(\.quantity), [0, 0, 2])
+    XCTAssertEqual(pool.closingHolding().pool.map(\.cost), [0, 0, 10])
+
+    let exit = pool.draw(UnitBalance(2))
+    XCTAssertEqual(exit.matches.map(\.transactionId), [c.id])
+    XCTAssertEqual(exit.cost, 10)
+    XCTAssertTrue(pool.pool.isEmpty)
+    let reopened = TestSupport.buy("05/01/2024", "A", 1, 9, 0)
+    try pool.deposit(AcquisitionDay([reopened]))
+    let final = pool.draw(UnitBalance(1))
+    XCTAssertEqual(final.matches.map(\.transactionId), [reopened.id])
+    XCTAssertEqual(final.cost, 9)
+    XCTAssertEqual(initial.matches.map(\.poolCost), [80, 80])
+  }
+
+  func testTiedSourceOrdersAndTinyRemainderSurviveASecondDraw() throws {
+    let date = TestSupport.date("01/01/2024")
+    let ids = try ["01", "02"].map { try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-0000000000" + $0)) }
+    let buys = ids.map { Transaction(id: $0, sourceOrder: 1, type: .buy, date: date, asset: "A",
+                                     quantity: 1, price: 10, expenses: 0) }
+    var pool = try self.makeHolding(buys: Array(buys.reversed()))
+    let dust = Decimal(sign: .plus, exponent: -18, significand: 1)
+    let first = pool.draw(UnitBalance(1 - dust))
+    XCTAssertEqual(first.matches.map(\.transactionId), [ids[0]])
+    let second = pool.draw(UnitBalance(1 + dust))
+    XCTAssertEqual(second.matches.map(\.transactionId), ids)
+    XCTAssertEqual(second.matches.map(\.quantity), [dust, 1])
+    XCTAssertEqual(first.cost + second.cost, 20)
   }
 
   private func makeHolding(quantity: Decimal, price: Decimal) throws -> Section104Pool {
@@ -152,46 +187,25 @@ final class Section104ProcessorTests: XCTestCase {
     return holding
   }
 
-  func testApplyRestructureEventsIgnoresNonRestructureEventTypes() {
-    let initialHolding = Section104Pool(
-      units: UnitBalance(100),
-      costBasis: 500,
-      pool: [
-        Section104Pool.Source(transactionId: UUID(), units: UnitBalance(100), date: TestSupport.date("01/01/2019"))
-      ])
-    let events = [
-      TestSupport.capReturn("02/01/2019", "TEST", 100, 10),
-      TestSupport.dividend("03/01/2019", "TEST", 100, 20)
-    ]
-
-    let updated = Section104Processor.applyRestructureEvents(events, to: initialHolding)
-
-    XCTAssertEqual(updated.quantity, 100)
-    XCTAssertEqual(updated.costBasis, 500)
-    XCTAssertEqual(updated.pool.count, 1)
-    XCTAssertEqual(updated.pool[0].quantity, 100)
-    XCTAssertEqual(Section104Processor.closingHolding(updated).pool[0].poolQuantity, 100)
+  func testOnlyRestructuresSupplyAUnitRatio() {
+    XCTAssertNil(UnitRatio(TestSupport.capReturn("02/01/2019", "TEST", 100, 10)))
+    XCTAssertNil(UnitRatio(TestSupport.dividend("03/01/2019", "TEST", 100, 20)))
   }
 
-  func testApplyRestructureEventsSupportsExactRatioRestruct() {
-    let initialHolding = Section104Pool(
-      units: UnitBalance(30),
-      costBasis: 300,
-      pool: [
-        Section104Pool.Source(transactionId: UUID(), units: UnitBalance(30), date: TestSupport.date("01/01/2019"))
-      ])
+  func testExactRestructureRescalesLiveSources() throws {
+    var updated = try self.makeHolding(quantity: 30, price: 10)
     let restruct = AssetEvent(
       date: TestSupport.date("02/01/2019"),
       asset: "TEST",
       oldUnits: 3,
       newUnits: 7)
 
-    let updated = Section104Processor.applyRestructureEvents([restruct], to: initialHolding)
+    try updated.rescale(by: XCTUnwrap(UnitRatio(restruct)))
 
     XCTAssertEqual(updated.quantity, 70, accuracy: 0.00001)
     XCTAssertEqual(updated.costBasis, 300, accuracy: 0.00001)
     XCTAssertEqual(updated.pool[0].quantity, 70, accuracy: 0.00001)
-    XCTAssertEqual(Section104Processor.closingHolding(updated).pool[0].poolQuantity, 70, accuracy: 0.00001)
+    XCTAssertEqual(updated.closingHolding().pool[0].poolQuantity, 70, accuracy: 0.00001)
   }
 
   func testFullPoolPriceIsInvariantUnderBuyPermutation() throws {
@@ -267,11 +281,10 @@ final class Section104ProcessorTests: XCTestCase {
   }
 
   func testClosingPricesDoNotRewriteHistoricalDraws() throws {
-    let initial = try self.makeHolding(quantity: 3, price: 10)
-    let draw = Section104Processor.draw(quantityNeeded: UnitBalance(1), holding: initial)
-    var after = Section104Processor.applying(draw, to: initial)
-    after.adjustCost(by: 4)
-    let closing = Section104Processor.closingHolding(after)
+    var initial = try self.makeHolding(quantity: 3, price: 10)
+    let draw = initial.draw(UnitBalance(1))
+    initial.adjustCost(by: 4)
+    let closing = initial.closingHolding()
     XCTAssertEqual(draw.matches.first?.cost, 10)
     XCTAssertEqual(draw.matches.first?.poolCost, 30)
     XCTAssertEqual(closing.pool.first?.cost, 24)

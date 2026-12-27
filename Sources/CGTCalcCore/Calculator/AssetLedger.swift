@@ -18,7 +18,7 @@ struct AssetLedger {
 
   /// Identify all outbounds on the day together. Only the unmatched balance draws on the pool.
   mutating func identify(asset: String, on date: Date, quantity: Decimal) throws
-    -> (BedAndBreakfastMatcher.Identification, Section104Processor.Draw)
+    -> (BedAndBreakfastMatcher.Identification, Section104Pool.Draw)
   {
     let identification = try BedAndBreakfastMatcher.findMatches(
       on: date, quantity: quantity, schedule: self.schedule,
@@ -33,7 +33,7 @@ struct AssetLedger {
     try self.replay(through: date, exitCorrection: self.distributions.exitCorrections[key])
     let needed = identification.remaining
     try self.income.settle(through: date, beforeDraw: needed.value > 0, into: &self.holding)
-    let draw = Section104Processor.draw(quantityNeeded: needed, holding: self.holding)
+    let draw = self.holding.draw(needed)
     let matched = quantity - needed.value + draw.quantity
     guard QuantityMaths.isReconciledMatch(requested: quantity, matched: matched) else {
       if let day30 = UTC.calendar.date(byAdding: .day, value: 30, to: date),
@@ -45,7 +45,6 @@ struct AssetLedger {
       }
       throw CalculationError.insufficientShares(asset: asset, date: date, requested: quantity, matched: matched)
     }
-    self.holding = Section104Processor.applying(draw, to: self.holding)
     return (identification, draw)
   }
 
@@ -53,7 +52,7 @@ struct AssetLedger {
   mutating func finish() throws -> (holding: Section104Holding, adjustments: [UUID: ERIAdjustment]) {
     try self.replay(through: nil)
     try self.income.settle(through: nil, into: &self.holding)
-    return (Section104Processor.closingHolding(self.holding), self.income.adjustments)
+    return (self.holding.closingHolding(), self.income.adjustments)
   }
 
   /// A sale-day restructure precedes the draw. A sale-day ERI stays on the cursor
@@ -92,7 +91,7 @@ struct AssetLedger {
     case .eri(let perUnit):
       try self.income.record(event, perUnit: perUnit, units: self.holding.units)
     case .split, .unsplit, .restruct:
-      self.holding = Section104Processor.applyRestructureEvents([event], to: self.holding)
+      if let ratio = UnitRatio(event) { self.holding.rescale(by: ratio) }
     case .capitalReturn:
       guard let cost = self.distributions.groupIICost[event.id] else {
         throw CapitalReturnAllocation.SettlementError.missingEntitlement

@@ -68,7 +68,7 @@ This is not legal advice. It is a project decision log.
 - Code:
   - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
   - `Sources/CGTCalcCore/Calculator/BedAndBreakfastMatcher.swift`
-  - `Sources/CGTCalcCore/Calculator/Section104Processor.swift`
+  - `Sources/CGTCalcCore/Calculator/Section104Pool.swift`
 
 ### Same-date ordering architecture
 
@@ -351,7 +351,7 @@ Tests:
 
 - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSharedRebuyCostIncludingExpensesIsConservedAcrossDisposals`
 - `Tests/CGTCalcCoreTests/SameDayDisposalMergerTests.swift` `testMergedWeightedPriceReconstructsExactOriginalProceeds`
-- `Tests/CGTCalcCoreTests/Section104ProcessorTests.swift` `testSellingEntireRepeatingAveragePoolConsumesExactCost`
+- `Tests/CGTCalcCoreTests/Section104PoolTests.swift` `testSellingEntireRepeatingAveragePoolConsumesExactCost`
 - `Tests/CGTCalcCoreTests/CalculatorTests.swift` `testSameDateTransactionPermutationsProduceIdenticalEconomics`
 
 ### Per-disposal rounding remains the default
@@ -381,7 +381,7 @@ The annual calculation lives in `TaxReturnMath` and `TaxYearSummarizer`. The cal
 - Why: the current model treats them as ratio-based quantity restructures without cash proceeds or multiple replacement assets.
 - Status: intended supported corporate-action scope.
 - Code:
-  - `Sources/CGTCalcCore/Calculator/Section104Processor.swift`
+  - `Sources/CGTCalcCore/Calculator/Section104Pool.swift`
   - `Sources/CGTCalcCore/Calculator/BedAndBreakfastMatcher.swift`
 - User-facing wording:
   - `README.md`

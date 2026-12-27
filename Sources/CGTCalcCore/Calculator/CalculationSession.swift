@@ -112,7 +112,7 @@ struct CalculationSession {
   private func allocateMatchBreakdown(
     outbounds: [Transaction],
     identification: BedAndBreakfastMatcher.Identification,
-    draw: Section104Processor.Draw) -> [UUID: MatchAllocation]
+    draw: Section104Pool.Draw) -> [UUID: MatchAllocation]
   {
     let totalQuantity = outbounds.reduce(Decimal(0)) { $0 + $1.quantity }
     guard totalQuantity > 0 else { return [:] }
