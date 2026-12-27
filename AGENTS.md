@@ -21,6 +21,7 @@ Seek [architecture review](docs/shared/common/independent-review.md#before-imple
 By default, ask a subagent for an [independent review](docs/shared/common/independent-review.md#before-committing) before committing non-trivial code changes.
 
 Read the commit guide and commit verified changes locally by default. Use Conventional Commits with a `Testing:` paragraph.
+Keep history linear. Never create merge commits. Rebase branches onto the latest `main`. On GitHub, use **Rebase and merge** for pull requests.
 Amend the original unpushed commit for rework where permitted. If a required check is blocked, ask and wait for approval.
 
 Use subagents when useful and available. Prefer lower-cost models for well-defined tasks.
