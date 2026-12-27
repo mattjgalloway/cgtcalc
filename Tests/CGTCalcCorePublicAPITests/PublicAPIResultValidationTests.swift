@@ -10,9 +10,11 @@ final class PublicAPIResultValidationTests: XCTestCase {
     Transaction(type: .sell, date: date ?? self.day, asset: "A", quantity: 1, price: 100, expenses: fee)
   }
 
-  private func match(units: Decimal = 1, cost: Decimal = 80) -> BedAndBreakfastMatch {
-    let buy = Transaction(type: .buy, date: self.day, asset: "A", quantity: 1, price: 80, expenses: 0)
-    return BedAndBreakfastMatch(buyTransaction: buy, quantity: units, buyDateQuantity: 1,
+  private func match(buy: Transaction? = nil, units: Decimal = 1, buyUnits: Decimal = 1,
+                     cost: Decimal = 80) -> BedAndBreakfastMatch
+  {
+    let purchase = buy ?? Transaction(type: .buy, date: self.day, asset: "A", quantity: 1, price: 80, expenses: 0)
+    return BedAndBreakfastMatch(buyTransaction: purchase, quantity: units, buyDateQuantity: buyUnits,
                                 eventAdjustment: 0, cost: cost)
   }
 
@@ -59,6 +61,65 @@ final class PublicAPIResultValidationTests: XCTestCase {
                                    poolQuantity: 0.5, poolCost: 40)
     self.reject(self.disposal(pool: [tooSmall]))
     self.reject(self.disposal(matches: [self.match(cost: 0)], pool: [pool]))
+  }
+
+  func testRebuyWindowIncludesTheEntireSaleDayAndDayThirtyInUTC() throws {
+    let sale = self.sale(date: self.day.addingTimeInterval(43200))
+    func matched(at date: Date) -> Disposal {
+      let buy = Transaction(type: .buy, date: date, asset: "A", quantity: 1, price: 80, expenses: 0)
+      return self.disposal(sale: sale, matches: [self.match(buy: buy)])
+    }
+    let day31 = try DateParser.parse("01/06/2024")
+    self.reject(matched(at: self.day.addingTimeInterval(-1)))
+    XCTAssertNoThrow(try self.assemble([matched(at: self.day)]))
+    XCTAssertNoThrow(try self.assemble([matched(at: day31.addingTimeInterval(-1))]))
+    self.reject(matched(at: day31))
+  }
+
+  func testPoolCannotUseAProvenanceDateAfterTheSaleDay() throws {
+    func pooled(at date: Date) -> Disposal {
+      let source = Section104Match(transactionId: UUID(), quantity: 1, cost: 80, date: date,
+                                   poolQuantity: 5, poolCost: 400)
+      return self.disposal(pool: [source])
+    }
+    let tomorrow = try DateParser.parse("02/05/2024")
+    XCTAssertNoThrow(try self.assemble([pooled(at: tomorrow.addingTimeInterval(-1))]))
+    self.reject(pooled(at: tomorrow))
+  }
+
+  func testRepeatedPurchaseContributesItsCapacityOnlyOnceWithinADisposal() throws {
+    let id = UUID()
+    func slice(on date: Date, quantity: Decimal = 1, claimed: Decimal = 0.5,
+               price: Decimal = 80) -> BedAndBreakfastMatch
+    {
+      let buy = Transaction(id: id, type: .buy, date: date, asset: "A", quantity: quantity, price: price, expenses: 0)
+      return self.match(buy: buy, units: 0.5, buyUnits: claimed, cost: 40)
+    }
+    let first = slice(on: self.day)
+    let second = slice(on: self.day.addingTimeInterval(3600))
+    XCTAssertNoThrow(try self.assemble([self.disposal(matches: [first, second])]))
+    self.reject(self.disposal(matches: [first, slice(on: self.day, claimed: 1)]))
+    self.reject(self.disposal(matches: [first, slice(on: self.day, quantity: 2)]))
+    self.reject(self.disposal(matches: [first, slice(on: self.day, price: 90)]))
+    self.reject(self.disposal(matches: [first, slice(on: self.day.addingTimeInterval(86400))]))
+  }
+
+  func testOneRepurchaseCanServeDisposalsAcrossTaxYears() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/03/2024 A 2 40 0
+    SELL 05/04/2024 A 1 100 0
+    SELL 06/04/2024 A 1 100 0
+    BUY 05/05/2024 A 2 80 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let matches = result.taxYearSummaries.flatMap(\.disposals).flatMap(\.bedAndBreakfastMatches)
+      let repurchase = try XCTUnwrap(result.transactions.last)
+      XCTAssertEqual(matches.map(\.buyTransaction.id), [repurchase.id, repurchase.id])
+      XCTAssertEqual(matches.map(\.buyDateQuantity), [1, 1])
+      XCTAssertNoThrow(try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                             transactions: [], assetEvents: []))
+    }
   }
 
   func testInvalidDatesAndReusedDisposalOrSaleIDs() throws {

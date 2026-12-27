@@ -20,8 +20,9 @@ struct AssetLedger {
   mutating func identify(asset: String, on date: Date, quantity: Decimal) throws
     -> (BedAndBreakfastMatcher.Identification, Section104Pool.Draw)
   {
+    let window = try IdentificationWindow(startingOn: date)
     let identification = try BedAndBreakfastMatcher.findMatches(
-      on: date, quantity: quantity, schedule: self.schedule,
+      in: window, quantity: quantity, schedule: self.schedule,
       usedByDay: &self.usedByDay, allocatedCapitalReturns: &self.allocatedCapitalReturns,
       distributions: self.distributions)
     // Purchases arrive in date order. Only the furthest match needs checking.
@@ -36,9 +37,7 @@ struct AssetLedger {
     let draw = self.holding.draw(needed, after: identification.cost)
     let matched = quantity - needed.value + draw.quantity
     guard QuantityMaths.isReconciledMatch(requested: quantity, matched: matched) else {
-      if let day30 = UTC.calendar.date(byAdding: .day, value: 30, to: date),
-         let later = self.schedule.purchases.first(where: { $0.date > day30 })
-      {
+      if let later = self.schedule.purchases.first(where: { $0.date > window.end }) {
         throw CalculationError.unsupportedLaterAcquisitionIdentification(
           asset: asset, date: date, requested: quantity, matched: matched,
           firstLaterAcquisitionDate: later.date)

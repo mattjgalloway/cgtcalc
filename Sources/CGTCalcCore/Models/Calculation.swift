@@ -355,7 +355,9 @@ public struct CalculationResult {
 
   /// Check independently supplied summaries and derive the final carry. Supply years chronologically.
   /// A supplied breakdown must cover the sale and account for all costs including sale expenses.
-  /// Without matches, the caller supplies the cost basis and only the sale equation can be verified.
+  /// Purchase dates must fall on the sale day or the next 30 UTC days. Pool sources cannot be later
+  /// than the sale day. Each disposal checks its own purchase-day totals, counting repeated fills once.
+  /// This does not replay usage across sales. Without matches, the caller supplies the cost basis.
   public init(validating years: [TaxYearSummary], roundingMode: RoundingMode,
               transactions: [Transaction], assetEvents: [AssetEvent], holdings: [String: Section104Holding] = [:],
               spouseTransfersOut: [SpouseTransferOut] = []) throws

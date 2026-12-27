@@ -348,7 +348,7 @@ private extension BedAndBreakfastMatcher {
       events: sortedEvents)
     var used = usedByDay
     let result = try self.findMatches(
-      on: sell.date,
+      in: IdentificationWindow(startingOn: sell.date),
       quantity: sell.quantity,
       schedule: schedule,
       usedByDay: &used,

@@ -19,7 +19,7 @@ This is not legal advice. It is a project decision log.
 - Status: explicit scope boundary.
 - Code:
   - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
-  - `Sources/CGTCalcCore/Models/Calculation.swift`
+  - `Sources/CGTCalcCore/Models/CalculationError.swift`
 - Tests:
   - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testPre2008InputDateThrowsUnsupportedScopeError`
   - `Tests/CGTCalcCoreTests/TestData/InvalidExamples/Inputs/UnsupportedPre2008Date.txt`
@@ -49,8 +49,9 @@ This is not legal advice. It is a project decision log.
 - Why: the project currently does not implement HMRC's additional later-acquisitions fallback stage.
 - Status: explicit unsupported case.
 - Code:
-  - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
-  - `Sources/CGTCalcCore/Models/Calculation.swift`
+  - `Sources/CGTCalcCore/Calculator/AssetLedger.swift`
+  - `Sources/CGTCalcCore/Calculator/IdentificationWindow.swift`
+  - `Sources/CGTCalcCore/Models/CalculationError.swift`
 - Tests:
   - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testUnsupportedLaterAcquisitionFallbackThrowsSpecificError`
   - `Tests/CGTCalcCoreTests/TestData/InvalidExamples/Inputs/UnsupportedLaterAcquisitionFallback.txt`
@@ -66,7 +67,7 @@ This is not legal advice. It is a project decision log.
 - Why: this follows the ordinary post-2008 UK share-identification rules within project scope.
 - Status: intended core tax behavior.
 - Code:
-  - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
+  - `Sources/CGTCalcCore/Calculator/AssetLedger.swift`
   - `Sources/CGTCalcCore/Calculator/BedAndBreakfastMatcher.swift`
   - `Sources/CGTCalcCore/Calculator/Section104Pool.swift`
 
@@ -154,7 +155,7 @@ Regression standard:
 - Why: a qualifying spouse/civil-partner no-gain/no-loss transfer is still a disposal for identification purposes.
 - Status: intended tax behavior.
 - Code:
-  - `Sources/CGTCalcCore/Calculator/CGTEngine.swift`
+  - `Sources/CGTCalcCore/Calculator/OutboundDay.swift`
 - Tests:
   - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSpouseOutUsesSameDayAcquisitionPriorityBeforeSection104Pool`
   - `Tests/CGTCalcCoreTests/CGTEngineRuleIntegrationTests.swift` `testSpouseOutUsesThirtyDayAcquisitionPriorityBeforeSection104Pool`

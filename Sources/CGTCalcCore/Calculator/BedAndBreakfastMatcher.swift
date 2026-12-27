@@ -21,7 +21,7 @@ enum BedAndBreakfastMatcher {
 
   /// Match purchase days in order. Only later purchases reserve their own outflows.
   static func findMatches(
-    on date: Date, quantity: Decimal,
+    in window: IdentificationWindow, quantity: Decimal,
     schedule: AssetSchedule,
     usedByDay: inout [Date: AcquisitionDay.Debit],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
@@ -29,8 +29,8 @@ enum BedAndBreakfastMatcher {
     -> Identification
   {
     var identification = Identification(remaining: UnitBalance(quantity))
-    guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: date) else { throw ArithmeticRangeError() }
-    for purchase in schedule.candidates(from: date, through: end) {
+    let date = window.start
+    for purchase in schedule.candidates(from: date, through: window.end) {
       guard identification.remaining.value > 0 else { break }
       let day = purchase.day.using(usedByDay[purchase.date, default: .zero])
       let reserved = purchase.date == date ? 0 : purchase.reserved

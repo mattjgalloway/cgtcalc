@@ -71,9 +71,11 @@ enum CalculationResultValidator {
     if acquisitions.isEmpty, pool.isEmpty { return reconciles }
 
     // A split changes the buy-date quantity. Only sale-date units reconcile with the disposal.
-    guard acquisitions.allSatisfy({ self.isValid($0, for: sale) }),
+    guard let window = try? IdentificationWindow(startingOn: sale.date),
+          acquisitions.allSatisfy({ self.isValid($0, for: sale) && window.contains($0.buyTransaction.date) }),
           self.fitsAcquisitionDays(acquisitions),
-          pool.allSatisfy({ self.isValid($0, in: pool) }) else { return false }
+          pool.allSatisfy({ self.isValid($0, in: pool) && CalculationTimeline.day(for: $0.date) <= window.start })
+    else { return false }
     let poolUnits = pool.reduce(Decimal.zero) { $0 + $1.quantity }
     if let first = pool.first, !self.fits(poolUnits, within: first.poolQuantity) { return false }
     let quantity = acquisitions.reduce(Decimal.zero) { $0 + $1.quantity } + poolUnits
@@ -89,14 +91,27 @@ enum CalculationResultValidator {
     (try? CalculationInputValidator.validate(transactions: [trade], assetEvents: [])) != nil
   }
 
-  /// Cumulative allocation can move a final digit between fills on the same day.
-  /// Check capacity on the acquisition day, before any unit conversion to the sale date.
+  /// Count a purchase once even when a disposal lists several slices of it.
+  /// Cumulative allocation can move a final digit between fills, so compare the day totals.
   private static func fitsAcquisitionDays(_ matches: [BedAndBreakfastMatch]) -> Bool {
-    let days = Dictionary(grouping: matches) { CalculationTimeline.day(for: $0.buyTransaction.date) }
-    return days.values.allSatisfy { group in
-      let used = group.reduce(Decimal.zero) { $0 + $1.buyDateQuantity }
-      let available = group.reduce(Decimal.zero) { $0 + $1.buyTransaction.quantity }
-      return available.isFinite && self.fits(used, within: available)
+    var sources: [UUID: Transaction] = [:]
+    var days: [Date: (used: Decimal, available: Decimal)] = [:]
+    for match in matches {
+      let buy = match.buyTransaction
+      let day = CalculationTimeline.day(for: buy.date)
+      days[day, default: (0, 0)].used += match.buyDateQuantity
+      if let first = sources[buy.id] {
+        guard CalculationTimeline.day(for: first.date) == day, first.type == buy.type,
+              first.quantity == buy.quantity, first.price == buy.price, first.expenses == buy.expenses,
+              first.explicitTotalCost == buy.explicitTotalCost, first.explicitTotalValue == buy.explicitTotalValue
+        else { return false }
+      } else {
+        sources[buy.id] = buy
+        days[day, default: (0, 0)].available += buy.quantity
+      }
+    }
+    return days.values.allSatisfy { day in
+      day.available.isFinite && self.fits(day.used, within: day.available)
     }
   }
 
