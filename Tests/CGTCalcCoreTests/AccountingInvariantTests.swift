@@ -3,6 +3,11 @@ import Foundation
 import XCTest
 
 final class AccountingInvariantTests: XCTestCase {
+  func testSingleSourceCannotExplainMoreThanItsAvailableAmount() throws {
+    XCTAssertEqual(try CostAllocation.attribute(1, to: [1]), [1])
+    XCTAssertThrowsError(try CostAllocation.attribute(2, to: [1])) { XCTAssertTrue($0 is ArithmeticRangeError) }
+  }
+
   func testCostSharesAndRepeatedDrawsConserveThePurchase() throws {
     let tiny = try XCTUnwrap(Decimal.parse("0.0000000000000000000000001"))
     for cost: Decimal in [0, tiny, 1, 1001] {

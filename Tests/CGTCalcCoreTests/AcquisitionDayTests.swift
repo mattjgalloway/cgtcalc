@@ -2,6 +2,34 @@
 import XCTest
 
 final class AcquisitionDayTests: XCTestCase {
+  func testAttributionUsesTheOriginalFractionAfterSettlingSeveralPurchaseDays() throws {
+    let fee = Decimal(sign: .plus, exponent: -24, significand: 1)
+    let buy = TestSupport.date("02/05/2024")
+    var rows = [
+      TestSupport.buy("01/01/2024", "F", 30, 2, 0),
+      TestSupport.sell("01/05/2024", "F", 30, 28.14, 25 + fee)
+    ]
+    for index in 0 ..< 6 {
+      let date = buy.addingTimeInterval(TimeInterval(index * 86400))
+      rows.append(Transaction(type: .buy, date: date, asset: "F", quantity: 1, price: 27.14, expenses: 0))
+      rows.append(Transaction(type: .buy, date: date, asset: "F", quantity: 5, price: 27.14, expenses: 1))
+      if index < 5 {
+        rows.append(Transaction(type: .spouseOut, date: date, asset: "F", quantity: 1, price: 0, expenses: 0))
+      }
+    }
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(transactions: rows, assetEvents: [], roundingMode: mode)
+      let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      // Five sixths of each £163.84 day, with the sale fee paid once.
+      XCTAssertEqual(sale.bedAndBreakfastMatches.reduce(0) { $0 + $1.cost }, 819.2)
+      XCTAssertEqual(sale.rawGain, -fee)
+      XCTAssertEqual(result.lossCarryForward, 1)
+      _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                transactions: result.transactions, assetEvents: [], holdings: result.holdings,
+                                spouseTransfersOut: result.spouseTransfersOut)
+    }
+  }
+
   func testSmallSameDayBalanceKeepsItsOriginalUnitPrice() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/05/2024 A 1 1 0

@@ -3,6 +3,70 @@ import Foundation
 import XCTest
 
 final class PublicAPIOutboundAllocationTests: XCTestCase {
+  func testRecurringMixedSalePreservesAnExactReductionOnAnotherPurchaseDay() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 3 1 0
+    SELL 01/05/2024 A 1 2 0
+    SPOUSEOUT 01/05/2024 A 2
+    BUY 02/05/2024 A 2 2 0
+    CAPRETURN 03/05/2024 A 2 1
+    BUY 04/05/2024 A 1 2 0
+    CAPRETURN 05/05/2024 A 1 1.5
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      let matches = sale.bedAndBreakfastMatches
+      XCTAssertEqual(matches.last?.eventAdjustment, -0.5)
+      let transfer = try XCTUnwrap(result.spouseTransfersOut.first)
+      XCTAssertEqual(sale.rawAllowableCosts + transfer.costBasis, 3.5)
+      XCTAssertEqual(sale.rawAllowableCosts, matches.reduce(0) { $0 + $1.cost })
+    }
+  }
+
+  func testEqualisationReconcilesNetCostsAndReductionsAcrossTinyFills() throws {
+    let tiny = Decimal(sign: .plus, exponent: -25, significand: 1)
+    // A tiny return, a tiny remaining basis and a tiny source within an exact £1 total.
+    let cases: [(first: Decimal, second: Decimal, voucher: Decimal, net: Decimal)] = [
+      (tiny * 100000, 1, tiny * 100000, 1),
+      // The inverse case needs an independent voucher split after the net cost reconciles.
+      (tiny * 100000, 1, 1, tiny * 100000),
+      (tiny * 9, 1 - tiny * 8, 1, tiny),
+      (tiny, 1 - tiny, 0.5, 0.5)
+    ]
+    for item in cases {
+      for mixed in [false, true] {
+        let sold: Decimal = mixed ? 1 : 2
+        let input = """
+        BUY 01/01/2024 A 2 1 0
+        SELL 01/05/2024 A \(sold) \(item.net / 2) 0
+        \(mixed ? "SPOUSEOUT 01/05/2024 A 1" : "")
+        BUY 02/05/2024 A 1 \(item.first) 0
+        BUY 02/05/2024 A 1 \(item.second) 0
+        CAPRETURN 03/05/2024 A 2 \(item.voucher)
+        """
+        for mode in [RoundingMode.perDisposal, .aggregate] {
+          for order in [input, input.split(separator: "\n").reversed().joined(separator: "\n")] {
+            let result = try CGTEngine.calculate(inputData: InputParser.parse(content: order), roundingMode: mode)
+            let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+            let matches = sale.bedAndBreakfastMatches
+            XCTAssertTrue(matches.allSatisfy { $0.cost > 0 && $0.eventAdjustment <= 0 })
+            XCTAssertTrue(matches.allSatisfy { -$0.eventAdjustment <= $0.buyTransaction.totalCost })
+            XCTAssertEqual(matches.reduce(0) { $0 + $1.cost }, sold * item.net / 2)
+            XCTAssertEqual(matches.reduce(0) { $0 + $1.eventAdjustment }, -sold * item.voucher / 2)
+            XCTAssertEqual(sale.rawAllowableCosts + (result.spouseTransfersOut.first?.costBasis ?? 0), item.net)
+            XCTAssertEqual(result.holdings["A"]?.costBasis, 2)
+            XCTAssertEqual(sale.rawGain, 0)
+            XCTAssertEqual(result.lossCarryForward, 0)
+            _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                      transactions: result.transactions, assetEvents: result.assetEvents,
+                                      holdings: result.holdings, spouseTransfersOut: result.spouseTransfersOut)
+          }
+        }
+      }
+    }
+  }
+
   func testOneSaleCombinesThreeRecurringPurchaseSharesWithoutCreatingALoss() throws {
     let tiny = Decimal(sign: .plus, exponent: -24, significand: 1)
     for mode in [RoundingMode.perDisposal, .aggregate] {

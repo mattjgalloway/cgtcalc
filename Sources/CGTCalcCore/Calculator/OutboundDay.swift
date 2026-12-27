@@ -69,20 +69,25 @@ struct OutboundDay {
                          purchases: [BedAndBreakfastMatch], pool: [Section104Match]) throws
     -> ([BedAndBreakfastMatch], [Section104Match])
   {
-    func portions(_ total: Decimal, _ sources: [Decimal]) throws -> [Decimal] {
-      try CostAllocation(cost: total, quantity: sources.reduce(0,+))
-        .portions(for: sources, original: AllocationRatio(total), limitedBySource: true)
-    }
-    let quantities = try portions(sale.quantity, purchases.map(\.quantity) + pool.map(\.quantity))
-    let costs = try portions(cost, purchases.map(\.cost) + pool.map(\.cost))
+    let quantities = try CostAllocation.attribute(sale.quantity, to: purchases.map(\.quantity) + pool.map(\.quantity))
+    let costs = try CostAllocation.attribute(cost, to: purchases.map(\.cost) + pool.map(\.cost))
     let totalQuantity = self.quantity
+    let returns = purchases.map { -$0.eventAdjustment }
+    let reduction = returns.reduce(0,+)
+    // Split the voucher once between sale and transfers before attributing
+    // the sale's share. Rounding each source independently can lose it.
+    let original = AllocationRatio(reduction)
+    let saleReduction = try CostAllocation(cost: reduction, quantity: totalQuantity)
+      .portions(for: [sale.quantity, totalQuantity - sale.quantity], original: original)[0]
+    let reductions = try CostAllocation.attribute(
+      saleReduction, to: returns, original: original?.share(sale.quantity, of: totalQuantity))
     let acquisitions = purchases.enumerated().map { index, match in
       let buyQuantity = match.quantity == match.buyDateQuantity ? quantities[index]
         : match.buyDateQuantity.prorated(sale.quantity, outOf: totalQuantity)
       return BedAndBreakfastMatch(
         buyTransaction: match.buyTransaction, quantity: quantities[index],
         buyDateQuantity: buyQuantity,
-        eventAdjustment: CostAllocation(cost: match.eventAdjustment, quantity: totalQuantity).through(sale.quantity),
+        eventAdjustment: -reductions[index],
         cost: costs[index])
     }
     let pooled = pool.enumerated().map { index, match in

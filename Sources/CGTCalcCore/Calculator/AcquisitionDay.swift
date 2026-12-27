@@ -65,24 +65,60 @@ struct AcquisitionDay {
     return Debit(units: units, cost: available.preservingRemainder(of: cost, taking: units.value))
   }
 
+  /// Explain a priced debit without changing either the sale quantity or the
+  /// voucher. Each reduction is limited by its source's gross acquisition cost.
+  func matches(for debit: Debit, saleQuantity: Decimal, reduction: Decimal) throws -> [BedAndBreakfastMatch] {
+    let slices = try self.slices(for: debit)
+    let saleUnits = try Self.saleQuantities(
+      saleQuantity, bought: debit.units.value, fills: slices.map(\.quantity))
+    // Subtracting the voucher separately on each row can change the sale
+    // total. Partition the net directly and keep the original reduction intact.
+    let gross = slices.map(\.cost)
+    let costs = reduction == 0 ? gross : try CostAllocation.attribute(debit.cost - reduction, to: gross)
+    var reductions = zip(gross, costs).map(-)
+    if reductions.reduce(0,+) != reduction {
+      reductions = try CostAllocation.attribute(reduction, to: gross)
+    }
+    return slices.enumerated().map { index, slice in
+      BedAndBreakfastMatch(
+        buyTransaction: slice.buy, quantity: saleUnits[index], buyDateQuantity: slice.quantity,
+        eventAdjustment: -reductions[index], cost: costs[index])
+    }
+  }
+
+  /// Converted fills must end at the identified quantity, even when the
+  /// purchase units recur. Reprice at full precision if a small fill disappears.
+  private static func saleQuantities(_ sold: Decimal, bought: Decimal, fills: [Decimal]) throws -> [Decimal] {
+    guard sold != bought else { return fills }
+    let conversion = CostAllocation(cost: sold, quantity: bought)
+    var through: Decimal = 0
+    let quantities = fills.enumerated().map { index, quantity in
+      let start = through
+      through = index == fills.count - 1 ? bought : through + quantity
+      return conversion.share(from: start, to: through)
+    }
+    if quantities.allSatisfy({ $0.isFinite && $0 > 0 }) { return quantities }
+    return try conversion.portions(for: fills, original: AllocationRatio(sold))
+  }
+
   /// Attribute the day-level quantities and costs to their original source rows.
   func slices(for debit: Debit) throws -> [Slice] {
     let units = debit.units.value
     guard units > 0 else { return [] }
     let end = self.used.units.adding(debit.units).value
-    let costs = CostAllocation(cost: debit.cost, quantity: self.pricing.cost)
+    // A settled debit can include a final digit from another purchase day.
+    // Its total is authoritative, but its share of each fill still uses the original ratio.
+    let original = self.buys.count > 1 ? self.pricing.proportion(debit.units) : nil
+    let costs = try CostAllocation.attribute(debit.cost, to: self.buys.map(\.totalCost), original: original)
     let startUnits = CostAllocation(cost: self.used.units.value, quantity: self.pricing.quantity)
     let endUnits = CostAllocation(cost: end, quantity: self.pricing.quantity)
     var quantityThrough: Decimal = 0
-    var costThrough: Decimal = 0
-    let slices = self.buys.map { buy in
+    let slices = zip(self.buys, costs).map { buy, cost in
       let startQuantity = quantityThrough
-      let startCost = costThrough
       quantityThrough += buy.quantity
-      costThrough += buy.totalCost
       let quantity = endUnits.share(from: startQuantity, to: quantityThrough)
         - startUnits.share(from: startQuantity, to: quantityThrough)
-      return Slice(buy: buy, quantity: quantity, cost: costs.share(from: startCost, to: costThrough))
+      return Slice(buy: buy, quantity: quantity, cost: cost)
     }
     guard slices.contains(where: { $0.quantity <= 0 }) else { return slices }
 

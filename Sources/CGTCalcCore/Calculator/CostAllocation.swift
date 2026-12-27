@@ -48,6 +48,16 @@ struct CostAllocation {
     self.through(end) - self.through(start)
   }
 
+  /// Attribute one ledger total to source rows without overdrawing any of them.
+  static func attribute(_ total: Decimal, to sources: [Decimal], original: AllocationRatio? = nil) throws -> [Decimal] {
+    let available = sources.reduce(0,+)
+    guard total.isFinite, available.isFinite, total <= available, sources.allSatisfy({ $0 >= 0 })
+    else { throw ArithmeticRangeError() }
+    if total == available { return sources }
+    return try Self(cost: total, quantity: available)
+      .portions(for: sources, original: original ?? AllocationRatio(total), limitedBySource: true)
+  }
+
   /// Prefer exact cumulative endpoints from the original price. Multiplying a
   /// rounded draw by another fraction can change a break-even disposal.
   func portions(for weights: [Decimal], original: AllocationRatio?, limitedBySource: Bool = false) throws -> [Decimal] {

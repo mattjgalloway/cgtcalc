@@ -3,6 +3,53 @@ import Foundation
 import XCTest
 
 final class RestructuredMatchingTests: XCTestCase {
+  func testSmallConvertedFillRetainsItsRealMultiplierInEitherOrder() throws {
+    let input = """
+    SELL 01/05/2024 A 1 2 0
+    SPLIT 02/05/2024 A 2
+    BUY 03/05/2024 A 0.0000000000000000000000001 1 0
+    BUY 03/05/2024 A 1.9999999999999999999999999 1 0
+    """
+    for order in [input, input.split(separator: "\n").reversed().joined(separator: "\n")] {
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: InputParser.parse(content: order), roundingMode: mode)
+        let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+        let matches = sale.bedAndBreakfastMatches
+        XCTAssertEqual(matches.map(\.restructureMultiplier), [2, 2])
+        XCTAssertEqual(matches.map(\.quantity).min(), Decimal(sign: .plus, exponent: -26, significand: 5))
+        XCTAssertEqual(sale.rawGain, 0)
+        XCTAssertEqual(result.lossCarryForward, 0)
+      }
+    }
+  }
+
+  func testRecurringConvertedFillsReconcileToLargeSalesOnBothDates() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/04/2024 X 2800000000 1 0
+    SELL 02/04/2024 X 100000000 10 0
+    SELL 03/04/2024 X 2700000000 10 0
+    RESTRUCT 06/04/2024 X 7:1
+    BUY 07/04/2024 X 100000000 1 0
+    BUY 07/04/2024 X 300000000 1 0
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      for order in [rows, Array(rows.reversed())] {
+        let result = try CGTEngine.calculate(inputData: order, roundingMode: mode)
+        let sales = result.taxYearSummaries.flatMap(\.disposals)
+        XCTAssertEqual(sales.count, 2)
+        for sale in sales {
+          let matches = sale.bedAndBreakfastMatches
+          XCTAssertEqual(matches.count, 2)
+          XCTAssertEqual(matches.reduce(0) { $0 + $1.quantity }, sale.sellTransaction.quantity)
+        }
+        XCTAssertEqual(sales.reduce(0) { $0 + $1.rawAllowableCosts }, 400000000)
+        _ = try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                  transactions: result.transactions, assetEvents: result.assetEvents,
+                                  holdings: result.holdings)
+      }
+    }
+  }
+
   func testRepurchaseAfterConsolidationCancelsCommissionOnTheOriginalRatio() throws {
     let fee = Decimal(sign: .plus, exponent: -24, significand: 1)
     for (price, expense) in [(10, Decimal.zero), (10, fee), (11, fee), (11, 0)] {

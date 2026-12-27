@@ -148,7 +148,6 @@ enum BedAndBreakfastMatcher {
     let buyUnits = reconciled || adjusted.value <= remaining.value ? available : self.converted(
       remaining, from: sellDate, to: buy.date, sortedEvents: sortedEvents)
     guard buyUnits.value.isFinite, buyUnits.value > 0 else { throw ArithmeticRangeError() }
-    let sellUnits = CostAllocation(cost: saleUnits.value, quantity: buyUnits.value)
     var debit = day.debit(taking: buyUnits)
     // Reserve physical depletion for the same-day match first, then earlier
     // disposals in chronological order. Only the surviving slice can earn a return.
@@ -177,23 +176,7 @@ enum BedAndBreakfastMatcher {
     {
       debit = AcquisitionDay.Debit(units: buyUnits, cost: settled)
     }
-    let adjustments = CostAllocation(cost: allocation.adjustment, quantity: debit.cost)
-    var unitsThrough: Decimal = 0
-    var costThrough: Decimal = 0
-    let matches = try day.slices(for: debit).map { slice in
-      let matchQuantity = saleUnits.value == buyUnits.value ? slice.quantity : sellUnits.share(
-        from: unitsThrough,
-        to: unitsThrough + slice.quantity)
-      let adjustment = adjustments.share(from: costThrough, to: costThrough + slice.cost)
-      unitsThrough += slice.quantity
-      costThrough += slice.cost
-      return BedAndBreakfastMatch(
-        buyTransaction: slice.buy,
-        quantity: matchQuantity,
-        buyDateQuantity: slice.quantity,
-        eventAdjustment: adjustment,
-        cost: slice.cost + adjustment)
-    }
+    let matches = try day.matches(for: debit, saleQuantity: saleUnits.value, reduction: -allocation.adjustment)
 
     // An adjusted purchase has already settled against the return, possibly to zero.
     // Do not mix that Decimal reduction with an unresolved gross share.
