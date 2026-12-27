@@ -1,8 +1,29 @@
 @testable import CGTCalcCore
 import XCTest
 
-/// Engine-level smoke tests. Detailed rule behavior lives in focused unit-test files.
 final class GroupIIEntitlementTests: XCTestCase {
+  private func assertExcessReturn(_ input: [InputData], asset: String = "TEST", on date: String,
+                                  value: Decimal, availableCost: Decimal,
+                                  file: StaticString = #filePath, line: UInt = #line)
+  {
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let context = "\(asset) on \(date) in \(mode)"
+      XCTAssertThrowsError(try CGTEngine.calculate(inputData: input, roundingMode: mode),
+                           context, file: file, line: line)
+      { error in
+        guard case CalculationError.unsupportedCapitalReturn(
+          let rejectedAsset, let day, let rejectedValue, let cost) = error
+        else {
+          return XCTFail("Unexpected error for \(context): \(error)", file: file, line: line)
+        }
+        XCTAssertEqual(rejectedAsset, asset, context, file: file, line: line)
+        XCTAssertEqual(day, TestSupport.date(date), context, file: file, line: line)
+        XCTAssertEqual(rejectedValue, value, context, file: file, line: line)
+        XCTAssertEqual(cost, availableCost, context, file: file, line: line)
+      }
+    }
+  }
+
   func testCapitalReturnUsesHighCostGroupIITrancheInsteadOfPoolAverage() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2020 TEST 100 1 0
@@ -25,13 +46,7 @@ final class GroupIIEntitlementTests: XCTestCase {
     CAPRETURN 31/12/2020 TEST 100 200
     """)
 
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
-      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let availableCost) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(value, 200)
-      XCTAssertEqual(availableCost, 100)
-    }
+    self.assertExcessReturn(input, on: "31/12/2020", value: 200, availableCost: 100)
   }
 
   func testGroupIICostIncludesAcquisitionExpenses() throws {
@@ -63,56 +78,32 @@ final class GroupIIEntitlementTests: XCTestCase {
   }
 
   func testPartialPoolDisposalDepletesGroupIBeforeGroupIICost() throws {
-    let validInput = try InputParser.parse(content: """
+    let trades = """
     BUY 01/01/2020 TEST 100 10 0
     DIVIDEND 30/06/2020 TEST 100 0
     BUY 01/07/2020 TEST 100 2 0
     SELL 01/10/2020 TEST 150 10 0
-    CAPRETURN 31/12/2020 TEST 50 100
-    """)
-    let excessiveInput = try InputParser.parse(content: """
-    BUY 01/01/2020 TEST 100 10 0
-    DIVIDEND 30/06/2020 TEST 100 0
-    BUY 01/07/2020 TEST 100 2 0
-    SELL 01/10/2020 TEST 150 10 0
-    CAPRETURN 31/12/2020 TEST 50 100.01
-    """)
-
-    let result = try CGTEngine.calculate(inputData: validInput)
-
+    """
+    let valid = try InputParser.parse(content: trades + "\nCAPRETURN 31/12/2020 TEST 50 100")
+    let result = try CGTEngine.calculate(inputData: valid)
     XCTAssertEqual(result.holdings["TEST"]?.quantity, 50)
     XCTAssertEqual(result.holdings["TEST"]?.costBasis, 200)
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: excessiveInput))
+    let excess = try InputParser.parse(content: trades + "\nCAPRETURN 31/12/2020 TEST 50 100.01")
+    self.assertExcessReturn(excess, on: "31/12/2020", value: Decimal(10001) / 100, availableCost: 100)
   }
 
   func testGroupIICostSurvivesQuantityOnlyRestructures() throws {
-    let inputs = [
-      """
+    for (action, factor, units) in [("SPLIT", "2", 200), ("UNSPLIT", "2", 50), ("RESTRUCT", "2:3", 150)] {
+      let input = try InputParser.parse(content: """
       BUY 01/01/2020 TEST 100 10 0
       DIVIDEND 30/06/2020 TEST 100 0
       BUY 01/07/2020 TEST 100 1 0
-      SPLIT 01/10/2020 TEST 2
-      CAPRETURN 31/12/2020 TEST 200 100
-      """,
-      """
-      BUY 01/01/2020 TEST 100 10 0
-      DIVIDEND 30/06/2020 TEST 100 0
-      BUY 01/07/2020 TEST 100 1 0
-      UNSPLIT 01/10/2020 TEST 2
-      CAPRETURN 31/12/2020 TEST 50 100
-      """,
-      """
-      BUY 01/01/2020 TEST 100 10 0
-      DIVIDEND 30/06/2020 TEST 100 0
-      BUY 01/07/2020 TEST 100 1 0
-      RESTRUCT 01/10/2020 TEST 2:3
-      CAPRETURN 31/12/2020 TEST 150 100
-      """
-    ]
-
-    for input in inputs {
-      let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input))
-      XCTAssertEqual(result.holdings["TEST"]?.costBasis, 1000)
+      \(action) 01/10/2020 TEST \(factor)
+      CAPRETURN 31/12/2020 TEST \(units) 100
+      """)
+      let result = try CGTEngine.calculate(inputData: input)
+      XCTAssertEqual(result.holdings["TEST"]?.quantity, Decimal(2 * units), action)
+      XCTAssertEqual(result.holdings["TEST"]?.costBasis, 1000, action)
     }
   }
 
@@ -157,15 +148,7 @@ final class GroupIIEntitlementTests: XCTestCase {
       "CAPRETURN 04/01/2024 F 1 0.5\nCAPRETURN 04/01/2024 F 1 0.5"
     ] {
       let input = try InputParser.parse(content: trades + "\n" + returns)
-      for mode in [RoundingMode.perDisposal, .aggregate] {
-        XCTAssertThrowsError(try CGTEngine.calculate(inputData: input, roundingMode: mode)) { error in
-          guard case CalculationError.unsupportedCapitalReturn("F", _, let value, let cost) = error else {
-            return XCTFail("Unexpected error \(error)")
-          }
-          XCTAssertEqual(value, 1)
-          XCTAssertEqual(cost, Decimal.parse("0.9998"))
-        }
-      }
+      self.assertExcessReturn(input, asset: "F", on: "04/01/2024", value: 1, availableCost: Decimal(9998) / 10000)
     }
   }
 
@@ -177,13 +160,7 @@ final class GroupIIEntitlementTests: XCTestCase {
     BUY 04/01/2024 F 2 0.4999 0
     CAPRETURN 05/01/2024 F 2 1
     """)
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
-      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let cost) = error else {
-        return XCTFail("Expected a combined cost floor violation")
-      }
-      XCTAssertEqual(value, 1)
-      XCTAssertEqual(cost, Decimal.parse("0.9998"))
-    }
+    self.assertExcessReturn(input, asset: "F", on: "05/01/2024", value: 1, availableCost: Decimal(9998) / 10000)
   }
 
   func testCombinedCostFloorIncludesEligibleUpliftAndAllowsTheToleranceBoundary() throws {
@@ -210,13 +187,7 @@ final class GroupIIEntitlementTests: XCTestCase {
     CAPRETURN 31/12/2020 TEST 50 50
     """)
 
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
-      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let availableCost) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(value, 110)
-      XCTAssertEqual(availableCost, 100)
-    }
+    self.assertExcessReturn(input, on: "31/12/2020", value: 110, availableCost: 100)
   }
 
   func testRejectsCapitalReturnExceedingRemainingAllowableCost() throws {
@@ -226,63 +197,41 @@ final class GroupIIEntitlementTests: XCTestCase {
     SELL 01/03/2020 TEST 100 2 0
     """)
 
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
-      guard case CalculationError.unsupportedCapitalReturn(
-        let asset,
-        let date,
-        let value,
-        let availableCost) = error
-      else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(asset, "TEST")
-      XCTAssertEqual(date, TestSupport.date("01/02/2020"))
-      XCTAssertEqual(value, 150)
-      XCTAssertEqual(availableCost, 100)
-    }
+    self.assertExcessReturn(input, on: "01/02/2020", value: 150, availableCost: 100)
   }
 
   func testCapitalReturnToleranceAtTheRemainingAllowableCost() throws {
-    func calculate(_ amount: String, mode: RoundingMode) throws -> CalculationResult {
-      let input = try InputParser.parse(content: """
+    func input(_ amount: String) throws -> [InputData] {
+      try InputParser.parse(content: """
       BUY 01/01/2020 TEST 100 1 0
       CAPRETURN 01/02/2020 TEST 100 \(amount)
       """)
-      return try CGTEngine.calculate(inputData: input, roundingMode: mode)
     }
 
-    for mode in [RoundingMode.perDisposal, .aggregate] {
-      for amount in ["100", "100.00005", "100.0001"] {
-        let result = try calculate(amount, mode: mode)
+    for amount in ["100", "100.00005", "100.0001"] {
+      let rows = try input(amount)
+      for mode in [RoundingMode.perDisposal, .aggregate] {
+        let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
         XCTAssertEqual(result.holdings["TEST"]?.costBasis, 0, "\(mode) \(amount)")
       }
-      for amount in ["100.000101", "100.01"] {
-        XCTAssertThrowsError(try calculate(amount, mode: mode), "\(mode) \(amount)") { error in
-          guard case CalculationError.unsupportedCapitalReturn("TEST", _, let value, 100) = error else {
-            return XCTFail("Unexpected error: \(error)")
-          }
-          XCTAssertEqual(value, Decimal.parse(amount))
-        }
-      }
+    }
+    for amount in ["100.000101", "100.01"] {
+      let expected = try XCTUnwrap(Decimal.parse(amount))
+      try self.assertExcessReturn(input(amount), on: "01/02/2020", value: expected, availableCost: 100)
     }
   }
 
   func testGroupIICostUsesTheWholePurchaseDayRegardlessOfRowOrder() throws {
-    for prices in [[10, 1], [1, 10]] {
+    for (first, second) in [(10, 1), (1, 10)] {
       let trades = """
-      BUY 01/01/2020 TEST 100 \(prices[0]) 0
-      BUY 01/01/2020 TEST 100 \(prices[1]) 0
+      BUY 01/01/2020 TEST 100 \(first) 0
+      BUY 01/01/2020 TEST 100 \(second) 0
       SELL 01/03/2020 TEST 100 8 0
       """
       let valid = try InputParser.parse(content: trades + "\nCAPRETURN 15/03/2020 TEST 100 300")
       XCTAssertEqual(try CGTEngine.calculate(inputData: valid).holdings["TEST"]?.costBasis, 250)
       let excess = try InputParser.parse(content: trades + "\nCAPRETURN 15/03/2020 TEST 100 551")
-      XCTAssertThrowsError(try CGTEngine.calculate(inputData: excess)) { error in
-        guard case CalculationError.unsupportedCapitalReturn(_, _, _, let cost) = error else {
-          return XCTFail("Unexpected error: \(error)")
-        }
-        XCTAssertEqual(cost, 550)
-      }
+      self.assertExcessReturn(excess, on: "15/03/2020", value: 551, availableCost: 550)
     }
   }
 
@@ -301,7 +250,10 @@ final class GroupIIEntitlementTests: XCTestCase {
       let result = try CGTEngine.calculate(inputData: input)
       let disposal = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
       XCTAssertEqual(disposal.rawGain, 1600)
-      XCTAssertTrue(disposal.bedAndBreakfastMatches.allSatisfy { $0.cost >= 0 })
+      let matches = disposal.bedAndBreakfastMatches
+      XCTAssertEqual(matches.reduce(Decimal.zero) { $0 + $1.cost }, 400)
+      XCTAssertEqual(matches.reduce(Decimal.zero) { $0 + $1.eventAdjustment }, -150)
+      XCTAssertTrue(matches.allSatisfy { $0.cost >= 0 })
       XCTAssertEqual(result.holdings["A"]?.costBasis, 1000)
     }
   }
@@ -314,13 +266,7 @@ final class GroupIIEntitlementTests: XCTestCase {
     CAPRETURN 15/06/2020 TEST 100 150
     """)
 
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
-      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let availableCost) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(value, 75)
-      XCTAssertEqual(availableCost, 25)
-    }
+    self.assertExcessReturn(input, on: "15/06/2020", value: 75, availableCost: 25)
   }
 
   func testRejectsExcessCapitalReturnAgainstFullyMatchedRebuy() throws {
@@ -331,12 +277,6 @@ final class GroupIIEntitlementTests: XCTestCase {
     CAPRETURN 15/06/2020 TEST 100 101
     """)
 
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) { error in
-      guard case CalculationError.unsupportedCapitalReturn(_, _, let value, let availableCost) = error else {
-        return XCTFail("Unexpected error: \(error)")
-      }
-      XCTAssertEqual(value, 101)
-      XCTAssertEqual(availableCost, 100)
-    }
+    self.assertExcessReturn(input, on: "15/06/2020", value: 101, availableCost: 100)
   }
 }

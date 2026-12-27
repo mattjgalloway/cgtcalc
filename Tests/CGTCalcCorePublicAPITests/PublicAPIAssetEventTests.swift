@@ -27,10 +27,19 @@ final class PublicAPIAssetEventTests: XCTestCase {
     XCTAssertEqual(AssetEventType(rawValue: "ERI"), .eri)
     for rate in [Decimal.nan, -1] {
       let invalid = AssetEvent(date: day, asset: "F", kind: .eri(perUnit: rate))
-      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [trade], assetEvents: [invalid]))
+      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [trade], assetEvents: [invalid])) { error in
+        guard case CalculationInputError.invalidValue("ERI", "F", _, "ERI per unit", _) = error else {
+          return XCTFail("Unexpected ERI rate error: \(error)")
+        }
+      }
     }
     let duplicate = AssetEvent(date: day.addingTimeInterval(60), asset: "F", kind: .eri(perUnit: 2))
-    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [trade], assetEvents: [event, duplicate]))
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [trade], assetEvents: [event, duplicate])) { error in
+      guard case CalculationInputError.invalidValue("ERI", "F", let date, "reporting period end", _) = error else {
+        return XCTFail("Unexpected duplicate ERI error: \(error)")
+      }
+      XCTAssertEqual(date, duplicate.date)
+    }
   }
 
   func testCanConstructAndInspectAssetEventsFromPublicAPI() throws {
@@ -126,7 +135,7 @@ final class PublicAPIAssetEventTests: XCTestCase {
     let result = try CGTEngine.calculate(transactions: transactions, assetEvents: assetEvents)
     XCTAssertEqual(result.taxYearSummaries.count, 1)
     XCTAssertEqual(result.assetEvents.count, 1)
-    switch result.assetEvents[0].kind {
+    switch try XCTUnwrap(result.assetEvents.first).kind {
     case .capitalReturn(let amount, let value):
       XCTAssertEqual(amount, 100)
       XCTAssertEqual(value, 50)
@@ -252,8 +261,19 @@ final class PublicAPIAssetEventTests: XCTestCase {
     SPOUSEOUT 01/02/2020 A 1
     """)
     let result = try CGTEngine.calculate(inputData: rows)
-    let transactions = result.transactions
-    let events = result.assetEvents
+    var transactions: [Transaction] = []
+    var events: [AssetEvent] = []
+    for row in rows {
+      switch row {
+      case .transaction(let trade): transactions.append(trade)
+      case .assetEvent(let event): events.append(event)
+      }
+    }
+    XCTAssertEqual(result.transactions.map(\.id), transactions.map(\.id))
+    XCTAssertEqual(result.assetEvents.map(\.id), events.map(\.id))
+    guard transactions.count == 5, events.count == 3 else {
+      return XCTFail("Expected five trades and three events, got \(transactions.count) and \(events.count)")
+    }
     let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
     XCTAssertEqual(sale.sellTransaction.sourceIDs, [transactions[1].id, transactions[3].id])
     XCTAssertEqual(result.spouseTransfersOut.map(\.transaction.id), [transactions[2].id, transactions[4].id])

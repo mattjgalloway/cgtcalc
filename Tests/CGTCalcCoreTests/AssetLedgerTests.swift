@@ -40,7 +40,11 @@ final class AssetLedgerTests: XCTestCase {
       let schedule = AssetSchedule(buys: [], outbounds: [], events: [dividend])
       var ledger = AssetLedger(schedule: schedule, distributions: DistributionPlan())
       if value > 0 {
-        XCTAssertThrowsError(try ledger.finish())
+        XCTAssertThrowsError(try ledger.finish()) { error in
+          guard case CalculationError.invalidAssetEventAmount("TEST", dividend.date, .dividend, 0, 100) = error else {
+            return XCTFail("Expected a dividend on an empty pool, got \(error)")
+          }
+        }
       } else {
         let holding = try ledger.finish().holding
         XCTAssertEqual(holding.quantity, 0)

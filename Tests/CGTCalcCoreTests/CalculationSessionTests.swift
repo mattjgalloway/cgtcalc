@@ -129,7 +129,9 @@ final class CalculationSessionTests: XCTestCase {
     """)
     let result = try CGTEngine.calculate(inputData: input)
     let sales = try XCTUnwrap(result.taxYearSummaries.first?.disposals)
-    XCTAssertEqual(sales[1].rawAllowableCosts, Decimal.parse("0.0000001"))
+    let remainder = Decimal(1) / 10000000
+    XCTAssertEqual(sales.map(\.rawAllowableCosts), [10 - remainder, remainder])
+    XCTAssertEqual(sales.map(\.rawGain), [10 - remainder, remainder])
     XCTAssertEqual(result.holdings["A"]?.quantity, 0)
   }
 

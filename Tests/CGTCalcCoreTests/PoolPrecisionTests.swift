@@ -58,7 +58,13 @@ final class PoolPrecisionTests: XCTestCase {
     XCTAssertEqual(result.holdings["F"]?.quantity, 0)
     XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 0)
     let excess = try InputParser.parse(content: text + "\nSELL 04/01/2024 F 4000000001.00000001 0.01 0")
-    XCTAssertThrowsError(try CGTEngine.calculate(inputData: excess))
+    XCTAssertThrowsError(try CGTEngine.calculate(inputData: excess)) { error in
+      guard case CalculationError.insufficientShares("F", _, let requested, let matched) = error else {
+        return XCTFail("Expected an oversale after the inverse restructure, got \(error)")
+      }
+      XCTAssertEqual(requested, Decimal.parse("4000000001.00000001"))
+      XCTAssertEqual(matched, 4000000001)
+    }
   }
 
   func testToleratedReturnCannotMakeTheNextDrawNegative() throws {

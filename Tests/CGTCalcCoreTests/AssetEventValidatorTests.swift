@@ -89,7 +89,10 @@ final class AssetEventValidatorTests: XCTestCase {
         XCTAssertEqual(holding.quantity, Decimal.parse("0.0000000000000001"))
         XCTAssertEqual(holding.pool.reduce(0) { $0 + $1.quantity }, holding.quantity)
         XCTAssertGreaterThan(holding.costBasis, 7)
-        XCTAssertEqual(result.taxYearSummaries.first?.disposals[1].rawAllowableCosts, sale == 2 ? 10 : 24)
+        let secondDate = TestSupport.date("04/01/2024")
+        let sales = try XCTUnwrap(result.taxYearSummaries.first?.disposals)
+        let secondSale = try XCTUnwrap(sales.first { $0.sellTransaction.date == secondDate })
+        XCTAssertEqual(secondSale.rawAllowableCosts, sale == 2 ? 10 : 24)
       }
     }
   }
@@ -103,7 +106,12 @@ final class AssetEventValidatorTests: XCTestCase {
       BUY 03/01/2024 F 1 10 0
       """
       let invalid = try InputParser.parse(content: text + "\nCAPRETURN 04/01/2024 F 0.0001 0.0001")
-      XCTAssertThrowsError(try CGTEngine.calculate(inputData: invalid))
+      XCTAssertThrowsError(try CGTEngine.calculate(inputData: invalid), ratio) { error in
+        guard case CalculationError.invalidAssetEventAmount("F", _, .capitalReturn, 0, let units) = error else {
+          return XCTFail("Unexpected error for \(ratio): \(error)")
+        }
+        XCTAssertEqual(units, Decimal.parse("0.0001"))
+      }
       let valid = try InputParser.parse(content: text + "\n" + """
       BUY 01/03/2024 F 0.0000000000000001 10 0
       DIVIDEND 02/03/2024 F 0.0000000000000001 7
@@ -319,8 +327,18 @@ final class AssetEventValidatorTests: XCTestCase {
     XCTAssertEqual(partial.attributedValue, 40)
     XCTAssertEqual(partial.matchedCostReduction, 30)
     XCTAssertEqual(try partial.poolReduction(for: event, groupIICost: 110, poolCost: 70), 70)
-    XCTAssertThrowsError(try partial.poolReduction(for: event, groupIICost: 109, poolCost: 1000))
-    XCTAssertThrowsError(try partial.poolReduction(for: event, groupIICost: 110, poolCost: 69))
+    // The residual voucher needs £60 of Group II cost. Settling it plus
+    // the £10 dividend-funded portion requires £70 in the pool.
+    XCTAssertThrowsError(try partial.poolReduction(for: event, groupIICost: 109, poolCost: 1000)) { error in
+      guard case CalculationError.unsupportedCapitalReturn("A", _, 60, 59) = error else {
+        return XCTFail("Expected a residual entitlement error, got \(error)")
+      }
+    }
+    XCTAssertThrowsError(try partial.poolReduction(for: event, groupIICost: 110, poolCost: 69)) { error in
+      guard case CalculationError.unsupportedCapitalReturn("A", _, 70, 69) = error else {
+        return XCTFail("Expected a pool cost error, got \(error)")
+      }
+    }
     let last = try partial.allocate(event, eventUnits: UnitBalance(6), attributableCost: 60, remainingMatchedCost: 60)
     let completed = CapitalReturnAllocation.adding(partial, last)
     XCTAssertEqual(completed.matchedCostReduction, 90)

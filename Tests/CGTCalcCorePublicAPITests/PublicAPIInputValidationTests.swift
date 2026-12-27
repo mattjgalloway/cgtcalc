@@ -36,9 +36,9 @@ final class PublicAPIInputValidationTests: XCTestCase {
                            expenses: 0, explicitTotalValue: -1)
     let buy = Transaction(type: .buy, date: self.date, asset: "   ", quantity: 1, price: 1, expenses: 0)
     let event = AssetEvent(date: self.date, asset: "", kind: .dividend(amount: 1, value: 0))
-    self.assertInvalid(transactions: [sale], assetEvents: [])
-    self.assertInvalid(transactions: [buy], assetEvents: [])
-    self.assertInvalid(transactions: [], assetEvents: [event])
+    self.assertInvalid("explicit total value", transactions: [sale])
+    self.assertInvalid("asset", transactions: [buy])
+    self.assertInvalid("asset", assetEvents: [event])
   }
 
   func testEmptyAssetDiagnosticIdentifiesTheTrade() {
@@ -121,11 +121,16 @@ final class PublicAPIInputValidationTests: XCTestCase {
     XCTAssertEqual(result.taxYearSummaries.first?.disposals.first?.rawGain, 8)
   }
 
-  private func assertInvalid(transactions: [Transaction], assetEvents: [AssetEvent]) {
-    XCTAssertThrowsError(try CGTEngine.calculate(transactions: transactions, assetEvents: assetEvents)) { error in
-      guard error is CalculationInputError else {
-        return XCTFail("Unexpected error: \(error)")
+  private func assertInvalid(_ field: String, transactions: [Transaction] = [], assetEvents: [AssetEvent] = [],
+                             file: StaticString = #filePath, line: UInt = #line)
+  {
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: transactions, assetEvents: assetEvents),
+                         file: file, line: line)
+    { error in
+      guard case CalculationInputError.invalidValue(_, _, _, let rejected, _) = error else {
+        return XCTFail("Unexpected error: \(error)", file: file, line: line)
       }
+      XCTAssertEqual(rejected, field, file: file, line: line)
     }
   }
 
@@ -133,9 +138,13 @@ final class PublicAPIInputValidationTests: XCTestCase {
     let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 10, price: 5, expenses: 0)
     let out = Transaction(type: .spouseOut, date: self.date, asset: "A", quantity: 1, price: 0, expenses: 0)
     let event = AssetEvent(date: self.date, asset: "A", kind: .split(multiplier: 2))
-    self.assertInvalid(transactions: [buy, buy], assetEvents: [])
-    self.assertInvalid(transactions: [buy, out, out], assetEvents: [])
-    self.assertInvalid(transactions: [], assetEvents: [event, event])
+    self.assertInvalid("id", transactions: [buy, buy])
+    self.assertInvalid("id", transactions: [buy, out, out])
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [], assetEvents: [event, event])) {
+      XCTAssertEqual($0 as? CalculationInputError, .invalidValue(
+        rowType: "SPLIT", asset: "A", date: self.date,
+        field: "id", reason: "must be unique among asset events"))
+    }
   }
 
   func testMergedSalesCannotBeReplayedWithTheirSourcesOrOverlappingGroups() throws {
@@ -152,8 +161,8 @@ final class PublicAPIInputValidationTests: XCTestCase {
     XCTAssertEqual(try sale([merged]).rawGain, 22)
     XCTAssertEqual(try sale([merged, fills[2]]).rawGain, 33)
     for overlap in [fills[0], fills[1], other] {
-      self.assertInvalid(transactions: [buy, merged, overlap], assetEvents: [])
-      self.assertInvalid(transactions: [buy, overlap, merged], assetEvents: [])
+      self.assertInvalid("id", transactions: [buy, merged, overlap])
+      self.assertInvalid("id", transactions: [buy, overlap, merged])
     }
   }
 
@@ -166,8 +175,8 @@ final class PublicAPIInputValidationTests: XCTestCase {
     let group = try XCTUnwrap(result.groupedAssetEvents.first)
     let replay = try CGTEngine.calculate(transactions: [buy], assetEvents: [group])
     XCTAssertEqual(replay.holdings["A"]?.costBasis, 24)
-    self.assertInvalid(transactions: [buy], assetEvents: [group, second])
-    self.assertInvalid(transactions: [buy], assetEvents: [second, group])
+    self.assertInvalid("id", transactions: [buy], assetEvents: [group, second])
+    self.assertInvalid("id", transactions: [buy], assetEvents: [second, group])
   }
 
   func testMissingOrdersFollowExplicitOnesWithoutReorderingTheInput() throws {
@@ -204,8 +213,16 @@ final class PublicAPIInputValidationTests: XCTestCase {
     let other = Transaction(type: .buy, date: self.date, asset: "A", quantity: 1, price: 1, expenses: 0)
     let split = AssetEvent(sourceOrder: Int.max - 1, date: self.date, asset: "A", kind: .split(multiplier: 2))
     let second = AssetEvent(date: self.date, asset: "B", kind: .split(multiplier: 2))
-    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [buy, other], assetEvents: []))
-    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [], assetEvents: [split, second]))
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [buy, other], assetEvents: [])) { error in
+      guard case CalculationError.sourceOrderOverflow("transactions") = error else {
+        return XCTFail("Unexpected transaction order error: \(error)")
+      }
+    }
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [], assetEvents: [split, second])) { error in
+      guard case CalculationError.sourceOrderOverflow("asset events") = error else {
+        return XCTFail("Unexpected event order error: \(error)")
+      }
+    }
     XCTAssertNoThrow(try CGTEngine.calculate(transactions: [buy], assetEvents: [second]))
   }
 
@@ -257,14 +274,19 @@ final class PublicAPIInputValidationTests: XCTestCase {
       }
       let good = Transaction(type: .buy, date: self.date, asset: "A", quantity: amount, price: 1, expenses: 0)
       let split = AssetEvent(date: self.date.addingTimeInterval(86400), asset: "A", kind: .split(multiplier: amount))
-      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [good], assetEvents: [split]))
+      let result = try CGTEngine.calculate(transactions: [good], assetEvents: [])
+      XCTAssertEqual(result.holdings["A"]?.quantity, amount)
+      XCTAssertEqual(result.holdings["A"]?.costBasis, amount)
+      XCTAssertThrowsError(try CGTEngine.calculate(transactions: [good], assetEvents: [split])) {
+        XCTAssertTrue($0 is ArithmeticRangeError)
+      }
     }
   }
 
   func testTransferAssetIdentifiersMustRoundTripAsOneToken() throws {
     for asset in ["Two Words", " A", "A ", "A\nB", "A\tB"] {
       let row = Transaction(type: .spouseOut, date: self.date, asset: asset, quantity: 1, price: 0, expenses: 0)
-      self.assertInvalid(transactions: [row], assetEvents: [])
+      self.assertInvalid("asset", transactions: [row])
     }
     let rows = try InputParser.parse(content: "BUY 01/01/2020 LON:A 3 0.11 1\nSPOUSEOUT 02/01/2020 LON:A 1")
     let result = try CGTEngine.calculate(inputData: rows)

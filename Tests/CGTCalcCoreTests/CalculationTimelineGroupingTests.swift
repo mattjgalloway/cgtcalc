@@ -54,28 +54,23 @@ final class CalculationTimelineGroupingTests: XCTestCase {
 
     let grouped = CalculationTimeline.groupDistributions(events)
 
-    XCTAssertEqual(grouped.count, 1)
-    XCTAssertEqual(grouped[0].distribution?.amount, 100)
-    XCTAssertEqual(grouped[0].distribution?.value, 11)
+    XCTAssertEqual(grouped.map(\.distribution?.amount), [100])
+    XCTAssertEqual(grouped.map(\.distribution?.value), [11])
   }
 
   func testKeepsDividendAndCapitalReturnAsSeparateLogicalEvents() {
     let events = [
       TestSupport.dividend("15/06/2020", "TEST", 50, 5),
-      TestSupport.capReturn("15/06/2020", "TEST", 50, 3),
+      TestSupport.capReturn("15/06/2020", "TEST", 30, 3),
       TestSupport.dividend("15/06/2020", "TEST", 50, 6),
       TestSupport.capReturn("15/06/2020", "TEST", 50, 4)
     ]
 
     let grouped = CalculationTimeline.groupDistributions(events)
 
-    XCTAssertEqual(grouped.count, 2)
-    XCTAssertEqual(grouped[0].distribution?.category, .dividend)
-    XCTAssertEqual(grouped[0].distribution?.amount, 100)
-    XCTAssertEqual(grouped[0].distribution?.value, 11)
-    XCTAssertEqual(grouped[1].distribution?.category, .capitalReturn)
-    XCTAssertEqual(grouped[1].distribution?.amount, 100)
-    XCTAssertEqual(grouped[1].distribution?.value, 7)
+    XCTAssertEqual(grouped.map(\.distribution?.category), [.dividend, .capitalReturn])
+    XCTAssertEqual(grouped.map(\.distribution?.amount), [100, 80])
+    XCTAssertEqual(grouped.map(\.distribution?.value), [11, 7])
   }
 
   func testEmitsDividendBeforeCapitalReturnRegardlessOfInputOrder() {
@@ -96,7 +91,9 @@ final class CalculationTimelineGroupingTests: XCTestCase {
       TestSupport.dividend("16/06/2020", "AAA", 100, 7)
     ]
 
-    XCTAssertEqual(CalculationTimeline.groupDistributions(events).count, 3)
+    let grouped = CalculationTimeline.groupDistributions(events.reversed())
+    XCTAssertEqual(grouped.map(\.id), events.map(\.id))
+    XCTAssertEqual(grouped.map(\.distribution?.value), [5, 6, 7])
   }
 
   func testGroupingAgainPreservesTheUnderlyingRowsAndKeepsRestructuresSeparate() throws {

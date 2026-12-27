@@ -338,23 +338,16 @@ final class ExcessReportableIncomeTests: XCTestCase {
     }
   }
 
-  func testDuplicateRatesAndInvalidInputsFail() throws {
-    for text in [
-      "ERI 30/09/2024 F",
-      "ERI 30/09/2024 F 100 1",
-      "ERI 30/09/2024 F -1",
-      "ERI 30/09/2024 F NaN",
-      "ERI 31/09/2024 F 1",
-      "ERI 30/09/2024 F 1e-4"
-    ] {
-      XCTAssertThrowsError(try InputParser.parse(content: text))
-    }
+  func testDuplicateRatesIdentifyTheAssetAndReportingPeriodEnd() throws {
     let input = try InputParser.parse(content: """
     BUY 01/01/2024 F 10 5 0
     ERI 31/12/2024 F 1
     ERI 31/12/2024 F 2
     """)
     XCTAssertThrowsError(try CGTEngine.calculate(inputData: input)) {
+      XCTAssertEqual($0 as? CalculationInputError, .invalidValue(
+        rowType: "ERI", asset: "F", date: TestSupport.date("31/12/2024"),
+        field: "reporting period end", reason: "must be unique for this asset"))
       XCTAssertTrue($0.localizedDescription.contains("reporting period end must be unique"))
     }
   }

@@ -179,23 +179,23 @@ import XCTest
       let disposalB = TestSupport.disposal(
         asset: "B",
         date: "01/06/2020",
-        gain: 0,
-        rawGain: 0.01,
-        rawProceeds: 1.99,
-        rawAllowableCosts: 1.98,
+        gain: 3,
+        rawGain: 3.01,
+        rawProceeds: 7.99,
+        rawAllowableCosts: 4.98,
         taxYear: taxYear)
       let summary = TaxYearSummary(
         taxYear: taxYear,
         disposals: [disposalA, disposalB],
-        totalGain: 0,
+        totalGain: 3,
         totalLoss: 0,
-        netGain: 0,
+        netGain: 3,
         exemption: 12300,
         taxableGain: 0,
         lossCarryForward: 0)
 
       let entry = PDFReportFormatter().taxReturnEntry(for: summary)
-      XCTAssertEqual(entry.rows.map(\.value), ["2", "2", "2", "0", "0", "0", "0"])
+      XCTAssertEqual(entry.rows.map(\.value), ["2", "8", "5", "3", "0", "0", "0"])
     }
 
     func testAggregateRateChangeLabelsBothGainsBeforeReliefs() throws {
@@ -403,12 +403,12 @@ import XCTest
     func testHoldingsKeepDistinctIdentifierSuffixesBesideTheirTotals() throws {
       let prefix = String(repeating: "W", count: 16)
       let rows = try InputParser.parse(content: """
-      BUY 01/01/2020 \(prefix)1 1 11 0
-      BUY 01/01/2020 \(prefix)2 1 22 0
+      BUY 01/01/2020 \(prefix)1 2 11 0
+      BUY 01/01/2020 \(prefix)2 3 22 0
       """)
       let result = try CGTEngine.calculate(inputData: rows)
       let columns = try self.holdingColumns(result)
-      XCTAssertEqual(columns, [prefix + "1" + prefix + "2", "11", "£11£22", "£11£22"])
+      XCTAssertEqual(columns, [prefix + "1" + prefix + "2", "23", "£11£22", "£22£66"])
     }
 
     func testWideHoldingAmountsRemainCompleteInsideTheTable() throws {
@@ -427,12 +427,12 @@ import XCTest
       // A long asset leaves no spare column width. Prices must wrap within their row.
       let asset = String(repeating: "W", count: 32)
       let price = "123456789012345678901234567890123456"
-      let input = (1 ... 40).map { "BUY 01/01/2020 \(asset)\($0) 1 \(price) 0" }.joined(separator: "\n")
+      let input = (1 ... 40).map { "BUY 01/01/2020 \(asset)\($0) 2 \(price) 0" }.joined(separator: "\n")
       let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input))
       let columns = try self.holdingColumns(result, minimumPages: 2)
-      let amounts = String(repeating: "£" + price, count: 40)
-      XCTAssertEqual(columns[2], amounts)
-      XCTAssertEqual(columns[3], amounts)
+      let averages = String(repeating: "£" + price, count: 40)
+      let totals = String(repeating: "£246913578024691357802469135780246912", count: 40)
+      XCTAssertEqual(Array(columns.suffix(2)), [averages, totals])
     }
 
     /// PDFKit can interleave digits from adjacent cells in full-page text.
@@ -470,9 +470,10 @@ import XCTest
       let input = (["BUY 01/01/2020 A 5 10 0"] + sales + buys).joined(separator: "\n")
       let result = try CGTEngine.calculate(inputData: InputParser.parse(content: input))
       let columns = try self.holdingColumns(result, minimumPages: 2)
-      XCTAssertEqual(columns[0].filter(\.isNumber), suffixes.joined())
-      XCTAssertEqual(columns[0].filter { $0 == "…" }.count, suffixes.count)
-      XCTAssertEqual(columns[3], String(repeating: "£100", count: suffixes.count))
+      let assets = try XCTUnwrap(columns.first)
+      XCTAssertEqual(assets.filter(\.isNumber), suffixes.joined())
+      XCTAssertEqual(assets.filter { $0 == "…" }.count, suffixes.count)
+      XCTAssertEqual(columns.last, String(repeating: "£100", count: suffixes.count))
     }
 
     func testRecipientRowsRoundTripDirectlyFromPDFKit() throws {

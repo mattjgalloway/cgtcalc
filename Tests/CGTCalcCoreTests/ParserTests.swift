@@ -96,9 +96,13 @@ final class ParserTests: XCTestCase {
     }
   }
 
-  func testInvalidTradeDatesPreserveTheOriginalToken() {
-    for token in ["invalid_date", "1/1/2020"] {
-      XCTAssertThrowsError(try InputParser.parse(content: "BUY \(token) TEST 100 10 5"), token) { error in
+  func testInvalidDatesPreserveTheOriginalToken() {
+    for (row, token) in [
+      ("BUY invalid_date TEST 100 10 5", "invalid_date"),
+      ("BUY 1/1/2020 TEST 100 10 5", "1/1/2020"),
+      ("ERI 31/09/2024 F 1", "31/09/2024")
+    ] {
+      XCTAssertThrowsError(try InputParser.parse(content: row), row) { error in
         guard case ParserError.invalidDate(let invalidDate) = error else {
           return XCTFail("Unexpected error: \(error)")
         }
@@ -144,10 +148,12 @@ final class ParserTests: XCTestCase {
   func testInvalidNumbersPreserveTheWholeToken() {
     let tokens = [
       "not_a_number", "1.047e-7", "1０", "1,0", "12,34", "1,,000", ",1000", "1000,", "1,23,456", "1000,000",
-      "££10", "£-10", "1£0", "1.2.3", "1.", ".25", "10p"
+      "££10", "£-10", "1£0", "1.2.3", "1.", ".25", "10p", "NaN", "1e-4"
     ]
     for token in tokens {
-      for input in ["BUY 01/01/2020 TEST \(token) 10 0", "BUY 01/01/2020 TEST 1 \(token) 0"] {
+      for input in [
+        "BUY 01/01/2020 TEST \(token) 10 0", "BUY 01/01/2020 TEST 1 \(token) 0", "ERI 30/09/2024 F \(token)"
+      ] {
         XCTAssertThrowsError(try InputParser.parse(content: input), input) { error in
           guard case ParserError.invalidNumber(let value) = error else {
             return XCTFail("Unexpected error for \(input): \(error)")
@@ -176,6 +182,7 @@ final class ParserTests: XCTestCase {
     let cases = [
       ("BUY 01/01/2020 TEST 0 10 5", "quantity", "must be greater than zero"),
       ("BUY 01/01/2020 TEST 100 10 -5", "expenses", "must not be negative"),
+      ("ERI 30/09/2024 F -1", "ERI per unit", "must not be negative"),
       ("SPLIT 01/03/2020 TEST 0", "multiplier", "must be greater than zero"),
       ("RESTRUCT 01/03/2020 TEST 3-7", "ratio", "must be in OLD:NEW format"),
       ("RESTRUCT 01/03/2020 TEST 3::7", "ratio", "must be in OLD:NEW format"),
@@ -213,6 +220,8 @@ final class ParserTests: XCTestCase {
       ("SPOUSEOUT 01/02/2020 TEST 50 EXTRA", 4, 5),
       ("DIVIDEND 01/02/2020 TEST 50 25 EXTRA", 5, 6),
       ("CAPRETURN 01/02/2020 TEST 50", 5, 4),
+      ("ERI 30/09/2024 F", 4, 3),
+      ("ERI 30/09/2024 F 100 1", 4, 5),
       ("RESTRUCT 01/02/2020 TEST 2:3 EXTRA", 4, 5)
     ]
     for (row, expected, actual) in cases {
@@ -308,7 +317,11 @@ final class ParserTests: XCTestCase {
       "1" + String(repeating: "0", count: 180),
       "0." + String(repeating: "0", count: 150) + "1"
     ] {
-      XCTAssertThrowsError(try InputParser.parse(content: "BUY 01/01/2020 A 1 \(value) 0"))
+      XCTAssertThrowsError(try InputParser.parse(content: "BUY 01/01/2020 A 1 \(value) 0")) { error in
+        guard case ParserError.invalidNumber(value) = error else {
+          return XCTFail("Expected the unrepresentable number \(value), got \(error)")
+        }
+      }
     }
   }
 }

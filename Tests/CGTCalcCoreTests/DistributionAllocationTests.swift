@@ -234,21 +234,18 @@ final class DistributionAllocationTests: XCTestCase {
     let input = try InputParser.parse(content: """
     BUY 01/01/2024 TEST 0.0002 500000 0
     SELL 20/03/2025 TEST 0.0001 2000000 0
-    SELL 06/04/2025 TEST 0.0001 2000000 0
+    SELL 06/04/2025 TEST 0.0001 2250000 0
     BUY 10/04/2025 TEST 0.0002 500000 0
     DIVIDEND 15/04/2025 TEST 0.0001 100
     """)
 
     let result = try CGTEngine.calculate(inputData: input)
-    let disposals = result.taxYearSummaries
-      .flatMap(\.disposals)
-      .sorted { $0.sellTransaction.date < $1.sellTransaction.date }
-
-    XCTAssertEqual(disposals.count, 2)
-    XCTAssertEqual(disposals[0].bedAndBreakfastMatches.first?.eventAdjustment, 0)
-    XCTAssertEqual(disposals[0].rawGain, 150)
-    XCTAssertEqual(disposals[1].bedAndBreakfastMatches.first?.eventAdjustment, 0)
-    XCTAssertEqual(disposals[1].rawGain, 150)
+    let years = result.taxYearSummaries
+    XCTAssertEqual(years.map(\.taxYear.startYear), [2024, 2025])
+    XCTAssertEqual(years.map(\.totalGain), [150, 175])
+    let disposals = years.flatMap(\.disposals)
+    XCTAssertEqual(disposals.map(\.rawGain), [150, 175])
+    XCTAssertEqual(disposals.map { $0.bedAndBreakfastMatches.map(\.eventAdjustment) }, [[0], [0]])
     XCTAssertEqual(result.holdings["TEST"]?.quantity, Decimal.parse("0.0002"))
     XCTAssertEqual(result.holdings["TEST"]?.costBasis, 200)
   }
@@ -366,45 +363,27 @@ final class DistributionAllocationTests: XCTestCase {
     XCTAssertEqual(result.holdings["TEST"]?.costBasis, 1000)
   }
 
-  func testDividendValueIsConservedInSection104AfterThirtyDayMatch() throws {
-    let input = try InputParser.parse(content: """
-    BUY 01/01/2020 TEST 100 10 0
-    SELL 01/06/2020 TEST 50 20 0
-    BUY 10/06/2020 TEST 50 12 0
-    DIVIDEND 15/06/2020 TEST 100 100
-    SELL 20/06/2020 TEST 50 25 0
-    """)
-
-    let result = try CGTEngine.calculate(inputData: input)
-    let disposals = result.taxYearSummaries.flatMap(\.disposals)
-      .sorted { $0.sellTransaction.date < $1.sellTransaction.date }
-
-    XCTAssertEqual(disposals.count, 2)
-    XCTAssertEqual(disposals[0].rawGain, 400)
-    XCTAssertEqual(disposals[0].bedAndBreakfastMatches.first?.eventAdjustment, 0)
-    XCTAssertEqual(disposals[1].rawGain, 700)
-    XCTAssertEqual(result.holdings["TEST"]?.quantity, 50)
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 550)
-  }
-
-  func testCapitalReturnValueIsConservedAcrossThirtyDayMatchAndSection104() throws {
-    let input = try InputParser.parse(content: """
-    BUY 01/01/2020 TEST 100 10 0
-    SELL 01/06/2020 TEST 50 20 0
-    BUY 10/06/2020 TEST 50 12 0
-    CAPRETURN 15/06/2020 TEST 100 100
-    SELL 20/06/2020 TEST 50 25 0
-    """)
-
-    let result = try CGTEngine.calculate(inputData: input)
-    let disposals = result.taxYearSummaries.flatMap(\.disposals)
-      .sorted { $0.sellTransaction.date < $1.sellTransaction.date }
-
-    XCTAssertEqual(disposals.count, 2)
-    XCTAssertEqual(disposals[0].rawGain, 450)
-    XCTAssertEqual(disposals[0].bedAndBreakfastMatches.first?.eventAdjustment, -50)
-    XCTAssertEqual(disposals[1].rawGain, 775)
-    XCTAssertEqual(result.holdings["TEST"]?.quantity, 50)
-    XCTAssertEqual(result.holdings["TEST"]?.costBasis, 475)
+  func testDistributionValueIsConservedAcrossThirtyDayMatchAndSection104() throws {
+    // Dividends go entirely into the pool. Half the capital return reduces
+    // the repurchase cost and the other half reduces the pool cost.
+    let cases: [(event: String, adjustment: Decimal, gains: [Decimal], closingCost: Decimal)] = [
+      ("DIVIDEND", 0, [400, 700], 550),
+      ("CAPRETURN", -50, [450, 775], 475)
+    ]
+    for (event, adjustment, gains, closingCost) in cases {
+      let input = try InputParser.parse(content: """
+      BUY 01/01/2020 TEST 100 10 0
+      SELL 01/06/2020 TEST 50 20 0
+      BUY 10/06/2020 TEST 50 12 0
+      \(event) 15/06/2020 TEST 100 100
+      SELL 20/06/2020 TEST 50 25 0
+      """)
+      let result = try CGTEngine.calculate(inputData: input)
+      let disposals = result.taxYearSummaries.flatMap(\.disposals)
+      XCTAssertEqual(disposals.map(\.rawGain), gains, event)
+      XCTAssertEqual(disposals.map { $0.bedAndBreakfastMatches.map(\.eventAdjustment) }, [[adjustment], []], event)
+      XCTAssertEqual(result.holdings["TEST"]?.quantity, 50, event)
+      XCTAssertEqual(result.holdings["TEST"]?.costBasis, closingCost, event)
+    }
   }
 }

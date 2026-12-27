@@ -111,9 +111,13 @@ final class PublicAPIResultValidationTests: XCTestCase {
     self.reject(self.disposal(costs: -20))
     self.reject(self.disposal(costs: 4))
     self.reject(self.disposal(sale: self.sale(fee: -1)))
-    self.reject(self.disposal(matches: [self.match(units: 0.5)]))
+    self.reject(self.disposal(matches: [self.match(units: 0.5, buyUnits: 0.5)]))
     self.reject(self.disposal(matches: [self.match(cost: .nan)]))
-    self.reject(self.disposal(matches: [self.match(units: 0.5, cost: -1), self.match(units: 0.5, cost: 81)]))
+    // Both unit totals and the £80 combined cost reconcile despite the negative slice.
+    self.reject(self.disposal(matches: [
+      self.match(units: 0.5, buyUnits: 0.5, cost: -1),
+      self.match(units: 0.5, buyUnits: 0.5, cost: 81)
+    ]))
     let pool = Section104Match(transactionId: UUID(), quantity: 1, cost: 80, date: self.day.addingTimeInterval(-86400),
                                poolQuantity: 5, poolCost: 400)
     XCTAssertNoThrow(try self.assemble([self.disposal(pool: [pool])]))
@@ -264,10 +268,13 @@ final class PublicAPIResultValidationTests: XCTestCase {
     XCTAssertNoThrow(try self.assemble([first, second]))
   }
 
-  func testPositiveSaleCannotClaimZeroPurchaseUnits() throws {
-    let buy = Transaction(type: .buy, date: self.day, asset: "A", quantity: 1, price: 80, expenses: 0)
+  func testOnlyEmptyMatchesCanHaveZeroSaleOrPurchaseUnits() throws {
+    // A later purchase avoids a second rejection from the same-day quantity check.
+    let buy = Transaction(type: .buy, date: self.day.addingTimeInterval(86400),
+                          asset: "A", quantity: 1, price: 80, expenses: 0)
     let first = self.disposal(matches: [self.match(buy: buy)])
     self.reject(self.disposal(matches: [self.match(buy: buy, buyUnits: 0)]), after: [first])
+    self.reject(self.disposal(matches: [self.match(buy: buy, units: 0, buyUnits: 1, cost: 0), self.match()]))
     let surcharge = self.match(buy: buy, units: 0, buyUnits: 0, cost: 1)
     self.reject(self.disposal(matches: [surcharge, self.match(cost: 79)]), after: [first])
     let adjustment = BedAndBreakfastMatch(buyTransaction: buy, quantity: 0, buyDateQuantity: 0,
@@ -347,8 +354,9 @@ final class PublicAPIResultValidationTests: XCTestCase {
     let second = self.disposal(matches: [self.match(buy: buy)])
     self.reject(second, after: [first])
     self.reject(first, after: [second])
-    XCTAssertThrowsError(try self.assemble([first], transactions: [buy]))
-    XCTAssertThrowsError(try self.assemble([second], transactions: [first.sellTransaction]))
+    self.assertAssemblyError(.inconsistentDisposal(first.id), try self.assemble([first], transactions: [buy]))
+    self.assertAssemblyError(.inconsistentDisposal(second.id),
+                             try self.assemble([second], transactions: [first.sellTransaction]))
   }
 
   func testConvertedClaimsUseTheOriginalPurchaseProportions() throws {
@@ -406,17 +414,19 @@ final class PublicAPIResultValidationTests: XCTestCase {
     """)
     let result = try CGTEngine.calculate(inputData: rows)
     let merged = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
-    let original = result.transactions[1]
+    let original = try XCTUnwrap(result.transactions.first { $0.type == .sell && $0.expenses == 2 })
     let replay = Disposal(sellTransaction: original, taxYear: self.year, gain: 8, rawAllowableCosts: 42,
                           section104Matches: [], bedAndBreakfastMatches: [])
     XCTAssertNoThrow(try self.assemble([merged]))
+    XCTAssertNoThrow(try self.assemble([replay]))
     self.reject(replay, after: [merged])
 
     let purchase = Transaction(id: original.id, type: .buy, date: self.day,
                                asset: "A", quantity: 1, price: 80, expenses: 0)
     let conflicting = self.disposal(matches: [self.match(buy: purchase)])
-    XCTAssertThrowsError(try self.assemble([conflicting], transactions: [merged.sellTransaction]))
-    XCTAssertThrowsError(try self.assemble([merged], transactions: [purchase]))
+    self.assertAssemblyError(.inconsistentDisposal(conflicting.id),
+                             try self.assemble([conflicting], transactions: [merged.sellTransaction]))
+    self.assertAssemblyError(.inconsistentDisposal(merged.id), try self.assemble([merged], transactions: [purchase]))
     XCTAssertNoThrow(try self.assemble([merged], transactions: result.transactions))
   }
 

@@ -10,10 +10,10 @@ final class SameDayDisposalMergerTests: XCTestCase {
 
     let merged = SameDayDisposalMerger.merge(sells)
 
-    XCTAssertEqual(merged.first?.proceeds, 100)
+    XCTAssertEqual(merged.map(\.proceeds), [100])
   }
 
-  func testMergesSameAssetSameDaySells() {
+  func testMergesSameAssetSameDaySells() throws {
     let merged = SameDayDisposalMerger.merge([
       TestSupport.sell("28/10/2018", "TEST", 10, 7, 12.5),
       TestSupport.sell("28/10/2018", "TEST", 10, 9, 2),
@@ -21,9 +21,10 @@ final class SameDayDisposalMergerTests: XCTestCase {
     ])
 
     XCTAssertEqual(merged.count, 1)
-    XCTAssertEqual(merged[0].quantity, 20)
-    XCTAssertEqual(merged[0].price, 8, accuracy: 0.00001)
-    XCTAssertEqual(merged[0].expenses, 14.5, accuracy: 0.00001)
+    let sale = try XCTUnwrap(merged.first)
+    XCTAssertEqual(sale.quantity, 20)
+    XCTAssertEqual(sale.price, 8)
+    XCTAssertEqual(sale.expenses, 14.5)
   }
 
   func testKeepsDifferentAssetsAsSeparateDisposals() {
@@ -33,11 +34,10 @@ final class SameDayDisposalMergerTests: XCTestCase {
       TestSupport.sell("28/10/2018", "AAA", 5, 11, 3)
     ])
 
-    XCTAssertEqual(merged.count, 2)
-    XCTAssertEqual(merged[0].asset, "AAA")
-    XCTAssertEqual(merged[0].quantity, 15)
-    XCTAssertEqual(merged[1].asset, "BBB")
-    XCTAssertEqual(merged[1].quantity, 10)
+    XCTAssertEqual(merged.map(\.asset), ["AAA", "BBB"])
+    XCTAssertEqual(merged.map(\.quantity), [15, 10])
+    XCTAssertEqual(merged.map(\.proceeds), [125, 90])
+    XCTAssertEqual(merged.map(\.expenses), [4, 2])
   }
 
   func testPreservesFirstAppearanceOrderForInterleavedInput() {
@@ -49,8 +49,7 @@ final class SameDayDisposalMergerTests: XCTestCase {
     ])
 
     XCTAssertEqual(merged.map(\.asset), ["BBB", "AAA"])
-    XCTAssertEqual(merged[0].quantity, 15)
-    XCTAssertEqual(merged[1].quantity, 10)
+    XCTAssertEqual(merged.map(\.quantity), [15, 10])
   }
 
   func testManyInterleavedFillsPreserveOriginalSourcesAndExactTotals() throws {
