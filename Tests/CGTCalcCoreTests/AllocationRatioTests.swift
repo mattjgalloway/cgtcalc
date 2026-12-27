@@ -30,11 +30,12 @@ final class AllocationRatioTests: XCTestCase {
     let almostHalf = UnitBalance(total / 2 - 1)
     let unit = UnitBalance(1)
     let extra = UnitBalance(1 + tail)
+    let initial: UnitBalance? = UnitBalance()
     for claims in [[half, unit, almostHalf], [unit, almostHalf, half], [half, almostHalf, unit]] {
-      XCTAssertEqual(claims.reduce(UnitBalance()) { $0?.adding($1, within: total) }?.value, total)
+      XCTAssertEqual(claims.reduce(initial) { $0?.adding($1, within: total) }?.value, total)
     }
     for claims in [[half, extra, almostHalf], [extra, almostHalf, half], [half, almostHalf, extra]] {
-      XCTAssertNil(claims.reduce(UnitBalance()) { $0?.adding($1, within: total) })
+      XCTAssertNil(claims.reduce(initial) { $0?.adding($1, within: total) })
     }
   }
 
