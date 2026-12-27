@@ -22,7 +22,7 @@ enum BedAndBreakfastMatcher {
     guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: date) else { throw ArithmeticRangeError() }
     for purchase in schedule.candidates(from: date, through: end) {
       guard identification.remaining.value > 0 else { break }
-      let day = AcquisitionDay(purchase.rows, used: usedByDay[purchase.date, default: UnitBalance()])
+      let day = purchase.day.using(usedByDay[purchase.date, default: UnitBalance()])
       let reserved = purchase.date == date ? 0 : purchase.reserved
       var available = day.remaining
       available.add(-reserved)

@@ -216,7 +216,8 @@ Regression standard:
 - User-facing wording:
   - `README.md`
 - Code:
-  - `Sources/CGTCalcCore/Calculator/Section104Processor.swift`
+  - `Sources/CGTCalcCore/Calculator/AssetLedger.swift`
+  - `Sources/CGTCalcCore/Calculator/CapitalReturnAllocation.swift`
 - Tests:
   - `Tests/CGTCalcCoreTests/GroupIIEntitlementTests.swift` `testCapitalReturnUsesHighCostGroupIITrancheInsteadOfPoolAverage`
   - `Tests/CGTCalcCoreTests/TestData/Examples/Inputs/GroupIICapitalReturnUsesAttributableCost.txt`

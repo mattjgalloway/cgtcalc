@@ -1,84 +1,7 @@
 import Foundation
 
-// MARK: - Section 104 Processor
-
-struct Section104Processor {
-  var income = ERILedger()
-
-  /// Builds the chronological stream of buys and asset events to replay into a Section 104 holding.
-  /// - Parameters:
-  ///   - buys: Candidate buys for one asset.
-  ///   - events: Candidate asset events for the same asset.
-  ///   - startDate: Exclusive lower bound for included actions.
-  ///   - endDate: Optional inclusive upper bound for included actions.
-  /// - Returns: Sorted actions with buys before events on the same date.
-  static func actions(
-    buys: [Transaction],
-    events: [AssetEvent],
-    after startDate: Date,
-    through endDate: Date?) -> [Action]
-  {
-    let relevantBuys = buys.filter { buy in
-      guard buy.date > startDate else { return false }
-      if let endDate, buy.date > endDate {
-        return false
-      }
-      return true
-    }
-
-    let relevantEvents = events.filter { event in
-      guard event.date > startDate else { return false }
-      if let endDate, event.date > endDate {
-        return false
-      }
-      return true
-    }
-
-    return (
-      relevantBuys.map(Action.buy) +
-        relevantEvents.map(Action.event))
-      .sorted(by: self.actionSortsBefore)
-  }
-
-  /// Replays buys and asset events into a holding while skipping already-matched buys and same-day sell buys.
-  /// - Parameters:
-  ///   - actions: Chronological actions to apply.
-  ///   - holding: The starting Section 104 holding state.
-  ///   - usedByDay: Purchase-day balances already used by same-day or B&B matching.
-  /// - Returns: The updated holding after all actions are applied.
-  mutating func processActions(
-    _ actions: [Action],
-    into holding: Section104Pool,
-    usedByDay: [Date: UnitBalance],
-    allocatedCapitalReturns: [UUID: CapitalReturnAllocation],
-    groupIICost: [UUID: Decimal]) throws -> Section104Pool
-  {
-    var updatedHolding = holding
-
-    for (date, dayActions) in Dictionary(grouping: actions, by: \.date).sorted(by: { $0.key < $1.key }) {
-      try self.income.settle(through: date, into: &updatedHolding)
-      let actionsOnDate = dayActions.sorted(by: Self.actionSortsBefore)
-      let buys = actionsOnDate.compactMap { action -> Transaction? in
-        guard case .buy(let buy) = action else { return nil }
-        return buy
-      }
-      let day = AcquisitionDay(buys, used: usedByDay[date, default: UnitBalance()])
-      try ArithmeticRangeError.check(day.pricing.cost, day.pricing.quantity)
-      try updatedHolding.deposit(day)
-      for case .event(let event) in actionsOnDate {
-        let unitsBefore = updatedHolding.quantity
-        updatedHolding = try self.applyAssetEvent(
-          event,
-          to: updatedHolding,
-          matchedCapitalReturn: allocatedCapitalReturns[event.id], groupIICost: groupIICost[event.id])
-        guard unitsBefore == 0 || updatedHolding.quantity > 0 else { throw ArithmeticRangeError() }
-      }
-      try ArithmeticRangeError.check(updatedHolding.quantity, updatedHolding.costBasis)
-    }
-
-    return updatedHolding
-  }
-
+/// Price a pool draw and attribute it to sources independently of the replay schedule.
+enum Section104Processor {
   /// Authoritative draw amounts are independent of the source rows used to explain them.
   struct Draw {
     let units: UnitBalance
@@ -193,50 +116,6 @@ struct Section104Processor {
     return updatedHolding
   }
 
-  /// Applies a single asset event to a Section 104 holding.
-  /// - Parameters:
-  ///   - event: The event to apply.
-  ///   - holding: The holding to update.
-  ///   - matchedCapitalReturn: Any portion of equalisation already attributed to matched acquisitions.
-  /// - Returns: The adjusted holding.
-  mutating func applyAssetEvent(
-    _ event: AssetEvent,
-    to holding: Section104Pool,
-    matchedCapitalReturn: CapitalReturnAllocation? = nil,
-    groupIICost: Decimal? = nil) throws -> Section104Pool
-  {
-    switch event.kind {
-    case .eri(let perUnit):
-      try self.income.record(event, perUnit: perUnit, units: holding.units)
-      return holding
-    case .split, .unsplit, .restruct:
-      return Self.applyRestructureEvents([event], to: holding)
-    case .capitalReturn:
-      var adjustedHolding = holding
-      guard let groupIICost else { throw CapitalReturnAllocation.SettlementError.missingEntitlement }
-      let matchedReturn = matchedCapitalReturn ?? CapitalReturnAllocation()
-      let poolReduction = try matchedReturn.poolReduction(
-        for: event,
-        groupIICost: groupIICost,
-        poolCost: holding.costBasis)
-      // Only the documented monetary tolerance can reach this floor.
-      if poolReduction > 0 {
-        adjustedHolding.adjustCost(by: -min(poolReduction, holding.costBasis),
-                                   proportion: matchedReturn.proportionalPoolAdjustment(for: event))
-      }
-      return adjustedHolding
-    case .dividend(let amount, let value):
-      guard value > 0 else { return holding }
-      guard holding.quantity > 0 else {
-        throw CalculationError.invalidAssetEventAmount(
-          asset: event.asset, date: event.date, type: .dividend, expected: 0, actual: amount)
-      }
-      var adjustedHolding = holding
-      adjustedHolding.adjustCost(by: value)
-      return adjustedHolding
-    }
-  }
-
   /// Applies one or more restructure events to a Section 104 holding and its pool provenance.
   /// - Parameters:
   ///   - events: Restructure events to apply in order.
@@ -261,53 +140,6 @@ struct Section104Processor {
     }
 
     return adjustedHolding
-  }
-
-  enum Action {
-    case buy(Transaction)
-    case event(AssetEvent)
-
-    var date: Date {
-      switch self {
-      case .buy(let buy):
-        buy.date
-      case .event(let event):
-        event.date
-      }
-    }
-
-    var id: UUID {
-      switch self {
-      case .buy(let buy): buy.id
-      case .event(let event): event.id
-      }
-    }
-
-    var sourceOrder: Int? {
-      switch self {
-      case .buy(let buy): buy.sourceOrder
-      case .event(let event): event.sourceOrder
-      }
-    }
-
-    var priority: Int {
-      switch self {
-      case .buy: 0
-      case .event(let event): CalculationTimeline.priority(for: event)
-      }
-    }
-  }
-
-  private static func actionSortsBefore(_ lhs: Action, _ rhs: Action) -> Bool {
-    CalculationTimeline.entrySortsBefore(
-      lhsDate: lhs.date,
-      lhsPriority: lhs.priority,
-      lhsSourceOrder: lhs.sourceOrder,
-      lhsID: lhs.id,
-      rhsDate: rhs.date,
-      rhsPriority: rhs.priority,
-      rhsSourceOrder: rhs.sourceOrder,
-      rhsID: rhs.id)
   }
 
   private static func matchSortsBefore(_ lhs: Section104Pool.Source, _ rhs: Section104Pool.Source) -> Bool {

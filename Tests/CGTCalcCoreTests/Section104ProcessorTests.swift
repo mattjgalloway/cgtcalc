@@ -2,17 +2,6 @@
 import XCTest
 
 final class Section104ProcessorTests: XCTestCase {
-  private var processor = Section104Processor()
-
-  func testPositiveDividendCannotDisappearIntoAnEmptyPool() throws {
-    let dividend = TestSupport.dividend("01/03/2020", "TEST", 100, 100)
-    XCTAssertThrowsError(try self.processor.applyAssetEvent(dividend, to: Section104Pool()))
-    let marker = TestSupport.dividend("01/03/2020", "TEST", 100, 0)
-    let holding = try self.processor.applyAssetEvent(marker, to: Section104Pool())
-    XCTAssertEqual(holding.quantity, 0)
-    XCTAssertEqual(holding.costBasis, 0)
-  }
-
   private let tolerance = QuantityMaths.arithmeticDustTolerance
 
   func testSellingEntireRepeatingAveragePoolConsumesExactCost() throws {
@@ -20,10 +9,7 @@ final class Section104ProcessorTests: XCTestCase {
       TestSupport.buy("01/01/2020", "TEST", 1, 10, 0),
       TestSupport.buy("02/01/2020", "TEST", 2, 45, 0)
     ]
-    let holding = try self.processor.processActions(
-      Section104Processor.actions(buys: buys, events: [], after: .distantPast, through: nil),
-      into: Section104Pool(),
-      usedByDay: [:], allocatedCapitalReturns: [:], groupIICost: [:])
+    let holding = try self.makeHolding(buys: buys)
 
     let draw = Section104Processor.draw(quantityNeeded: UnitBalance(3), holding: holding)
     let remaining = Section104Processor.applying(draw, to: holding)
@@ -99,14 +85,7 @@ final class Section104ProcessorTests: XCTestCase {
   func testFullPoolReconciliationAdjustsOnlyFinalProvenanceLot() throws {
     let firstBuy = TestSupport.buy("01/01/2020", "TEST", 4, 10, 0, sourceOrder: 0)
     let secondBuy = TestSupport.buy("02/01/2020", "TEST", 6, 10, 0, sourceOrder: 1)
-    let holding = try self.processor.processActions(
-      Section104Processor.actions(
-        buys: [firstBuy, secondBuy],
-        events: [],
-        after: .distantPast,
-        through: nil),
-      into: Section104Pool(),
-      usedByDay: [:], allocatedCapitalReturns: [:], groupIICost: [:])
+    let holding = try self.makeHolding(buys: [firstBuy, secondBuy])
     let draw = Section104Processor.draw(
       quantityNeeded: UnitBalance(10 + self.tolerance),
       holding: holding)
@@ -121,120 +100,10 @@ final class Section104ProcessorTests: XCTestCase {
     XCTAssertTrue(remaining.pool.isEmpty)
   }
 
-  func testActionsSortBuysBeforeEventsOnSameDate() {
-    let buy = TestSupport.buy("01/03/2019", "TEST", 100, 10, 0, sourceOrder: 1)
-    let event = TestSupport.capReturn("01/03/2019", "TEST", 100, 50, sourceOrder: 0)
-
-    let actions = Section104Processor.actions(
-      buys: [buy],
-      events: [event],
-      after: Date.distantPast,
-      through: TestSupport.date("01/03/2019"))
-
-    XCTAssertEqual(actions.count, 2)
-    guard case .buy = actions[0] else { return XCTFail("Expected buy first") }
-    guard case .event = actions[1] else { return XCTFail("Expected event second") }
-  }
-
-  func testActionsUseCanonicalDistributionOrderBeforeSourceOrder() {
-    let buy1 = TestSupport.buy("01/03/2019", "TEST", 100, 10, 0, sourceOrder: 2)
-    let buy2 = TestSupport.buy("01/03/2019", "TEST", 100, 12, 0, sourceOrder: 1)
-    let event1 = TestSupport.capReturn("01/03/2019", "TEST", 100, 50, sourceOrder: 4)
-    let event2 = TestSupport.dividend("01/03/2019", "TEST", 100, 25, sourceOrder: 3)
-
-    let actions = Section104Processor.actions(
-      buys: [buy1, buy2],
-      events: [event1, event2],
-      after: Date.distantPast,
-      through: TestSupport.date("01/03/2019"))
-
-    XCTAssertEqual(actions.count, 4)
-
-    guard case .buy(let firstBuy) = actions[0] else { return XCTFail("Expected buy first") }
-    guard case .buy(let secondBuy) = actions[1] else { return XCTFail("Expected buy second") }
-    guard case .event(let firstEvent) = actions[2] else { return XCTFail("Expected event third") }
-    guard case .event(let secondEvent) = actions[3] else { return XCTFail("Expected event fourth") }
-
-    XCTAssertEqual(firstBuy.sourceOrder, 1)
-    XCTAssertEqual(secondBuy.sourceOrder, 2)
-    XCTAssertEqual(firstEvent.distribution?.category, .dividend)
-    XCTAssertEqual(secondEvent.distribution?.category, .capitalReturn)
-  }
-
-  func testProcessActionsBuildsHoldingAndAppliesCapitalReturn() throws {
-    let buy = TestSupport.buy("01/01/2019", "TEST", 100, 10, 0)
-    let event = TestSupport.capReturn("01/03/2019", "TEST", 100, 50)
-    let actions = Section104Processor.actions(
-      buys: [buy],
-      events: [event],
-      after: Date.distantPast,
-      through: TestSupport.date("01/03/2019"))
-
-    XCTAssertThrowsError(try self.processor.processActions(
-      actions,
-      into: Section104Pool(),
-      usedByDay: [:],
-      allocatedCapitalReturns: [:],
-      groupIICost: [:]))
-    { error in
-      XCTAssertEqual(error as? CapitalReturnAllocation.SettlementError, .missingEntitlement)
-    }
-    let plan = try AssetEventValidator.plan(transactions: [buy], assetEvents: [event])
-    let holding = try self.processor.processActions(actions, into: Section104Pool(), usedByDay: [:],
-                                                    allocatedCapitalReturns: [:], groupIICost: plan.groupIICost)
-
-    XCTAssertEqual(holding.quantity, 100)
-    XCTAssertEqual(holding.costBasis, 950)
-    XCTAssertEqual(holding.pool.count, 1)
-  }
-
-  func testProcessActionsDoesNotUseSameDayBuyToPriceDisposalButKeepsRemainder() throws {
-    let buy = TestSupport.buy("01/06/2019", "TEST", 100, 10, 0)
-    let actions = Section104Processor.actions(
-      buys: [buy],
-      events: [],
-      after: Date.distantPast,
-      through: TestSupport.date("01/06/2019"))
-
-    let holding = try self.processor.processActions(
-      actions,
-      into: Section104Pool(),
-      usedByDay: [buy.date: UnitBalance(40)], allocatedCapitalReturns: [:], groupIICost: [:])
-
-    XCTAssertEqual(holding.quantity, 60)
-    XCTAssertEqual(holding.costBasis, 600, accuracy: 0.00001)
-  }
-
-  func testProcessActionsAddsUnmatchedRemainderOfSameDayBuyAfterDisposal() throws {
-    let buy = TestSupport.buy("01/06/2019", "TEST", 100, 10, 0)
-    let actions = Section104Processor.actions(
-      buys: [buy],
-      events: [],
-      after: Date.distantPast,
-      through: TestSupport.date("01/06/2019"))
-
-    let holding = try self.processor.processActions(
-      actions,
-      into: Section104Pool(),
-      usedByDay: [buy.date: UnitBalance(40)], allocatedCapitalReturns: [:], groupIICost: [:])
-
-    XCTAssertEqual(holding.quantity, 60)
-    XCTAssertEqual(holding.costBasis, 600, accuracy: 0.00001)
-    XCTAssertEqual(holding.pool.count, 1)
-    XCTAssertEqual(holding.pool[0].quantity, 60)
-  }
-
   func testMakeMatchesUsesPoolAverageCost() throws {
     let buy1 = TestSupport.buy("01/01/2019", "TEST", 100, 10, 0, sourceOrder: 0)
     let buy2 = TestSupport.buy("01/02/2019", "TEST", 100, 12, 0, sourceOrder: 1)
-    let holding = try self.processor.processActions(
-      Section104Processor.actions(
-        buys: [buy1, buy2],
-        events: [],
-        after: Date.distantPast,
-        through: TestSupport.date("01/02/2019")),
-      into: Section104Pool(),
-      usedByDay: [:], allocatedCapitalReturns: [:], groupIICost: [:])
+    let holding = try self.makeHolding(buys: [buy1, buy2])
 
     let draw = Section104Processor.draw(quantityNeeded: UnitBalance(50), holding: holding)
 
@@ -246,14 +115,7 @@ final class Section104ProcessorTests: XCTestCase {
   func testApplyMatchesReducesHoldingQuantityCostAndPool() throws {
     let buy1 = TestSupport.buy("01/01/2019", "TEST", 100, 10, 0, sourceOrder: 0)
     let buy2 = TestSupport.buy("01/02/2019", "TEST", 100, 12, 0, sourceOrder: 1)
-    let holding = try self.processor.processActions(
-      Section104Processor.actions(
-        buys: [buy1, buy2],
-        events: [],
-        after: Date.distantPast,
-        through: TestSupport.date("01/02/2019")),
-      into: Section104Pool(),
-      usedByDay: [:], allocatedCapitalReturns: [:], groupIICost: [:])
+    let holding = try self.makeHolding(buys: [buy1, buy2])
 
     let draw = Section104Processor.draw(quantityNeeded: UnitBalance(150), holding: holding)
     let updatedHolding = Section104Processor.applying(draw, to: holding)
@@ -267,14 +129,7 @@ final class Section104ProcessorTests: XCTestCase {
   func testMakeMatchesUsesSourceOrderForSameDateBuys() throws {
     let buy1 = TestSupport.buy("01/01/2019", "TEST", 100, 10, 0, sourceOrder: 1)
     let buy2 = TestSupport.buy("01/01/2019", "TEST", 100, 12, 0, sourceOrder: 0)
-    let holding = try self.processor.processActions(
-      Section104Processor.actions(
-        buys: [buy1, buy2],
-        events: [],
-        after: Date.distantPast,
-        through: TestSupport.date("01/01/2019")),
-      into: Section104Pool(),
-      usedByDay: [:], allocatedCapitalReturns: [:], groupIICost: [:])
+    let holding = try self.makeHolding(buys: [buy1, buy2])
 
     let draw = Section104Processor.draw(quantityNeeded: UnitBalance(150), holding: holding)
 
@@ -285,31 +140,16 @@ final class Section104ProcessorTests: XCTestCase {
     XCTAssertEqual(draw.matches[1].quantity, 50)
   }
 
-  func testProcessActionsAddsOnlyUnmatchedRemainderOfPartlyUsedBuy() throws {
-    let buy = TestSupport.buy("15/08/2016", "NASDAQ:META", 107, 96.28, 0)
-    let actions = Section104Processor.actions(
-      buys: [buy],
-      events: [],
-      after: Date.distantPast,
-      through: nil)
-
-    let holding = try self.processor.processActions(
-      actions,
-      into: Section104Pool(),
-      usedByDay: [buy.date: UnitBalance(106)], allocatedCapitalReturns: [:], groupIICost: [:])
-
-    XCTAssertEqual(holding.quantity, 1)
-    XCTAssertEqual(holding.costBasis, 96.28, accuracy: 0.00001)
-    XCTAssertEqual(holding.pool.count, 1)
-    XCTAssertEqual(holding.pool[0].quantity, 1)
+  private func makeHolding(quantity: Decimal, price: Decimal) throws -> Section104Pool {
+    try self.makeHolding(buys: [TestSupport.buy("01/01/2020", "TEST", quantity, price, 0)])
   }
 
-  private func makeHolding(quantity: Decimal, price: Decimal) throws -> Section104Pool {
-    let buy = TestSupport.buy("01/01/2020", "TEST", quantity, price, 0)
-    return try self.processor.processActions(
-      Section104Processor.actions(buys: [buy], events: [], after: .distantPast, through: nil),
-      into: Section104Pool(),
-      usedByDay: [:], allocatedCapitalReturns: [:], groupIICost: [:])
+  private func makeHolding(buys: [Transaction]) throws -> Section104Pool {
+    var holding = Section104Pool()
+    for purchase in AssetSchedule(buys: buys, outbounds: [], events: []).purchases {
+      try holding.deposit(purchase.day)
+    }
+    return holding
   }
 
   func testApplyRestructureEventsIgnoresNonRestructureEventTypes() {
@@ -352,37 +192,6 @@ final class Section104ProcessorTests: XCTestCase {
     XCTAssertEqual(updated.costBasis, 300, accuracy: 0.00001)
     XCTAssertEqual(updated.pool[0].quantity, 70, accuracy: 0.00001)
     XCTAssertEqual(Section104Processor.closingHolding(updated).pool[0].poolQuantity, 70, accuracy: 0.00001)
-  }
-
-  func testActionsUseUUIDTieBreakForSameDateEventsWithoutSourceOrder() throws {
-    let sameDate = TestSupport.date("01/03/2019")
-    let firstID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
-    let secondID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
-    let eventA = try AssetEvent(
-      id: secondID,
-      type: .dividend,
-      date: sameDate,
-      asset: "TEST",
-      distributionAmount: 100,
-      distributionValue: 10)
-    let eventB = try AssetEvent(
-      id: firstID,
-      type: .dividend,
-      date: sameDate,
-      asset: "TEST",
-      distributionAmount: 100,
-      distributionValue: 20)
-
-    let actions = Section104Processor.actions(
-      buys: [],
-      events: [eventA, eventB],
-      after: Date.distantPast,
-      through: sameDate)
-
-    XCTAssertEqual(actions.count, 2)
-
-    guard case .event(let firstEvent) = actions[0] else { return XCTFail("Expected event first") }
-    XCTAssertEqual(firstEvent.id, firstID)
   }
 
   func testFullPoolPriceIsInvariantUnderBuyPermutation() throws {
@@ -460,10 +269,9 @@ final class Section104ProcessorTests: XCTestCase {
   func testClosingPricesDoNotRewriteHistoricalDraws() throws {
     let initial = try self.makeHolding(quantity: 3, price: 10)
     let draw = Section104Processor.draw(quantityNeeded: UnitBalance(1), holding: initial)
-    let after = Section104Processor.applying(draw, to: initial)
-    let dividend = TestSupport.dividend("02/02/2021", "TEST", 2, 4)
-    let updated = try self.processor.applyAssetEvent(dividend, to: after)
-    let closing = Section104Processor.closingHolding(updated)
+    var after = Section104Processor.applying(draw, to: initial)
+    after.adjustCost(by: 4)
+    let closing = Section104Processor.closingHolding(after)
     XCTAssertEqual(draw.matches.first?.cost, 10)
     XCTAssertEqual(draw.matches.first?.poolCost, 30)
     XCTAssertEqual(closing.pool.first?.cost, 24)

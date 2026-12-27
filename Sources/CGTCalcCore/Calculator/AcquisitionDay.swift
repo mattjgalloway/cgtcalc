@@ -11,16 +11,22 @@ struct AcquisitionDay {
 
   let buys: [Transaction]
   let pricing: CostAllocation
-  let used: UnitBalance
+  private(set) var used = UnitBalance()
   var remaining: UnitBalance { UnitBalance(self.pricing.quantity).subtracting(self.used) }
 
   /// Collect the acquisition costs, including expenses and spouse transfers.
-  init(_ buys: [Transaction], used: UnitBalance = UnitBalance()) {
+  init(_ buys: [Transaction]) {
     self.buys = buys
     self.pricing = CostAllocation(
       cost: buys.reduce(0) { $0 + $1.totalCost },
       quantity: buys.reduce(0) { $0 + $1.quantity })
-    self.used = used
+  }
+
+  /// Both matching and replay see the original day price with the current debit.
+  func using(_ used: UnitBalance) -> Self {
+    var day = self
+    day.used = used
+    return day
   }
 
   /// Debit the same cumulative endpoints for identification and the unmatched deposit.

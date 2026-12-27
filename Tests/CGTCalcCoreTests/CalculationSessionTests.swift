@@ -231,4 +231,44 @@ final class CalculationSessionTests: XCTestCase {
     XCTAssertEqual(days.first?.nextOutbound, sale.date)
     XCTAssertNil(days.last?.nextOutbound)
   }
+
+  func testReplaySharesAPurchaseAcrossOutboundsAndRecordsOnlyTheClosingIncome() throws {
+    let text = """
+    BUY 01/01/2024 F 10 10 0
+    SELL 01/02/2024 F 3 12 0
+    BUY 05/02/2024 F 3 10 0
+    BUY 05/02/2024 F 3 14 0
+    SELL 05/02/2024 F 1 12 0
+    ERI 05/02/2024 F 1
+    SELL 01/04/2024 F 12 12 0
+    """
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      for order in [text, text.split(separator: "\n").reversed().joined(separator: "\n")] {
+        let input = try InputParser.parse(content: order)
+        let result = try CGTEngine.calculate(inputData: input, roundingMode: mode)
+        let income = try XCTUnwrap(result.eriAdjustments.values.first)
+        // Only two purchases at the day's £12 average join the £100 pool. Income adds £12 more.
+        XCTAssertEqual(income.eligibleUnits, 12)
+        XCTAssertEqual(income.amount, 12)
+        XCTAssertEqual(income.appliedDate, TestSupport.date("01/04/2024"))
+        XCTAssertEqual(result.taxYearSummaries.flatMap(\.disposals).map(\.rawAllowableCosts), [36, 12, 136])
+        XCTAssertEqual(result.taxYearSummaries.first?.totalGain, 8)
+        XCTAssertEqual(result.holdings["F"]?.quantity, 0)
+      }
+    }
+  }
+
+  func testLegacyExitCorrectionPrecedesTheClosingIncomeSnapshot() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 F 3 8 0
+    SPLIT 01/02/2024 F 0.3333333333333334
+    SELL 01/02/2024 F 1 10 0
+    ERI 01/02/2024 F 1
+    BUY 02/02/2024 F 1 10 0
+    """)
+    let result = try CGTEngine.calculate(inputData: rows)
+    XCTAssertEqual(result.eriAdjustments.values.first?.eligibleUnits, 1)
+    XCTAssertEqual(result.holdings["F"]?.quantity, 1)
+    XCTAssertEqual(result.holdings["F"]?.costBasis, 25)
+  }
 }
