@@ -3,6 +3,55 @@ import Foundation
 import XCTest
 
 final class PublicAPIOutboundAllocationTests: XCTestCase {
+  func testMixedDayRetainsAnExactCumulativeTransferEndpoint() throws {
+    let rows = try InputParser.parse(content: """
+    BUY 01/01/2024 A 6 0 1
+    SELL 01/05/2024 A 1 1 0
+    SPOUSEOUT 01/05/2024 A 2
+    SPOUSEOUT 01/05/2024 A 3
+    """)
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      let result = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      let sale = try XCTUnwrap(result.taxYearSummaries.first?.disposals.first)
+      let transfer = try XCTUnwrap(result.spouseTransfersOut.first { $0.transaction.quantity == 2 })
+      XCTAssertEqual(sale.rawAllowableCosts + transfer.costBasis, 0.5)
+      XCTAssertEqual(result.spouseTransfersOut.first { $0.transaction.quantity == 3 }?.costBasis, 0.5)
+    }
+  }
+
+  func testSplittingATinyTransferPreservesSaleAndRecipientBasis() throws {
+    let tiny = Decimal(sign: .plus, exponent: -25, significand: 1)
+    let input = """
+    BUY 01/01/2024 A 3 1 2
+    SELL 01/05/2024 A \(3 - tiny) 1 0
+    """
+    for mode in [RoundingMode.perDisposal, .aggregate] {
+      func calculate(_ amounts: [Decimal]) throws -> CalculationResult {
+        let rows = input + amounts.map { "\nSPOUSEOUT 01/05/2024 A \($0)" }.joined()
+        return try CGTEngine.calculate(inputData: InputParser.parse(content: rows), roundingMode: mode)
+      }
+      let single = try calculate([tiny])
+      let basis = try XCTUnwrap(single.spouseTransfersOut.first?.costBasis)
+      let split = try calculate([tiny / 2, tiny / 2])
+      let sale = try XCTUnwrap(split.taxYearSummaries.first?.disposals.first)
+      XCTAssertEqual(sale.rawGain, single.taxYearSummaries.first?.disposals.first?.rawGain)
+      XCTAssertEqual(split.lossCarryForward, single.lossCarryForward)
+      XCTAssertEqual(sale.rawAllowableCosts + basis, 5)
+      XCTAssertEqual(split.spouseTransfersOut.count, 2)
+      XCTAssertTrue(split.spouseTransfersOut.allSatisfy { $0.costBasis > 0 })
+      XCTAssertEqual(split.spouseTransfersOut.reduce(0) { $0 + $1.costBasis }, basis)
+
+      let marker = "Recipient input: "
+      let lines = TextReportFormatter().format(split).split(separator: "\n")
+        .filter { $0.contains(marker) }.compactMap { $0.components(separatedBy: marker).last }
+      XCTAssertEqual(lines.count, 2)
+      let rows = try InputParser.parse(content: lines.joined(separator: "\n"))
+      let received = try CGTEngine.calculate(inputData: rows, roundingMode: mode)
+      XCTAssertEqual(received.holdings["A"]?.quantity, tiny)
+      XCTAssertEqual(received.holdings["A"]?.costBasis, basis)
+    }
+  }
+
   func testRecurringMixedSalePreservesAnExactReductionOnAnotherPurchaseDay() throws {
     let rows = try InputParser.parse(content: """
     BUY 01/01/2024 A 3 1 0

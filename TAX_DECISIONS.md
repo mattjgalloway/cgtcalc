@@ -139,7 +139,7 @@ Regression standard:
 - Status: project interpretation based on same-day disposal treatment plus spouse transfers being disposals for identification purposes.
 - Allocation rule:
   - shared matches are allocated back to individual same-day outbounds pro rata by quantity
-  - use the original combined proportion when it gives an exact cumulative amount. Allocate the sale first, then transfers in increasing quantity order. The last transfer receives any division remainder. Recalculate collapsed or over-allocated source rows at higher precision, placing any residual on the largest source. Sale and purchase quantities stay equal unless a restructure changed the basis (PublicAPIOutboundAllocationTests).
+  - use the original combined proportion when it gives an exact cumulative amount. Allocate the sale first, then transfers in increasing quantity order. The last transfer receives any division remainder. If several small transfers cannot reconcile at the sale’s precision, price the sale and the combined handoff first. Divide the actual handoff balance between the transfers using the retained proportion when available. Recalculate collapsed or over-allocated source rows at higher precision, placing any residual on the largest source. Sale and purchase quantities stay equal unless a restructure changed the basis (PublicAPIOutboundAllocationTests).
 - Code:
   - `Sources/CGTCalcCore/Calculator/OutboundDay.swift`
 - Tests:

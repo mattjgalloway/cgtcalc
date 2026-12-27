@@ -25,19 +25,40 @@ struct OutboundDay {
     }
     let total = identification.cost.adding(draw.cost)
     try ArithmeticRangeError.check(total.amount)
-    let pricing = CostAllocation(cost: total.amount, quantity: self.quantity)
-    let original = total.proportion
-    let costs = try pricing.portions(for: ordered.map(\.quantity), original: original)
+    let costs = try self.destinationCosts(total, for: ordered)
     var sale: Disposal?
     var transfers: [SpouseTransferOut] = []
     for (row, cost) in zip(ordered, costs) {
       if row.type.isTaxableDisposal {
-        sale = try self.disposal(for: row, cost: cost, original: original, identification: identification, draw: draw)
+        sale = try self.disposal(
+          for: row,
+          cost: cost,
+          original: total.proportion,
+          identification: identification,
+          draw: draw)
       } else {
         transfers.append(SpouseTransferOut(transaction: row, costBasis: cost))
       }
     }
     return (sale, transfers)
+  }
+
+  /// Preserve cumulative prices whenever possible. If several tiny transfers
+  /// cannot be reconciled at the sale's scale, price their combined handoff
+  /// first and split that actual balance at its own precision.
+  private func destinationCosts(_ total: MatchedCost, for rows: [Transaction]) throws -> [Decimal] {
+    let pricing = CostAllocation(cost: total.amount, quantity: self.quantity)
+    let quantities = rows.map(\.quantity)
+    do {
+      return try pricing.portions(for: quantities, original: total.proportion)
+    } catch is ArithmeticRangeError where rows.count > 2 && rows[0].type.isTaxableDisposal {
+      let transfers = Array(quantities.dropFirst())
+      let units = transfers.reduce(0,+)
+      let combined = try pricing.portions(for: [quantities[0], units], original: total.proportion)
+      let handoff = CostAllocation(cost: combined[1], quantity: units)
+      let costs = try handoff.portions(for: transfers, original: total.proportion?.share(units, of: self.quantity))
+      return [combined[0]] + costs
+    }
   }
 
   /// Deduct sale expenses once, after the shared basis has been allocated.
