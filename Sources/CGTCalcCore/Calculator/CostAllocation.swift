@@ -7,8 +7,9 @@ struct CostAllocation {
   let quantity: Decimal
 
   /// Keep the original proportion for annual sums of independently rounded shares.
-  func proportion(_ units: Decimal) -> AllocationRatio? {
-    AllocationRatio(self.cost)?.share(units, of: self.quantity)
+  func proportion(_ units: UnitBalance) -> AllocationRatio? {
+    // Reduce the unit ratio before introducing the cost's decimal scale.
+    AllocationRatio(self.cost).flatMap { units.share(of: $0, outOf: UnitBalance(self.quantity)) }
   }
 
   /// Retain full totals and leave the final recipient the remainder. Leave guard digits for summing

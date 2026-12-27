@@ -224,7 +224,14 @@ struct UnitRatio {
     quantity.scaled(by: self.newUnits) / self.oldUnits
   }
 
-  func backward(_ quantity: Decimal) -> Decimal {
-    quantity.scaled(by: self.oldUnits) / self.newUnits
+  /// Express later purchases on the earlier sale's unit basis.
+  var inverse: Self {
+    Self(oldUnits: self.newUnits, newUnits: self.oldUnits, decimalMultiplier: self.decimalMultiplier)
+  }
+
+  private init(oldUnits: Decimal, newUnits: Decimal, decimalMultiplier: Bool) {
+    self.oldUnits = oldUnits
+    self.newUnits = newUnits
+    self.decimalMultiplier = decimalMultiplier
   }
 }

@@ -5,7 +5,7 @@ import Foundation
 enum BedAndBreakfastMatcher {
   struct Identification {
     var matches: [BedAndBreakfastMatch] = []
-    var saleUnits: Decimal = 0
+    var remaining: UnitBalance
     var proportionalCost = AllocationRatio(0)
   }
 
@@ -13,66 +13,66 @@ enum BedAndBreakfastMatcher {
   static func findMatches(
     on date: Date, quantity: Decimal,
     schedule: AssetSchedule,
-    usedBuyQuantities: [UUID: Decimal],
+    usedByDay: inout [Date: UnitBalance],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation],
     distributions: DistributionPlan) throws
     -> Identification
   {
-    var identification = Identification()
-    var remaining = quantity
+    var identification = Identification(remaining: UnitBalance(quantity))
     guard let end = UTC.calendar.date(byAdding: .day, value: 30, to: date) else { throw ArithmeticRangeError() }
     for purchase in schedule.candidates(from: date, through: end) {
-      guard remaining > 0 else { break }
-      let result = try self.matchGroup(
-        purchase.rows, remainingToMatch: remaining, usedBuyQuantities: usedBuyQuantities,
-        reserved: purchase.date == date ? 0 : purchase.reserved,
-        sellDate: date, sortedEvents: schedule.events, nextOutbound: purchase.nextOutbound,
+      guard identification.remaining.value > 0 else { break }
+      let day = AcquisitionDay(purchase.rows, used: usedByDay[purchase.date, default: UnitBalance()])
+      let reserved = purchase.date == date ? 0 : purchase.reserved
+      var available = day.remaining
+      available.add(-reserved)
+      guard available.value > 0 else { continue }
+
+      let matched = try self.matchGroup(
+        day, available: available, reserved: reserved,
+        remaining: identification.remaining, sellDate: date, sortedEvents: schedule.events,
+        nextOutbound: purchase.nextOutbound,
         previouslyAllocated: allocatedCapitalReturns, distributions: distributions)
-      identification.matches.append(contentsOf: result.matches)
-      identification.proportionalCost = result.proportionalCost.flatMap { identification.proportionalCost?.adding($0) }
-      allocatedCapitalReturns.merge(result.allocatedCapitalReturns, uniquingKeysWith: CapitalReturnAllocation.adding)
-      identification.saleUnits += result.quantityMatched
-      remaining -= result.quantityMatched
+      usedByDay[purchase.date] = day.used.adding(matched.buyUnits)
+      identification.remaining = identification.remaining.subtracting(matched.saleUnits)
+      identification.matches.append(contentsOf: matched.matches)
+      identification.proportionalCost = matched.proportionalCost.flatMap { identification.proportionalCost?.adding($0) }
+      allocatedCapitalReturns.merge(matched.allocatedCapitalReturns, uniquingKeysWith: CapitalReturnAllocation.adding)
     }
     return identification
   }
 
-  /// Converts a rebuy quantity back to the sell-date share basis after any splits or reverse splits.
-  /// - Parameters:
-  ///   - buy: The rebuy transaction being matched.
-  ///   - buyDateQuantity: Remaining quantity on the rebuy's own date basis.
-  ///   - sellDate: The earlier disposal date.
-  ///   - sortedEvents: Asset events for the same asset in chronological order.
-  /// - Returns: The rebuy quantity expressed on the sell-date basis.
-  static func adjustedQuantity(
-    for buy: Transaction,
-    buyDateQuantity: Decimal? = nil,
-    relativeTo sellDate: Date,
-    sortedEvents: [AssetEvent]) -> Decimal
+  /// Replay the same unit changes in either direction. Purchases use the sale basis
+  /// for identification and their own basis for cost, reservations and pool replay.
+  static func converted(_ units: UnitBalance, from start: Date, to end: Date,
+                        sortedEvents: [AssetEvent]) -> UnitBalance
   {
-    var adjustedQuantity = buyDateQuantity ?? buy.quantity
-
-    for event in self.restructureEvents(in: sortedEvents, after: sellDate, through: buy.date) {
-      if let ratio = UnitRatio(event) {
-        adjustedQuantity = ratio.backward(adjustedQuantity)
+    guard start != end else { return units }
+    var result = units
+    if start < end {
+      for event in sortedEvents where event.date > start && event.date <= end {
+        if let ratio = UnitRatio(event) { result.rescale(by: ratio) }
+      }
+    } else {
+      for event in sortedEvents.reversed() where event.date > end && event.date <= start {
+        if let ratio = UnitRatio(event) { result.rescale(by: ratio.inverse) }
       }
     }
-
-    return adjustedQuantity
+    return result
   }
 
   private static func eventAdjustmentAllocation(
     for buy: Transaction,
     through endDate: Date?,
     sortedEvents: [AssetEvent],
-    matchedBuyQuantity: Decimal,
+    matchedBuyQuantity: UnitBalance,
     acquisitionCost: Decimal,
     acquisitionShare: AllocationRatio?,
     groupIIUnits: [UUID: UnitBalance],
     previouslyAllocated: [UUID: CapitalReturnAllocation] = [:]) throws -> (
     adjustment: Decimal, allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
-    guard matchedBuyQuantity > 0 else { return (0, [:]) }
+    guard matchedBuyQuantity.value > 0 else { return (0, [:]) }
 
     let relevantEvents = sortedEvents.filter { event in
       guard event.asset == buy.asset, event.date > buy.date else { return false }
@@ -88,10 +88,8 @@ enum BedAndBreakfastMatcher {
     var attributableCost = acquisitionCost
     var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
     for event in relevantEvents where event.date == distributionDate {
-      let matchedQuantityOnEventDateBasis = self.quantityOnDateBasis(
-        buyDateQuantity: matchedBuyQuantity,
-        from: buy.date,
-        at: event.date,
+      let matchedQuantityOnEventDateBasis = self.converted(
+        matchedBuyQuantity, from: buy.date, to: event.date,
         sortedEvents: sortedEvents)
       switch event.kind {
       case .capitalReturn:
@@ -115,83 +113,43 @@ enum BedAndBreakfastMatcher {
     return (remainingMatchedCost - acquisitionCost, allocatedCapitalReturns)
   }
 
-  /// Filters restructure events between two dates for quantity-basis adjustment.
-  /// - Parameters:
-  ///   - events: Asset events to scan.
-  ///   - startDate: Exclusive lower bound for event dates.
-  ///   - endDate: Optional inclusive upper bound for event dates.
-  /// - Returns: Relevant restructure events in their existing order.
-  static func restructureEvents(
-    in events: [AssetEvent],
-    after startDate: Date,
-    through endDate: Date?) -> [AssetEvent]
-  {
-    events.filter { event in
-      guard event.date > startDate else { return false }
-      if let endDate, event.date > endDate {
-        return false
-      }
-      return UnitRatio(event) != nil
-    }
-  }
-
-  /// Converts a quantity on the rebuy-date basis onto the basis at a later date by replaying intervening
-  /// SPLIT/UNSPLIT/RESTRUCT events.
-  private static func quantityOnDateBasis(
-    buyDateQuantity: Decimal,
-    from startDate: Date,
-    at date: Date,
-    sortedEvents: [AssetEvent]) -> UnitBalance
-  {
-    guard buyDateQuantity > 0 else { return UnitBalance() }
-    var adjustedQuantity = UnitBalance(buyDateQuantity)
-
-    for event in self.restructureEvents(in: sortedEvents, after: startDate, through: date) {
-      if let ratio = UnitRatio(event) {
-        adjustedQuantity.rescale(by: ratio)
-      }
-    }
-
-    return adjustedQuantity
-  }
-
+  /// Price a purchase day once before attributing its economics to the original buys.
   private static func matchGroup(
-    _ buys: [Transaction],
-    remainingToMatch: Decimal,
-    usedBuyQuantities: [UUID: Decimal],
-    reserved: Decimal = 0,
+    _ day: AcquisitionDay,
+    available: UnitBalance,
+    reserved: Decimal,
+    remaining: UnitBalance,
     sellDate: Date,
     sortedEvents: [AssetEvent],
     nextOutbound: Date?,
     previouslyAllocated: [UUID: CapitalReturnAllocation],
     distributions: DistributionPlan) throws -> (
     matches: [BedAndBreakfastMatch],
-    quantityMatched: Decimal,
+    saleUnits: UnitBalance,
+    buyUnits: UnitBalance,
     proportionalCost: AllocationRatio?,
     allocatedCapitalReturns: [UUID: CapitalReturnAllocation])
   {
-    let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
-    let available = day.remaining - reserved
-    guard let buy = buys.first, available > 0 else { return ([], 0, AllocationRatio(0), [:]) }
-    let adjusted = self.adjustedQuantity(
-      for: buy, buyDateQuantity: available, relativeTo: sellDate, sortedEvents: sortedEvents)
-    guard adjusted.isFinite, adjusted > 0 else { throw ArithmeticRangeError() }
-    let reconciled = QuantityMaths.isReconciledMatch(requested: remainingToMatch, matched: adjusted)
-    let actualMatchQty = reconciled ? remainingToMatch : min(remainingToMatch, adjusted)
-    let buyUnits = reconciled || adjusted <= remainingToMatch ? available : self.quantityOnDateBasis(
-      buyDateQuantity: actualMatchQty, from: sellDate, at: buy.date, sortedEvents: sortedEvents).value
-    guard buyUnits.isFinite, buyUnits > 0 else { throw ArithmeticRangeError() }
-    let sellUnits = CostAllocation(cost: actualMatchQty, quantity: buyUnits)
-    // Equalisation belongs to the same acquisition day as the matched cost.
-    // Validate once before attributing the reduction to individual source rows.
-    let acquisitionCost = day.pricing.share(from: day.used, to: day.used + buyUnits)
+    let buy = day.buys[0]
+    let adjusted = self.converted(available, from: buy.date, to: sellDate, sortedEvents: sortedEvents)
+    guard adjusted.value.isFinite, adjusted.value > 0 else { throw ArithmeticRangeError() }
+    let reconciled = QuantityMaths.isReconciledMatch(requested: remaining.value, matched: adjusted.value)
+    let saleUnits = reconciled || remaining.value <= adjusted.value ? remaining : adjusted
+    let buyUnits = reconciled || adjusted.value <= remaining.value ? available : self.converted(
+      remaining, from: sellDate, to: buy.date, sortedEvents: sortedEvents)
+    guard buyUnits.value.isFinite, buyUnits.value > 0 else { throw ArithmeticRangeError() }
+    let sellUnits = CostAllocation(cost: saleUnits.value, quantity: buyUnits.value)
+    let acquisitionCost = day.cost(taking: buyUnits)
     // Reserve physical depletion for the same-day match first, then earlier
     // disposals in chronological order. Only the surviving slice can earn a return.
     let key = CalculationTimeline.dayKey(asset: buy.asset, date: buy.date)
-    let offset = buy.date == sellDate ? 0 : reserved + day.used
-    let excluded = max(0, distributions.unavailableAtClose[key, default: 0] - offset)
-    let eligible = max(0, buyUnits - excluded)
-    let eligibleCost = CostAllocation(cost: acquisitionCost, quantity: buyUnits).through(eligible)
+    var excluded = UnitBalance(distributions.unavailableAtClose[key, default: 0])
+    if buy.date != sellDate {
+      excluded.add(-reserved)
+      excluded = excluded.subtracting(day.used)
+    }
+    let eligible = excluded.value > 0 ? buyUnits.subtracting(excluded) : buyUnits
+    let eligibleCost = CostAllocation(cost: acquisitionCost, quantity: buyUnits.value).through(eligible.value)
     let grossShare = day.pricing.proportion(buyUnits)
     let allocation = try self.eventAdjustmentAllocation(
       for: buy,
@@ -199,14 +157,14 @@ enum BedAndBreakfastMatcher {
       sortedEvents: sortedEvents,
       matchedBuyQuantity: eligible,
       acquisitionCost: eligibleCost,
-      acquisitionShare: eligible == buyUnits ? grossShare : nil,
+      acquisitionShare: excluded.value > 0 ? nil : grossShare,
       groupIIUnits: distributions.groupIIUnits,
       previouslyAllocated: previouslyAllocated)
     let adjustments = CostAllocation(cost: allocation.adjustment, quantity: acquisitionCost)
     var unitsThrough: Decimal = 0
     var costThrough: Decimal = 0
     let matches = try day.slices(taking: buyUnits).map { slice in
-      let matchQuantity = actualMatchQty == buyUnits ? slice.quantity : sellUnits.share(
+      let matchQuantity = saleUnits.value == buyUnits.value ? slice.quantity : sellUnits.share(
         from: unitsThrough,
         to: unitsThrough + slice.quantity)
       let adjustment = adjustments.share(from: costThrough, to: costThrough + slice.cost)
@@ -225,6 +183,6 @@ enum BedAndBreakfastMatcher {
     let proportionalCost = allocation.adjustment == 0
       ? grossShare
       : AllocationRatio(acquisitionCost + allocation.adjustment)
-    return (matches, actualMatchQty, proportionalCost, allocation.allocatedCapitalReturns)
+    return (matches, saleUnits, buyUnits, proportionalCost, allocation.allocatedCapitalReturns)
   }
 }

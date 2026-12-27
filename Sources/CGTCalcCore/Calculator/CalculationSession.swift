@@ -11,7 +11,7 @@ struct CalculationSession {
   struct AssetLedger {
     var holding = Section104Pool()
     var processor = Section104Processor()
-    var usedBuyQuantities: [UUID: Decimal] = [:]
+    var usedByDay: [Date: UnitBalance] = [:]
     var allocatedCapitalReturns: [UUID: CapitalReturnAllocation] = [:]
     var nextAction = 0
   }
@@ -78,7 +78,7 @@ struct CalculationSession {
     guard start != ledger.nextAction else { return }
     ledger.holding = try ledger.processor.processActions(
       Array(schedule.actions[start ..< ledger.nextAction]), into: ledger.holding,
-      usedBuyQuantities: ledger.usedBuyQuantities, allocatedCapitalReturns: ledger.allocatedCapitalReturns,
+      usedByDay: ledger.usedByDay, allocatedCapitalReturns: ledger.allocatedCapitalReturns,
       groupIICost: self.distributions.groupIICost)
   }
 
@@ -160,16 +160,13 @@ struct CalculationSession {
     let identification = try BedAndBreakfastMatcher.findMatches(
       on: outboundDate, quantity: groupedQuantity,
       schedule: schedule,
-      usedBuyQuantities: ledger.usedBuyQuantities,
+      usedByDay: &ledger.usedByDay,
       allocatedCapitalReturns: &ledger.allocatedCapitalReturns,
       distributions: self.distributions)
 
     // Purchases arrive in date order. Only the furthest match needs checking.
     if let last = identification.matches.last {
       try ERILedger.validateMatch(from: outboundDate, to: last.buyTransaction.date, events: schedule.events)
-    }
-    for match in identification.matches {
-      ledger.usedBuyQuantities[match.buyTransaction.id, default: 0] += match.buyDateQuantity
     }
 
     let key = CalculationTimeline.dayKey(asset: asset, date: outboundDate)
@@ -178,11 +175,11 @@ struct CalculationSession {
       ledger.holding.settleLegacyExit(correction: correction)
     }
     try self.replay(schedule, through: outboundDate, ledger: &ledger)
-    let poolUnits = groupedQuantity - identification.saleUnits
-    try ledger.processor.income.settle(through: outboundDate, beforeDraw: poolUnits > 0, into: &ledger.holding)
+    let poolUnits = identification.remaining
+    try ledger.processor.income.settle(through: outboundDate, beforeDraw: poolUnits.value > 0, into: &ledger.holding)
     let processedHolding = ledger.holding
     let draw = Section104Processor.draw(quantityNeeded: poolUnits, holding: processedHolding)
-    let matchedQuantity = identification.saleUnits + draw.quantity
+    let matchedQuantity = groupedQuantity - poolUnits.value + draw.quantity
     guard QuantityMaths.isReconciledMatch(requested: groupedQuantity, matched: matchedQuantity) else {
       if let laterDate = self.firstLaterAcquisitionDate(
         outboundDate: outboundDate,

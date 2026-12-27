@@ -11,25 +11,31 @@ struct AcquisitionDay {
 
   let buys: [Transaction]
   let pricing: CostAllocation
-  let used: Decimal
-  var remaining: Decimal { max(0, self.pricing.quantity - self.used) }
+  let used: UnitBalance
+  var remaining: UnitBalance { UnitBalance(self.pricing.quantity).subtracting(self.used) }
 
   /// Collect the acquisition costs, including expenses and spouse transfers.
-  init(_ buys: [Transaction], usedQuantities: [UUID: Decimal]) {
+  init(_ buys: [Transaction], used: UnitBalance = UnitBalance()) {
     self.buys = buys
     self.pricing = CostAllocation(
       cost: buys.reduce(0) { $0 + $1.totalCost },
       quantity: buys.reduce(0) { $0 + $1.quantity })
-    self.used = buys.reduce(0) { $0 + usedQuantities[$1.id, default: 0] }
+    self.used = used
+  }
+
+  /// Debit the same cumulative endpoints for identification and the unmatched deposit.
+  func cost(taking units: UnitBalance) -> Decimal {
+    self.pricing.share(from: self.used.value, to: self.used.adding(units).value)
   }
 
   /// Attribute the day-level quantities and costs to their original source rows.
-  func slices(taking units: Decimal) throws -> [Slice] {
+  func slices(taking balance: UnitBalance) throws -> [Slice] {
+    let units = balance.value
     guard units > 0 else { return [] }
-    let end = self.used + units
-    let cost = self.pricing.share(from: self.used, to: end)
+    let end = self.used.adding(balance).value
+    let cost = self.cost(taking: balance)
     let costs = CostAllocation(cost: cost, quantity: self.pricing.cost)
-    let startUnits = CostAllocation(cost: self.used, quantity: self.pricing.quantity)
+    let startUnits = CostAllocation(cost: self.used.value, quantity: self.pricing.quantity)
     let endUnits = CostAllocation(cost: end, quantity: self.pricing.quantity)
     var quantityThrough: Decimal = 0
     var costThrough: Decimal = 0

@@ -73,8 +73,13 @@ struct AllocationRatio: Equatable {
 
   /// A consolidation can also leave the available unit count as a repeating ratio.
   func share(_ units: Decimal, of whole: Self) -> Self? {
-    guard let part = Self(units), whole.numerator > 0,
-          let inverse = Self(whole.denominator, whole.numerator) else { return nil }
+    guard let part = Self(units) else { return nil }
+    return self.share(part, of: whole)
+  }
+
+  /// Neither side of a pool draw need have a terminating decimal representation.
+  func share(_ part: Self, of whole: Self) -> Self? {
+    guard whole.numerator > 0, let inverse = Self(whole.denominator, whole.numerator) else { return nil }
     return part.multiplied(by: inverse)?.multiplied(by: self)
   }
 

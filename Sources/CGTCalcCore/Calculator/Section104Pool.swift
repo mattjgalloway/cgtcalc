@@ -59,27 +59,23 @@ struct Section104Pool {
 
   /// The unmatched balance is the complement of the identified purchase share.
   mutating func deposit(_ day: AcquisitionDay) throws {
-    guard day.remaining > 0 else { return }
-    let slices = try day.slices(taking: day.remaining)
+    let remaining = day.remaining
+    guard remaining.value > 0 else { return }
+    let slices = try day.slices(taking: remaining)
     let previous = self.proportionalCost ?? AllocationRatio(self.costBasis)
-    let initialCount = self.pool.count
-    for slice in slices where !self.pool.contains(where: { $0.transactionId == slice.buy.id }) {
-      self.deposit(slice)
+    self.units = self.units.adding(remaining)
+    self.adjustCost(by: day.cost(taking: remaining))
+    if day.used.value > 0 {
+      self.proportionalCost = day.pricing.proportion(remaining).flatMap { previous?.adding($0) }
     }
-    if day.used > 0, self.pool.count - initialCount == slices.count {
-      self.proportionalCost = day.pricing.proportion(day.remaining).flatMap { previous?.adding($0) }
-    }
-  }
 
-  /// Retain the original source for the matched quantity breakdown.
-  private mutating func deposit(_ slice: AcquisitionDay.Slice) {
-    let buy = slice.buy
-    self.units.add(slice.quantity)
-    self.adjustCost(by: slice.cost)
-    self.pool.append(Source(
-      transactionId: buy.id,
-      sourceOrder: buy.sourceOrder,
-      units: UnitBalance(slice.quantity),
-      date: buy.date))
+    // Each validated day is replayed once. Attribution cannot redefine the deposit.
+    for slice in slices {
+      self.pool.append(Source(
+        transactionId: slice.buy.id,
+        sourceOrder: slice.buy.sourceOrder,
+        units: slices.count == 1 ? remaining : UnitBalance(slice.quantity),
+        date: slice.buy.date))
+    }
   }
 }

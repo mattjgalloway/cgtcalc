@@ -7,8 +7,8 @@ final class AcquisitionDayTests: XCTestCase {
     let first = TestSupport.buy("01/01/2020", "A", tiny, 1, 1)
     let second = TestSupport.buy("01/01/2020", "A", 10, 1, 0)
     for rows in [[first, second], [second, first]] {
-      let day = AcquisitionDay(rows, usedQuantities: [:])
-      let slices = try day.slices(taking: tiny)
+      let day = AcquisitionDay(rows)
+      let slices = try day.slices(taking: UnitBalance(tiny))
       XCTAssertEqual(slices.count, 2)
       XCTAssertEqual(slices.reduce(0) { $0 + $1.quantity }, tiny)
       XCTAssertEqual(slices.reduce(0) { $0 + $1.cost }, day.pricing.through(tiny))

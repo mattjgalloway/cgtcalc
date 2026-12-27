@@ -18,7 +18,7 @@ struct PhysicalHolding {
 
   /// Replay one trading day, recording any legacy exit and purchases no longer held at its close.
   mutating func apply(_ trades: [Transaction]) -> (unavailable: Decimal, exitCorrection: Decimal?) {
-    let buys = AcquisitionDay(trades.filter(\.type.isAcquisition), usedQuantities: [:]).pricing
+    let buys = AcquisitionDay(trades.filter(\.type.isAcquisition)).pricing
     let out = trades.filter { !$0.type.isAcquisition }.reduce(Decimal(0)) { $0 + $1.quantity }
 
     // Test the opening balance before adding today's purchases. A genuine shortfall

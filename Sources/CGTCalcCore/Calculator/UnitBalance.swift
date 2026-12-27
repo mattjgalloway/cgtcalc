@@ -44,12 +44,26 @@ struct UnitBalance {
     return result
   }
 
+  /// Subtract a converted match without turning its recurring units into an exact input.
+  func subtracting(_ other: Self) -> Self {
+    var debit = other
+    debit.value = -other.value
+    debit.fraction = other.fraction?.negated
+    return self.adding(debit)
+  }
+
   private var proportion: AllocationRatio? { self.fraction ?? AllocationRatio(self.value) }
 
   /// Both the eligible balance and its matched portion can repeat after a conversion.
   func share(of value: Decimal, outOf total: Self) -> AllocationRatio? {
     guard let whole = total.proportion else { return nil }
     return self.proportion?.share(value, of: whole)
+  }
+
+  /// The remaining pool cost may itself be a proportion of an earlier cost.
+  func share(of cost: AllocationRatio, outOf total: Self) -> AllocationRatio? {
+    guard let part = self.proportion, let whole = total.proportion else { return nil }
+    return cost.share(part, of: whole)
   }
 
   /// Exhaustion uses the original ratios. A broker quantity tolerance could consume a real residual.

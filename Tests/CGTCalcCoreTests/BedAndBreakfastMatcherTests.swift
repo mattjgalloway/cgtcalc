@@ -13,7 +13,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     _ = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [buy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [event],
       allOutbounds: [sell, laterSell],
       allocatedCapitalReturns: &allocatedCapitalReturns)
@@ -29,7 +29,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [sameDayBuy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [sell])
 
@@ -47,7 +47,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [rebuy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [sell])
 
@@ -64,7 +64,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [rebuy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [sell])
 
@@ -77,12 +77,11 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let rebuy = TestSupport.buy("10/06/2019", "TEST", 200, 5, 0)
     let split = try AssetEvent(type: .split, date: TestSupport.date("05/06/2019"), asset: "TEST", multiplier: 2)
 
-    let adjustedQuantity = BedAndBreakfastMatcher.adjustedQuantity(
-      for: rebuy,
-      relativeTo: sellDate,
+    let adjustedQuantity = BedAndBreakfastMatcher.converted(
+      UnitBalance(rebuy.quantity), from: rebuy.date, to: sellDate,
       sortedEvents: [split])
 
-    XCTAssertEqual(adjustedQuantity, 100)
+    XCTAssertEqual(adjustedQuantity.value, 100)
   }
 
   func testOnlyEqualisationOffsetsMatchedCost() throws {
@@ -96,7 +95,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [rebuy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: events,
       allOutbounds: [sell])
 
@@ -116,7 +115,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [rebuy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: events,
       allOutbounds: [sell])
 
@@ -135,7 +134,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 
     let sale = TestSupport.sell("01/06/2020", "TEST", 100, 12, 0)
     let (matches, _) = try BedAndBreakfastMatcher.findMatches(
-      for: sale, from: [buy], usedBuyQuantities: [:], sortedEvents: events, allOutbounds: [sale])
+      for: sale, from: [buy], usedByDay: [:], sortedEvents: events, allOutbounds: [sale])
     XCTAssertEqual(matches.map(\.eventAdjustment), [-100])
   }
 
@@ -148,7 +147,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 
     let sale = TestSupport.sell("01/06/2020", "TEST", 50, 12, 0)
     let (matches, _) = try BedAndBreakfastMatcher.findMatches(
-      for: sale, from: [buy], usedBuyQuantities: [:], sortedEvents: events, allOutbounds: [sale])
+      for: sale, from: [buy], usedByDay: [:], sortedEvents: events, allOutbounds: [sale])
     XCTAssertEqual(matches.map(\.eventAdjustment), [-50])
   }
 
@@ -160,7 +159,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (firstMatches, firstQuantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: firstSell,
       from: [rebuy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [firstSell, secondSell])
 
@@ -171,7 +170,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (secondMatches, secondQuantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: secondSell,
       from: [rebuy],
-      usedBuyQuantities: [rebuy.id: firstMatches[0].buyDateQuantity],
+      usedByDay: [rebuy.date: UnitBalance(firstMatches[0].buyDateQuantity)],
       sortedEvents: [],
       allOutbounds: [firstSell, secondSell])
 
@@ -188,7 +187,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [cheapBuy, expensiveBuy],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [sell])
 
@@ -209,7 +208,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: earlySell,
       from: [sameDayBuyForEarlySell, buyOnFutureSellDay],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [earlySell, futureSell])
 
@@ -230,7 +229,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: earlySell,
       from: [futureDayBuyA, futureDayBuyB],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [earlySell, futureSell])
 
@@ -252,12 +251,11 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       TestSupport.dividend("06/06/2019", "TEST", 200, 10)
     ]
 
-    let adjustedQuantity = BedAndBreakfastMatcher.adjustedQuantity(
-      for: rebuy,
-      relativeTo: sellDate,
+    let adjustedQuantity = BedAndBreakfastMatcher.converted(
+      UnitBalance(rebuy.quantity), from: rebuy.date, to: sellDate,
       sortedEvents: events)
 
-    XCTAssertEqual(adjustedQuantity, 200)
+    XCTAssertEqual(adjustedQuantity.value, 200)
   }
 
   func testAdjustedQuantityAcrossRestructRatio() {
@@ -269,12 +267,11 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
       oldUnits: 3,
       newUnits: 7)
 
-    let adjustedQuantity = BedAndBreakfastMatcher.adjustedQuantity(
-      for: rebuy,
-      relativeTo: sellDate,
+    let adjustedQuantity = BedAndBreakfastMatcher.converted(
+      UnitBalance(rebuy.quantity), from: rebuy.date, to: sellDate,
       sortedEvents: [restruct])
 
-    XCTAssertEqual(adjustedQuantity, 30, accuracy: 0.00001)
+    XCTAssertEqual(adjustedQuantity.value, 30, accuracy: 0.00001)
   }
 
   func testEventAdjustmentExcludesEventsAfterEndDate() throws {
@@ -284,7 +281,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let event = TestSupport.capReturn("20/06/2019", "TEST", 100, 10)
     var allocated: [UUID: CapitalReturnAllocation] = [:]
     let (matches, _) = try BedAndBreakfastMatcher.findMatches(
-      for: sale, from: [buy], usedBuyQuantities: [:], sortedEvents: [event],
+      for: sale, from: [buy], usedByDay: [:], sortedEvents: [event],
       allOutbounds: [sale, later], allocatedCapitalReturns: &allocated)
     XCTAssertEqual(matches.map(\.eventAdjustment), [0])
     XCTAssertTrue(allocated.isEmpty)
@@ -316,7 +313,7 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
     let (matches, quantityUsed) = try BedAndBreakfastMatcher.findMatches(
       for: sell,
       from: [buyLater, buyEarlier],
-      usedBuyQuantities: [:],
+      usedByDay: [:],
       sortedEvents: [],
       allOutbounds: [sell])
 
@@ -328,19 +325,19 @@ final class BedAndBreakfastMatcherTests: XCTestCase {
 }
 
 private extension BedAndBreakfastMatcher {
-  static func findMatches(for sell: Transaction, from buys: [Transaction], usedBuyQuantities: [UUID: Decimal],
+  static func findMatches(for sell: Transaction, from buys: [Transaction], usedByDay: [Date: UnitBalance],
                           sortedEvents: [AssetEvent],
                           allOutbounds: [Transaction]) throws -> ([BedAndBreakfastMatch], Decimal)
   {
     var allocated: [UUID: CapitalReturnAllocation] = [:]
-    return try self.findMatches(for: sell, from: buys, usedBuyQuantities: usedBuyQuantities, sortedEvents: sortedEvents,
+    return try self.findMatches(for: sell, from: buys, usedByDay: usedByDay, sortedEvents: sortedEvents,
                                 allOutbounds: allOutbounds, allocatedCapitalReturns: &allocated)
   }
 
   static func findMatches(
     for sell: Transaction,
     from buys: [Transaction],
-    usedBuyQuantities: [UUID: Decimal],
+    usedByDay: [Date: UnitBalance],
     sortedEvents: [AssetEvent],
     allOutbounds: [Transaction],
     allocatedCapitalReturns: inout [UUID: CapitalReturnAllocation]) throws -> ([BedAndBreakfastMatch], Decimal)
@@ -349,13 +346,14 @@ private extension BedAndBreakfastMatcher {
       buys: buys.filter { $0.asset == sell.asset },
       outbounds: allOutbounds,
       events: sortedEvents)
+    var used = usedByDay
     let result = try self.findMatches(
       on: sell.date,
       quantity: sell.quantity,
       schedule: schedule,
-      usedBuyQuantities: usedBuyQuantities,
+      usedByDay: &used,
       allocatedCapitalReturns: &allocatedCapitalReturns,
       distributions: DistributionPlan())
-    return (result.matches, result.saleUnits)
+    return (result.matches, sell.quantity - result.remaining.value)
   }
 }

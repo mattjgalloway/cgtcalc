@@ -69,7 +69,7 @@ flowchart TD
 
 The two balances can differ between a sale and a matched repurchase. Physical trades determine the units eligible for `DIVIDEND` and `CAPRETURN`. The Section 104 holding determines pooled disposal prices. A sale matched to a later buy can leave the pool untouched while still reducing the physical balance.
 
-Each `AssetSchedule` indexes purchase days, same-day reservations, the next outbound and ordered pool actions. The matcher searches from the sale day through day 30. A later purchase first reserves its own day's outbounds. Each `AssetLedger` stores the live pool, buy-date units already used, equalisation attributed to matches and the next action to replay. `CapitalReturnAllocation` records each event's matched units, value and cost. Final settlement requires the physical entitlement and applies any remaining value once.
+Each `AssetSchedule` indexes purchase days, same-day reservations, the next outbound and ordered pool actions. The matcher searches from the sale day through day 30. A later purchase first reserves its own day's outbounds. Each `AssetLedger` stores the live pool, units used per purchase day, equalisation attributed to matches and the next action to replay. `CapitalReturnAllocation` records each event's matched units, value and cost. Final settlement requires the physical entitlement and applies any remaining value once.
 
 ### Reporting fund income
 
@@ -81,7 +81,7 @@ Each asset's `Section104Processor` owns an [`ERILedger`](Sources/CGTCalcCore/Cal
 
 ### Quantities and costs
 
-A match has both sale-date and purchase-date units. Use sale units to check that the full outbound was identified and purchase units to update the purchase ledger. Partial pool sales retain the same pricing ratio until the basis changes. The live `Section104Pool` keeps each source’s ID, order, date and remaining units. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
+A match has both sale-date and purchase-date units. `BedAndBreakfastMatcher` converts a `UnitBalance` in either direction, reversing the order of restructures when it works back to the sale. The unmatched sale balance goes directly to the pool draw. The purchase day records its own used balance for future matches and replay. Only the day total changes the pool. Source rows explain how the units and cost were shared. Partial pool sales retain the same pricing ratio until the basis changes. The live `Section104Pool` keeps each source’s ID, order, date and remaining units. At closing, source entries are priced at the closing average. Earlier disposal matches retain the pool at the time of sale.
 
 ### Precision across calculation stages
 
@@ -99,7 +99,7 @@ Apply the [independent expectation checks](docs/shared/common/testing.md#choose-
 
 - Test pricing, entitlement, matching, pool accounting and annual reporting directly. `GeneratedMatchingTests` compares two sales against independent integer-pence arithmetic in both modes and input orders.
 - Use `ExcessReportableIncomeTests` for period-end balances, later acquisitions, dated cost credits and their interaction with other fund events. The `ERIAcrossReportingPeriods` example checks the end-to-end report.
-- Use `AllocationRatioTests` for cancellation and checked limits, and `PoolPrecisionTests` for source order, basis changes and transfers. Use `DistributionAllocationTests`, `GroupIIEntitlementTests` and `AssetEventValidatorTests` for distribution reconciliation, cost floors and physical exits. Use `AggregateAllocationTests` and `TaxYearSummarizerTests` to check annual totals and carry against the selected policy.
+- Use `RestructuredMatchingTests` for conversions across the repurchase window, `AllocationRatioTests` for cancellation and checked limits, and `PoolPrecisionTests` for source order, basis changes and transfers. Use `DistributionAllocationTests`, `GroupIIEntitlementTests` and `AssetEventValidatorTests` for distribution reconciliation, cost floors and physical exits. Use `AggregateAllocationTests` and `TaxYearSummarizerTests` to check annual totals and carry against the selected policy.
 - Exercise public contracts through `CGTCalcCorePublicAPITests`. Run invalid examples and output-file checks against the real CLI via `cgtcalcTests`.
 - Read fixtures from the source tree. SwiftPM excludes `TestData` from products. Keep financial values out of private comparison failures.
 - Test text and PDF presentation separately from numerical comparisons. The [fixture workflow](README.md#inputoutput-tests) covers explicit public snapshot recording and opt-in numerical references for private runs.

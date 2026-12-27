@@ -44,12 +44,12 @@ struct Section104Processor {
   /// - Parameters:
   ///   - actions: Chronological actions to apply.
   ///   - holding: The starting Section 104 holding state.
-  ///   - usedBuyQuantities: Buy-date quantities already used by same-day or B&B matching.
+  ///   - usedByDay: Purchase-day balances already used by same-day or B&B matching.
   /// - Returns: The updated holding after all actions are applied.
   mutating func processActions(
     _ actions: [Action],
     into holding: Section104Pool,
-    usedBuyQuantities: [UUID: Decimal],
+    usedByDay: [Date: UnitBalance],
     allocatedCapitalReturns: [UUID: CapitalReturnAllocation],
     groupIICost: [UUID: Decimal]) throws -> Section104Pool
   {
@@ -62,7 +62,7 @@ struct Section104Processor {
         guard case .buy(let buy) = action else { return nil }
         return buy
       }
-      let day = AcquisitionDay(buys, usedQuantities: usedBuyQuantities)
+      let day = AcquisitionDay(buys, used: usedByDay[date, default: UnitBalance()])
       try ArithmeticRangeError.check(day.pricing.cost, day.pricing.quantity)
       try updatedHolding.deposit(day)
       for case .event(let event) in actionsOnDate {
@@ -81,14 +81,15 @@ struct Section104Processor {
 
   /// Authoritative draw amounts are independent of the source rows used to explain them.
   struct Draw {
-    let quantity: Decimal
+    let units: UnitBalance
+    var quantity: Decimal { self.units.value }
     let cost: Decimal
     let matches: [Section104Match]
     let proportionalCost: AllocationRatio?
     let remainingProportion: AllocationRatio?
 
     static var empty: Draw { Draw(
-      quantity: 0,
+      units: UnitBalance(),
       cost: 0,
       matches: [],
       proportionalCost: AllocationRatio(0),
@@ -96,21 +97,23 @@ struct Section104Processor {
   }
 
   /// Price a single draw before attributing it to the original acquisitions.
-  static func draw(quantityNeeded: Decimal, holding: Section104Pool) -> Draw {
+  static func draw(quantityNeeded requested: UnitBalance, holding: Section104Pool) -> Draw {
+    let quantityNeeded = requested.value
     let poolQuantity = holding.quantity
     guard quantityNeeded > 0, poolQuantity > 0 else { return .empty }
 
     let poolCostBasis = holding.costBasis
     let consumesEntirePool = holding.units.isFullDisposal(quantityNeeded)
-    let targetQuantity = consumesEntirePool ? quantityNeeded : min(quantityNeeded, poolQuantity)
+    let target = consumesEntirePool || quantityNeeded <= poolQuantity ? requested : holding.units
+    let targetQuantity = target.value
     // Re-dividing the remainder after every sale compounds rounding error. Price
     // successive draws on the same original ratio until a basis-changing action.
     let basis = holding.pricingBasis ?? CostAllocation(cost: poolCostBasis, quantity: poolQuantity)
     let original = holding.proportionalCost ?? AllocationRatio(poolCostBasis)
-    let available = holding.units.fraction ?? AllocationRatio(poolQuantity)
-    let proportionalCost = consumesEntirePool ? original : available.flatMap { original?.share(targetQuantity, of: $0) }
+    let proportionalCost = consumesEntirePool ? original : original
+      .flatMap { target.share(of: $0, outOf: holding.units) }
     let remainder = proportionalCost.flatMap { original?.adding($0.negated) }
-    let hasFraction = holding.proportionalCost != nil || holding.units.fraction != nil
+    let hasFraction = holding.proportionalCost != nil || holding.units.fraction != nil || target.fraction != nil
     let targetCost: Decimal = if consumesEntirePool {
       poolCostBasis
     } else if hasFraction, let exact = proportionalCost?.exactValue, exact >= 0, exact <= poolCostBasis {
@@ -147,7 +150,7 @@ struct Section104Processor {
     }
 
     return matches.isEmpty ? .empty : Draw(
-      quantity: targetQuantity,
+      units: target,
       cost: targetCost,
       matches: matches,
       proportionalCost: proportionalCost, remainingProportion: remainder)
@@ -182,7 +185,7 @@ struct Section104Processor {
     updatedHolding.pricingBasis = holding.pricingBasis ?? CostAllocation(
       cost: holding.costBasis,
       quantity: holding.quantity)
-    updatedHolding.units.add(-draw.quantity)
+    updatedHolding.units = holding.units.subtracting(draw.units)
     updatedHolding.costBasis -= draw.cost
     let remainder = draw.remainingProportion
     updatedHolding.proportionalCost = remainder?.exactValue == updatedHolding.costBasis ? nil : remainder
