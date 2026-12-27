@@ -2,15 +2,31 @@
 import XCTest
 
 final class EventAllocationMathTests: XCTestCase {
-  func testNormalizesRepeatingProportionsToTenDecimalPlaces() {
+  func testNonfiniteAmountsAndIntermediateOverflowFailBeforeRounding() throws {
+    let large = Decimal.greatestFiniteMagnitude
+    XCTAssertThrowsError(try EventAllocationMath.cumulativeValue(
+      totalValue: .nan, allocatedQuantity: 1, totalQuantity: 1))
+    {
+      XCTAssertTrue($0 is ArithmeticRangeError)
+    }
+    XCTAssertThrowsError(try EventAllocationMath.proportionalValue(
+      eventValue: large, destinationQuantity: 2, eligibleQuantity: 3))
+    {
+      XCTAssertTrue($0 is ArithmeticRangeError)
+    }
+    XCTAssertEqual(try EventAllocationMath.cumulativeValue(
+      totalValue: large, allocatedQuantity: 3, totalQuantity: 3), large)
+  }
+
+  func testNormalizesRepeatingProportionsToTenDecimalPlaces() throws {
     XCTAssertEqual(
-      EventAllocationMath.proportionalValue(eventValue: 90, destinationQuantity: 1, eligibleQuantity: 3),
+      try EventAllocationMath.proportionalValue(eventValue: 90, destinationQuantity: 1, eligibleQuantity: 3),
       30)
     XCTAssertEqual(
-      EventAllocationMath.proportionalValue(eventValue: 90, destinationQuantity: 2, eligibleQuantity: 3),
+      try EventAllocationMath.proportionalValue(eventValue: 90, destinationQuantity: 2, eligibleQuantity: 3),
       60)
     XCTAssertEqual(
-      EventAllocationMath.proportionalValue(eventValue: 100, destinationQuantity: 1, eligibleQuantity: 7),
+      try EventAllocationMath.proportionalValue(eventValue: 100, destinationQuantity: 1, eligibleQuantity: 7),
       Decimal.parse("14.2857142857"))
   }
 

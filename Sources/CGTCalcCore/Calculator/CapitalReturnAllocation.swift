@@ -44,7 +44,7 @@ struct CapitalReturnAllocation {
       share = remainingMatchedCost - net
       exactReduction = portion
     } else {
-      share = min(remaining, EventAllocationMath.proportionalValue(
+      share = try min(remaining, EventAllocationMath.proportionalValue(
         eventValue: value, destinationQuantity: eventUnits.value, eligibleQuantity: amount))
     }
     try CapitalReturnValidator.validate(

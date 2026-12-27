@@ -29,7 +29,7 @@ All six public `CGTEngine.calculate` entry points converge on the structured cal
 
 ### Calculation
 
-- `CalculationTimeline` defines day grouping and ordering. `AssetEventValidator` builds a `DistributionPlan` by replaying physical holdings before tax identification.
+- `CalculationTimeline` defines day grouping and ordering. Both the engine and checked result assembly verify grouped distribution quantities and values because adding individually valid rows can overflow. `AssetEventValidator` builds a `DistributionPlan` by replaying physical holdings before tax identification.
 - `CalculationSession` prepares immutable per-asset schedules and outbound groups. Every call to `run()` creates fresh ledgers and outputs, so retrying after a failure cannot reuse a partial match. It visits outbound groups chronologically across assets and closes the ledgers in asset order.
 - [AssetLedger](Sources/CGTCalcCore/Calculator/AssetLedger.swift) owns the replay cursor and balances for one asset. `identify` reserves purchases, advances to the draw and checks the matched quantity. `finish` replays the remaining actions and settles income. Both use the same ordered stream of purchase days and events.
 - `SameDayDisposalMerger` combines taxable sales, preserving proceeds and expenses. [OutboundDay](Sources/CGTCalcCore/Calculator/OutboundDay.swift) shares one identification across that sale and any transfers out. It prices the destinations before building the taxable sale's breakdown. Transfers need only the basis for the recipient.

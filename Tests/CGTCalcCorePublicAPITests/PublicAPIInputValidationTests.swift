@@ -5,6 +5,32 @@ import XCTest
 final class PublicAPIInputValidationTests: XCTestCase {
   private let date = try! DateParser.parse("01/01/2020")
 
+  func testGroupedDistributionOverflowFailsBeforeEntitlementOrManualAssembly() throws {
+    let huge = Decimal.greatestFiniteMagnitude
+    let day = self.date.addingTimeInterval(86400)
+    let buy = Transaction(type: .buy, date: self.date, asset: "A", quantity: 2, price: 0, expenses: 0)
+    for type in [AssetEventType.dividend, .capitalReturn] {
+      for (amount, value) in [(huge, Decimal(1)), (1, huge)] {
+        let events = try (0 ..< 2).map { _ in
+          try AssetEvent(type: type, date: day, asset: "A", distributionAmount: amount, distributionValue: value)
+        }
+        for mode in [RoundingMode.perDisposal, .aggregate] {
+          XCTAssertThrowsError(try CGTEngine.calculate(transactions: [buy], assetEvents: events, roundingMode: mode)) {
+            XCTAssertTrue($0 is ArithmeticRangeError)
+          }
+          XCTAssertThrowsError(try CalculationResult(validating: [], roundingMode: mode,
+                                                     transactions: [buy], assetEvents: events))
+          {
+            XCTAssertTrue($0 is ArithmeticRangeError)
+          }
+        }
+      }
+    }
+    let single = AssetEvent(date: day, asset: "A", kind: .dividend(amount: 2, value: huge))
+    let result = try CGTEngine.calculate(transactions: [buy], assetEvents: [single])
+    XCTAssertEqual(result.holdings["A"]?.costBasis, huge)
+  }
+
   func testRejectsInvalidTransactionValues() {
     let invalidTransactions = [
       Transaction(type: .buy, date: self.date, asset: "TEST", quantity: 0, price: 1, expenses: 0),

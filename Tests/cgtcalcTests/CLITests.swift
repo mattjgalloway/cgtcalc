@@ -29,6 +29,22 @@ final class CLITests: XCTestCase {
     XCTAssertEqual(invalid.stdout, "")
   }
 
+  func testOverflowingDistributionReportsAnErrorBeforeReplacingOutput() throws {
+    let existing = try self.writeTempInputFile(contents: "keep")
+    defer { try? FileManager.default.removeItem(at: existing) }
+    let huge = "2" + String(repeating: "0", count: 165)
+    let rows = """
+    BUY 01/01/2024 F 2 10 0
+    DIVIDEND 02/01/2024 F 1 \(huge)
+    DIVIDEND 02/01/2024 F 1 \(huge)
+    """
+    let result = try self.runCLI(arguments: ["-", "-o", existing.path], stdin: rows)
+    XCTAssertEqual(result.status, 1)
+    XCTAssertEqual(result.stdout, "")
+    XCTAssertEqual(result.stderr, "Error calculating CGT: A calculated value is outside the supported decimal range.\n")
+    XCTAssertEqual(try String(contentsOf: existing, encoding: .utf8), "keep")
+  }
+
   func testCLIReadsFromStdin() throws {
     let input = """
     BUY 01/01/2020 TEST 10 1 0

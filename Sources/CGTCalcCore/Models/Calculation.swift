@@ -361,6 +361,7 @@ public struct CalculationResult {
               spouseTransfersOut: [SpouseTransferOut] = []) throws
   {
     try CalculationInputValidator.validate(transactions: transactions, assetEvents: assetEvents)
+    _ = try CalculationTimeline.checkedGroupedDistributions(assetEvents)
     try CalculationResultValidator.validate(holdings: holdings, transfers: spouseTransfersOut)
     let checked = try CalculationResultValidator.validate(years, roundingMode: roundingMode)
     self.init(taxYearSummaries: checked.summaries, transactions: transactions, assetEvents: assetEvents,

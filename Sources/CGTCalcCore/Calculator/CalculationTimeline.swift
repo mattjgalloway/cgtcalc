@@ -66,6 +66,18 @@ enum CalculationTimeline {
     }
   }
 
+  /// Individually representable inputs can overflow when combined into one voucher.
+  /// Check the derived amounts before comparison, allocation or checked assembly.
+  static func checkedGroupedDistributions(_ events: [AssetEvent]) throws -> [AssetEvent] {
+    let grouped = self.groupDistributions(events)
+    for event in grouped {
+      if let distribution = event.distribution {
+        try ArithmeticRangeError.check(distribution.amount, distribution.value)
+      }
+    }
+    return grouped
+  }
+
   /// Combine each day's components once, preserving all contributing source rows.
   static func groupDistributions(_ events: [AssetEvent]) -> [AssetEvent] {
     struct Group {

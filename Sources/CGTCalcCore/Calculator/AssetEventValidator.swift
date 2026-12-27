@@ -20,7 +20,7 @@ enum AssetEventValidator {
 
   /// Normalize accepted broker quantities and retain the physical cost floor for pool replay.
   static func plan(transactions: [Transaction], assetEvents: [AssetEvent]) throws -> DistributionPlan {
-    let grouped = CalculationTimeline.groupDistributions(assetEvents)
+    let grouped = try CalculationTimeline.checkedGroupedDistributions(assetEvents)
     guard grouped.contains(where: { $0.distribution != nil || UnitRatio($0)?.decimalMultiplier == true }) else {
       return DistributionPlan(events: grouped)
     }
@@ -45,11 +45,13 @@ enum AssetEventValidator {
           asset: event.asset, date: event.date, type: event.type, expected: expected, actual: distribution.amount)
         switch distribution.category {
         case .dividend:
-          uplift = EventAllocationMath.cumulativeValue(
+          uplift = try EventAllocationMath.cumulativeValue(
             totalValue: distribution.value, allocatedQuantity: eligible.value, totalQuantity: expected)
         case .capitalReturn:
           plan.groupIIUnits[event.id] = eligible
-          plan.groupIICost[event.id] = holding.groupIICost + uplift
+          let cost = holding.groupIICost + uplift
+          try ArithmeticRangeError.check(cost)
+          plan.groupIICost[event.id] = cost
         }
         distribution.amount = expected
         plan.events.append(event.replacingDistribution(distribution, sourceIDs: event.sourceIDs))

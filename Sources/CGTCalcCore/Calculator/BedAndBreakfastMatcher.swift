@@ -102,10 +102,11 @@ enum BedAndBreakfastMatcher {
         allocatedCapitalReturns[event.id] = share
       case .dividend(let amount, let value):
         // This uplift belongs to the pool. It still supports equalisation cost-floor validation for these units.
-        attributableCost += EventAllocationMath.cumulativeValue(
+        attributableCost += try EventAllocationMath.cumulativeValue(
           totalValue: value,
           allocatedQuantity: matchedQuantityOnEventDateBasis.value,
           totalQuantity: amount)
+        try ArithmeticRangeError.check(attributableCost)
       case .split, .unsplit, .restruct, .eri:
         continue
       }
