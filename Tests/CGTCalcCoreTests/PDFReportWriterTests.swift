@@ -2,9 +2,32 @@
 import Foundation
 import XCTest
 #if os(macOS)
+  import CoreText
   import PDFKit
 
   final class PDFReportWriterTests: XCTestCase {
+    func testPDFCreationFailureHasAReadableDiagnostic() {
+      XCTAssertEqual(String(describing: PDFReportFormatterError.failedToCreatePDFData), "Unable to create PDF data.")
+    }
+
+    func testTableHeaderMarksOnlyTruncatedTextWithAnEllipsis() throws {
+      let data = try XCTUnwrap(CFDataCreateMutable(nil, 0))
+      let consumer = try XCTUnwrap(CGDataConsumer(data: data))
+      var page = CGRect(x: 0, y: 0, width: 150, height: 80)
+      let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &page, nil))
+      var layout = PDFLayout(context: context, pageWidth: page.width, pageHeight: page.height, margin: 10)
+      let font = CTFontCreateWithName("Menlo-Regular" as CFString, 10, nil)
+      let cell = CGRect(x: 10, y: 10, width: PDFTextPlan.width("Loss", font: font), height: 20)
+      let color = CGColor(gray: 0, alpha: 1)
+      layout.beginPage()
+      layout.drawTruncatedText("Loss", in: cell, font: font, color: color)
+      layout.drawTruncatedText("Losses", in: cell.offsetBy(dx: 0, dy: 25), font: font, color: color)
+      layout.endDocument()
+
+      let pdf = try XCTUnwrap(PDFDocument(data: data as Data))
+      XCTAssertEqual(try self.visibleContent(pdf).split(whereSeparator: \.isWhitespace), ["Loss", "Los…"])
+    }
+
     func testIncomingTransferRetainsSeparateExpensesInPDF() throws {
       let transfer = Transaction(type: .spouseIn, date: TestSupport.date("01/01/2024"), asset: "A",
                                  quantity: 2, price: 3, expenses: 0.000001)

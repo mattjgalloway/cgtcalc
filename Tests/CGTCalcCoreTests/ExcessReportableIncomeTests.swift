@@ -2,6 +2,28 @@
 import XCTest
 
 final class ExcessReportableIncomeTests: XCTestCase {
+  func testUnrepresentableDistributionDateDoesNotScheduleIncome() {
+    // A finite instant beyond the calendar range cannot advance by six months.
+    let date = Date(timeIntervalSinceReferenceDate: 1e25)
+    let event = AssetEvent(date: date, asset: "F", kind: .eri(perUnit: 1))
+    var ledger = ERILedger()
+    XCTAssertThrowsError(try ledger.record(event, perUnit: 1, units: UnitBalance(1))) {
+      XCTAssertTrue($0 is ArithmeticRangeError)
+    }
+  }
+
+  func testIncomeCannotBeSettledAgainstAnEmptyPool() throws {
+    let event = AssetEvent(date: TestSupport.date("30/09/2024"), asset: "F", kind: .eri(perUnit: 2))
+    var ledger = ERILedger()
+    try ledger.record(event, perUnit: 2, units: UnitBalance(5))
+    var pool = Section104Pool()
+    XCTAssertThrowsError(try ledger.settle(through: nil, into: &pool)) {
+      XCTAssertTrue($0 is ArithmeticRangeError)
+    }
+    XCTAssertNil(ledger.adjustments[event.id])
+    XCTAssertEqual(pool.costBasis, 0)
+  }
+
   func testSaleMatchedAcrossPeriodEndPreservesAllEligibleUnits() throws {
     let input = try InputParser.parse(content: """
     BUY 01/04/2024 FUND 100 10 0

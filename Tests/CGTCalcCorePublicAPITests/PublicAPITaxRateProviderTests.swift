@@ -35,6 +35,7 @@ final class PublicAPITaxRateProviderTests: XCTestCase {
       XCTAssertEqual(
         error as? TaxRateProviderError,
         .missingTaxRates(startYear: 2030, providerIdentifier: "empty test policy"))
+      XCTAssertEqual(error.localizedDescription, "Missing tax rates for year 2030 from provider empty test policy.")
     }
   }
 
@@ -82,6 +83,11 @@ final class PublicAPITaxRateProviderTests: XCTestCase {
     XCTAssertEqual(perDisposal.reportedAllowableCosts, 0)
     XCTAssertEqual(aggregate.reportedProceeds, 3)
     XCTAssertEqual(aggregate.reportedAllowableCosts, 1)
+
+    let provider = FixedProvider(identifier: "no exemption", startYear: 2019, exemption: 0)
+    let custom = try CGTEngine.calculate(inputData: input, taxRateProvider: provider)
+    XCTAssertEqual(custom.roundingMode, .perDisposal)
+    XCTAssertEqual(custom.taxYearSummaries.first?.taxableGain, 2)
   }
 
   private func futureTransactions() throws -> [Transaction] {
@@ -117,6 +123,9 @@ final class PublicAPITaxRateProviderTests: XCTestCase {
           XCTAssertEqual(
             $0 as? TaxRateProviderError,
             .invalidExemption(startYear: 2030, providerIdentifier: "invalid"))
+          XCTAssertEqual(
+            $0.localizedDescription,
+            "Invalid exemption for year 2030 from provider invalid. Expected a finite, non-negative amount.")
         }
       }
       let zero = FixedProvider(identifier: "none", startYear: 2030, exemption: 0)

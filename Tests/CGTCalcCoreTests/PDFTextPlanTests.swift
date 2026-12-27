@@ -5,6 +5,12 @@
   import XCTest
 
   final class PDFTextPlanTests: XCTestCase {
+    func testNarrowLinesPreserveComposedCharacters() {
+      let font = CTFontCreateWithName("Helvetica" as CFString, 10, nil)
+      let lines = PDFTextPlan.lines("A\u{301}B", width: 1, font: font)
+      XCTAssertEqual(lines, ["A\u{301}", "B"])
+    }
+
     func testMeasuredLinesKeepLongIdentifiersAndCalculationsIntact() {
       let font = CTFontCreateWithName("Helvetica" as CFString, 10, nil)
       for text in [String(repeating: "WWWW", count: 45), String(repeating: "(1 * 10 + 0) ", count: 80) + "= 800"] {

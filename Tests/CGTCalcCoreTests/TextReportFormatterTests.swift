@@ -237,6 +237,7 @@ final class TextReportFormatterTests: XCTestCase {
     ]
     let assetEvents = try [
       TestSupport.dividend("03/03/2024", "BBB", 2, 5),
+      AssetEvent(date: TestSupport.date("31/03/2024"), asset: "CCC", kind: .eri(perUnit: 0.125)),
       AssetEvent(type: .split, date: TestSupport.date("01/03/2024"), asset: "AAA", multiplier: 2),
       TestSupport.capReturn("02/03/2024", "CCC", 3, 4)
     ]
@@ -262,6 +263,7 @@ final class TextReportFormatterTests: XCTestCase {
     XCTAssertTrue(eventsSection.hasPrefix(
       """
       03/03/2024 BBB DIVIDEND on 2 for £5
+      31/03/2024 CCC ERI at £0.125 per unit
       01/03/2024 AAA SPLIT by 2
       02/03/2024 CCC CAPITAL RETURN on 3 for £4
       """))

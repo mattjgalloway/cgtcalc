@@ -2,6 +2,34 @@
 import XCTest
 
 final class TaxReturnMathTests: XCTestCase {
+  func testLossOutsideFractionRangeKeepsDecimalTotalsAcrossTheRateChange() throws {
+    // The fee fits Decimal but its denominator exceeds the checked fraction range.
+    let fee = Decimal(sign: .plus, exponent: -40, significand: 1)
+    let rows = [
+      TestSupport.buy("01/05/2024", "A", 3, 10.10, 0),
+      TestSupport.sell("28/10/2024", "A", 1, 10.70, 0),
+      TestSupport.sell("29/10/2024", "A", 1, 10.10, fee),
+      TestSupport.sell("30/10/2024", "A", 1, 10.50, 0)
+    ]
+    for mode in [RoundingMode.aggregate, .perDisposal] {
+      let result = try CGTEngine.calculate(transactions: rows, assetEvents: [], roundingMode: mode)
+      let math = try XCTUnwrap(result.taxYearSummaries.first?.taxReturnMath)
+      let split = try XCTUnwrap(math.specialRateSplit)
+      XCTAssertEqual(math.exact.gains, 1)
+      XCTAssertEqual(math.exact.losses, fee)
+      XCTAssertEqual(math.proceeds, mode == .aggregate ? 31 : 30)
+      XCTAssertEqual(math.allowableCosts, mode == .aggregate ? 31 : 30)
+      XCTAssertEqual(math.totalGains, mode == .aggregate ? 1 : 0)
+      XCTAssertEqual(math.totalLosses, 1)
+      XCTAssertEqual(split.gainsToAndIncludingLabelDate, mode == .aggregate ? 0.60 : 0)
+      XCTAssertEqual(split.gainsAfterLabelDate, mode == .aggregate ? 0.40 : 0)
+      XCTAssertEqual(result.lossCarryForward, mode == .aggregate ? 0 : 1)
+      // Adding the fee to £10.10 loses it, but deducting it after the cost preserves the loss.
+      XCTAssertNoThrow(try CalculationResult(validating: result.taxYearSummaries, roundingMode: mode,
+                                             transactions: rows, assetEvents: []))
+    }
+  }
+
   func testTaxReturnUsesPerDisposalRoundedValuesForTwoPenceGains() throws {
     let summary = try self.summary(
       for: """

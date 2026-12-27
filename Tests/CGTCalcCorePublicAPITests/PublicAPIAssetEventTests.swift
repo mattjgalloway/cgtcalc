@@ -160,6 +160,8 @@ final class PublicAPIAssetEventTests: XCTestCase {
         return XCTFail("Unexpected error: \(error)")
       }
       XCTAssertEqual(type, .dividend)
+      XCTAssertEqual(error.localizedDescription,
+                     "Invalid restructure initializer type: DIVIDEND. Expected SPLIT or UNSPLIT.")
     }
 
     XCTAssertThrowsError(try AssetEvent(
@@ -173,6 +175,8 @@ final class PublicAPIAssetEventTests: XCTestCase {
         return XCTFail("Unexpected error: \(error)")
       }
       XCTAssertEqual(type, .split)
+      XCTAssertEqual(error.localizedDescription,
+                     "Invalid distribution initializer type: SPLIT. Expected CAPRETURN or DIVIDEND.")
     }
   }
 

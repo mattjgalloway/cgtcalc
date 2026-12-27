@@ -53,12 +53,34 @@ final class PublicAPIInputValidationTests: XCTestCase {
         price: 0,
         expenses: 0,
         explicitTotalValue: -1),
-      Transaction(type: .buy, date: self.date, asset: "", quantity: 1, price: 1, expenses: 0),
       Transaction(type: .buy, date: self.date, asset: "   ", quantity: 1, price: 1, expenses: 0)
     ]
 
     for transaction in invalidTransactions {
       self.assertInvalid(transactions: [transaction], assetEvents: [])
+    }
+  }
+
+  func testEmptyAssetDiagnosticIdentifiesTheTrade() {
+    let buy = Transaction(type: .buy, date: self.date, asset: "", quantity: 1, price: 1, expenses: 0)
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [buy], assetEvents: [])) { error in
+      XCTAssertTrue(error is CalculationInputError)
+      XCTAssertTrue(error.localizedDescription.contains("BUY input for <empty asset> on 01/01/2020"))
+    }
+  }
+
+  func testAssetEventsRespectTheFirstSupportedDay() throws {
+    let firstDay = try DateParser.parse("06/04/2008")
+    let previousDay = try DateParser.parse("05/04/2008")
+    let supported = AssetEvent(date: firstDay, asset: "A", kind: .split(multiplier: 2))
+    let early = AssetEvent(date: previousDay, asset: "A", kind: .split(multiplier: 2))
+    XCTAssertNoThrow(try CGTEngine.calculate(transactions: [], assetEvents: [supported]))
+    XCTAssertThrowsError(try CGTEngine.calculate(transactions: [], assetEvents: [supported, early])) { error in
+      guard case CalculationError.unsupportedInputDate(let date, let minimum) = error else {
+        return XCTFail("Unexpected error: \(error)")
+      }
+      XCTAssertEqual(date, previousDay)
+      XCTAssertEqual(minimum, firstDay)
     }
   }
 

@@ -2,6 +2,44 @@
 import XCTest
 
 final class AllocationRatioTests: XCTestCase {
+  func testRecurringClaimSurvivesWhenOnlyTheCombinedDenominatorIsTooLarge() throws {
+    // Both claims fit independently, but their common denominator is 3 × 10^38.
+    let third = UnitBalance(1).prorated(1, outOf: 3)
+    let increment = Decimal(sign: .plus, exponent: -38, significand: 1)
+    let larger = UnitBalance(1 + increment)
+    let combined = try XCTUnwrap(larger.adding(third, within: 2))
+    XCTAssertEqual(combined.value - larger.value, third.value)
+    XCTAssertEqual(third.adding(larger, within: 2)?.value, combined.value)
+  }
+
+  func testUnrepresentableClaimsCannotConsumePurchaseCapacity() {
+    let maximum = UnitBalance(.greatestFiniteMagnitude)
+    XCTAssertNil(maximum.adding(maximum, within: .greatestFiniteMagnitude))
+    XCTAssertNil(UnitBalance(-1).adding(UnitBalance(1), within: 2))
+    let large = UnitBalance(Decimal(sign: .plus, exponent: 50, significand: 1))
+    XCTAssertNil(UnitBalance(1).share(of: 1, outOf: large))
+    XCTAssertNil(large.adding(UnitBalance(1), within: 2 * large.value))
+    XCTAssertTrue(large.covers(large))
+    XCTAssertFalse(large.covers(UnitBalance(2 * large.value)))
+  }
+
+  func testRecurringSettlementMustLeaveAPositiveRemainder() throws {
+    let third = try XCTUnwrap(AllocationRatio(1)?.share(1, of: 3))
+    let prior = MatchedCost(amount: 0.33, proportion: third)
+    let rest = try XCTUnwrap(third.adding(third))
+    XCTAssertEqual(prior.settlement(for: rest, within: 0.68), 0.67)
+    XCTAssertNil(prior.settlement(for: rest, within: 0.67))
+  }
+
+  func testEmptyAllocationRequiresZeroCost() throws {
+    for cost in [Decimal(1), -1, .nan] {
+      XCTAssertThrowsError(try CostAllocation(cost: cost, quantity: 1).portions(for: [], original: nil)) {
+        XCTAssertTrue($0 is ArithmeticRangeError)
+      }
+    }
+    XCTAssertEqual(try CostAllocation(cost: 0, quantity: 1).portions(for: [], original: nil), [])
+  }
+
   func testUnresolvedShareCanBecomeExactAfterChangesToBasis() throws {
     let third = try XCTUnwrap(AllocationRatio(4)?.share(1, of: 3))
     XCTAssertNil(third.exactValue)
@@ -69,5 +107,7 @@ final class AllocationRatioTests: XCTestCase {
     XCTAssertNil(AllocationRatio(Decimal(sign: .plus, exponent: -100, significand: 1)))
     let maximum = try XCTUnwrap(AllocationRatio(XCTUnwrap(Decimal.parse(String(Int128.max)))))
     XCTAssertNil(maximum.adding(maximum))
+    XCTAssertNil(maximum.negated.adding(-1)) // Int128.min cannot be negated.
+    XCTAssertNil(AllocationRatio(Decimal(sign: .plus, exponent: 38, significand: 2)))
   }
 }

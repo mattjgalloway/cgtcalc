@@ -2,6 +2,21 @@
 import XCTest
 
 final class AcquisitionDayTests: XCTestCase {
+  func testPartialDebitCannotSilentlyDropAnUnrepresentableFill() throws {
+    let tiny = Decimal(sign: .plus, exponent: -70, significand: 1)
+    let day = AcquisitionDay([
+      TestSupport.buy("01/05/2024", "A", tiny, 0, 0),
+      TestSupport.buy("01/05/2024", "A", 1, 0, 0)
+    ])
+    XCTAssertTrue(try day.slices(for: .zero).isEmpty)
+    // The smaller fill would need roughly 10^-140 units to explain this debit.
+    XCTAssertThrowsError(try day.slices(for: day.debit(taking: UnitBalance(tiny)))) { error in
+      XCTAssertEqual(error as? AcquisitionDay.AllocationError, .unrepresentableSlice)
+      XCTAssertEqual(error.localizedDescription,
+                     "Acquisition quantities cannot be allocated at the available decimal precision.")
+    }
+  }
+
   func testAttributionUsesTheOriginalFractionAfterSettlingSeveralPurchaseDays() throws {
     let fee = Decimal(sign: .plus, exponent: -24, significand: 1)
     let buy = TestSupport.date("02/05/2024")

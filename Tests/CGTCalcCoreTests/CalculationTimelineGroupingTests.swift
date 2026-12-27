@@ -23,7 +23,7 @@ final class CalculationTimelineGroupingTests: XCTestCase {
       [lateID, earlyID])
   }
 
-  func testEqualPriorityEventsUseFixedUUIDAsFinalTieBreak() throws {
+  func testEqualPriorityEventsUseSourceOrderThenFixedUUID() throws {
     let firstID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
     let secondID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
     let first = AssetEvent(
@@ -31,7 +31,7 @@ final class CalculationTimelineGroupingTests: XCTestCase {
       date: TestSupport.date("15/06/2020"),
       asset: "TEST",
       kind: .dividend(amount: 50, value: 2))
-    let second = AssetEvent(
+    var second = AssetEvent(
       id: secondID,
       date: TestSupport.date("15/06/2020"),
       asset: "TEST",
@@ -40,6 +40,10 @@ final class CalculationTimelineGroupingTests: XCTestCase {
     XCTAssertEqual(
       [second, first].sorted(by: CalculationTimeline.assetEventSortsBefore).map(\.id),
       [firstID, secondID])
+
+    second.sourceOrder = 3
+    XCTAssertTrue(CalculationTimeline.assetEventSortsBefore(second, first))
+    XCTAssertFalse(CalculationTimeline.assetEventSortsBefore(first, second))
   }
 
   func testGroupsSameAssetDayAndTypeBySummingAmountAndValue() {

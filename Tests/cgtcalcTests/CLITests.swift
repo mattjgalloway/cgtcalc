@@ -2,6 +2,17 @@ import Foundation
 import XCTest
 
 final class CLITests: XCTestCase {
+  func testMissingInputLeavesExistingOutputUntouched() throws {
+    let output = try self.writeTempInputFile(contents: "keep")
+    defer { try? FileManager.default.removeItem(at: output) }
+
+    let result = try self.runCLI(arguments: [output.path + ".missing", "-o", output.path])
+    XCTAssertEqual(result.status, 1)
+    XCTAssertEqual(result.stdout, "")
+    XCTAssertTrue(result.stderr.hasPrefix("Error parsing input:"))
+    XCTAssertEqual(try String(contentsOf: output, encoding: .utf8), "keep")
+  }
+
   func testHelpOutputContainsUsage() throws {
     let result = try self.runCLI(arguments: ["-h"])
     XCTAssertEqual(result.status, 0)

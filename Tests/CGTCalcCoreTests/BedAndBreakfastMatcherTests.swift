@@ -3,6 +3,33 @@ import Foundation
 import XCTest
 
 final class BedAndBreakfastMatcherTests: XCTestCase {
+  func testIdentificationWindowRejectsNonfiniteDates() throws {
+    let window = try IdentificationWindow(startingOn: TestSupport.date("01/06/2024"))
+    for interval in [TimeInterval.nan, .infinity, -.infinity] {
+      let date = Date(timeIntervalSinceReferenceDate: interval)
+      XCTAssertFalse(window.contains(date))
+      XCTAssertThrowsError(try IdentificationWindow(startingOn: date)) {
+        XCTAssertTrue($0 is ArithmeticRangeError)
+      }
+    }
+  }
+
+  func testUnrepresentableConversionsCannotSilentlyFallBackToThePool() {
+    let tiny = Decimal(sign: .plus, exponent: -70, significand: 1)
+    let date = TestSupport.date("02/06/2024")
+    // Inverse conversion can lose the repurchase, forward conversion can lose the sale.
+    for (sold, bought, old, new) in [(Decimal(1), tiny, tiny, Decimal(1)), (tiny, 1, 1, tiny)] {
+      let sale = TestSupport.sell("01/06/2024", "F", sold, 1, 0)
+      let buy = TestSupport.buy("03/06/2024", "F", bought, 1, 0)
+      let event = AssetEvent(date: date, asset: "F", oldUnits: old, newUnits: new)
+      XCTAssertThrowsError(try BedAndBreakfastMatcher.findMatches(
+        for: sale, from: [buy], usedByDay: [:], sortedEvents: [event], allOutbounds: [sale]))
+      {
+        XCTAssertTrue($0 is ArithmeticRangeError)
+      }
+    }
+  }
+
   func testTracksCapitalReturnAllocatedToMatchedRebuy() throws {
     let sell = TestSupport.sell("01/06/2020", "TEST", 50, 20, 0)
     let buy = TestSupport.buy("10/06/2020", "TEST", 50, 12, 0)

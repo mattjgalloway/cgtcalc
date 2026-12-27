@@ -62,6 +62,10 @@ final class PublicAPIResultValidationTests: XCTestCase {
                                    poolQuantity: 0.5, poolCost: 40)
     self.reject(self.disposal(pool: [tooSmall]))
     self.reject(self.disposal(matches: [self.match(cost: 0)], pool: [pool]))
+    let huge = Decimal.greatestFiniteMagnitude
+    let overflowing = Section104Match(transactionId: UUID(), quantity: huge, cost: 0, date: pool.date,
+                                      poolQuantity: huge, poolCost: 0)
+    self.reject(self.disposal(matches: [self.match(units: huge)], pool: [overflowing]))
   }
 
   func testRebuyWindowIncludesTheEntireSaleDayAndDayThirtyInUTC() throws {
@@ -193,7 +197,9 @@ final class PublicAPIResultValidationTests: XCTestCase {
                                           eventAdjustment: -1, cost: 0)
     self.reject(self.disposal(matches: [adjustment, self.match()]), after: [first])
     let empty = self.match(buy: buy, units: 0, buyUnits: 0, cost: 0)
-    XCTAssertNoThrow(try self.assemble([first, self.disposal(matches: [empty, self.match()])]))
+    let padded = self.disposal(matches: [empty, self.match()])
+    XCTAssertNoThrow(try self.assemble([first, padded]))
+    XCTAssertNoThrow(try self.assemble([padded, first]))
   }
 
   func testTinyAdditionalClaimCannotDisappearIntoAnExhaustedLargePurchase() {

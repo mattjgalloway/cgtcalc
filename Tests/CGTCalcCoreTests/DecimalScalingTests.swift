@@ -18,6 +18,7 @@ final class DecimalScalingTests: XCTestCase {
     let minimum = Decimal(sign: .plus, exponent: -128, significand: 1)
     XCTAssertEqual(lhs.scaled(by: rhs), minimum)
     XCTAssertEqual(rhs.scaled(by: lhs), minimum)
+    XCTAssertEqual(lhs.scaled(by: -rhs), -minimum)
   }
 
   func testUnrepresentableToleranceRequiresAnExactMatch() {
