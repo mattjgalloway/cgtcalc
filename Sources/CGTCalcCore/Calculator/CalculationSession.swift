@@ -19,7 +19,7 @@ struct CalculationSession {
     self.distributions = try AssetEventValidator.plan(transactions: transactions, assetEvents: calculationEvents)
     let sortedTransactions = transactions.sorted(by: CalculationTimeline.transactionSortsBefore)
     let buys = sortedTransactions.filter(\.type.isAcquisition)
-    let sells = SameDayDisposalMerger.merge(sortedTransactions.filter(\.type.isTaxableDisposal))
+    let sells = SameDayDisposalMerger.merge(sortedTransactions)
     let spouseOuts = sortedTransactions.filter(\.type.isSpouseTransferOut)
     let outbounds = (sells + spouseOuts).sorted(by: CalculationTimeline.transactionSortsBefore)
 

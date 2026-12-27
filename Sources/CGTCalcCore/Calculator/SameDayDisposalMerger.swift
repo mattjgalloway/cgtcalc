@@ -9,22 +9,15 @@ enum SameDayDisposalMerger {
   static func merge(_ transactions: [Transaction]) -> [Transaction] {
     struct SellGroup {
       let firstIndex: Int
-      var sells: [Transaction]
+      var sells: [Transaction] = []
     }
 
     var groupedSells: [CalculationTimeline.DayKey: SellGroup] = [:]
 
-    for (index, transaction) in transactions.enumerated() where transaction.type == .sell {
-      let key = CalculationTimeline.DayKey(
-        asset: transaction.asset,
-        day: CalculationTimeline.day(for: transaction.date))
-
-      if var existingGroup = groupedSells[key] {
-        existingGroup.sells.append(transaction)
-        groupedSells[key] = existingGroup
-      } else {
-        groupedSells[key] = SellGroup(firstIndex: index, sells: [transaction])
-      }
+    for (index, transaction) in transactions.enumerated() where transaction.type.isTaxableDisposal {
+      let key = CalculationTimeline.dayKey(asset: transaction.asset, date: transaction.date)
+      // Mutate in place so each fill does not copy every previous sale in its group.
+      groupedSells[key, default: SellGroup(firstIndex: index)].sells.append(transaction)
     }
 
     return groupedSells.values
