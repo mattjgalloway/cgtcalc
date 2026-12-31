@@ -2,6 +2,8 @@
 
 Commit each coherent, verified change locally unless the user asks otherwise or project rules require a different workflow. Follow the project's branch, review and verification gates. Push only when explicitly requested.
 
+Prefer small, logical commits throughout implementation. Split substantial features into independently reviewable and verifiable changes. Include regression tests alongside the behaviour they cover. Avoid accumulating an entire feature into one large commit.
+
 Keep history linear. Never create merge commits. Use `git pull --ff-only` for pulls. Rebase branches onto the latest `main`. When integrating locally, fast-forward `main` to the rebased branch.
 
 On GitHub, use **Rebase and merge** for pull requests. When configuring a repository, disable **Allow merge commits** and enable **Allow rebase merging**. If only a merge commit is available, stop and flag the conflict.
